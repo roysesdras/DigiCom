@@ -533,7 +533,8 @@ async function initAppInterface() {
       contactId: coldContact || coldSender,
       senderId: coldSender,
       channel: coldChannel,
-      messageId: coldMsg
+      messageId: coldMsg,
+      focusInput: urlParams.get('focus') === '1'
     });
   } else if (localStorage.getItem('digicom_active_contact') && window.innerWidth > 900) {
     const savedContactId = localStorage.getItem('digicom_active_contact');
@@ -644,18 +645,20 @@ async function navigateToTarget(targetData) {
     if (!found) {
       found = { id: salonId, name: salonName };
     }
-    selectSalon(found);
+    await selectSalon(found);
     document.body.classList.add('mobile-chat-open');
     if (messageId) {
       highlightAndScrollMessage(messageId);
     }
-    setTimeout(() => {
-      const inp = document.getElementById('message-input');
-      if (inp) {
-        inp.focus();
-        inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }, 200);
+    if (targetData.focusInput) {
+      setTimeout(() => {
+        const inp = document.getElementById('message-input');
+        if (inp) {
+          inp.focus();
+          inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 300);
+    }
     // Background async refresh without blocking UI
     if (!state.salons || !Array.isArray(state.salons) || state.salons.length === 0) {
       authFetch('/api/salons').then(r => r.ok && r.json()).then(sData => {
@@ -676,13 +679,15 @@ async function navigateToTarget(targetData) {
     if (messageId) {
       highlightAndScrollMessage(messageId);
     }
-    setTimeout(() => {
-      const inp = document.getElementById('message-input');
-      if (inp) {
-        inp.focus();
-        inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }, 200);
+    if (targetData.focusInput) {
+      setTimeout(() => {
+        const inp = document.getElementById('message-input');
+        if (inp) {
+          inp.focus();
+          inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 300);
+    }
 
     // Background async refresh without blocking UI
     if (!state.contacts || !Array.isArray(state.contacts) || state.contacts.length === 0) {
@@ -2529,9 +2534,20 @@ function setupEventListeners() {
   // Handle Notification Click message from Service Worker (postMessage + BroadcastChannel)
   async function handleNotificationNavigationEvent(eventData) {
     if (!eventData) return;
+
+    if (eventData.type === 'INLINE_REPLY_SENT') {
+      const p = eventData.payload || {};
+      if (p.salonId && state.activeSalon && String(state.activeSalon.id) === String(p.salonId)) {
+        await loadSalonHistory(p.salonId);
+      } else if (p.receiverId && state.activeContact && String(state.activeContact.id) === String(p.receiverId)) {
+        await loadDirectHistory(p.receiverId);
+      }
+      return;
+    }
+
     if (eventData.action === 'NAVIGATE_TO_SALON' || eventData.type === 'NOTIFICATION_CLICK') {
-      const notifData = eventData.data || eventData || {};
-      const targetUrl = eventData.url || eventData.targetUrl || '';
+      const notifData = { ...(eventData.data || {}), ...eventData };
+      const targetUrl = eventData.url || eventData.targetUrl || notifData.url || '';
       const act = eventData.action;
 
       // Merge URL params into notifData as fallback
@@ -2553,6 +2569,9 @@ function setupEventListeners() {
           if (!notifData.channel) {
             const urlChannel = parsedUrl.searchParams.get('channel');
             if (urlChannel) notifData.channel = urlChannel;
+          }
+          if (parsedUrl.searchParams.get('focus') === '1') {
+            notifData.focusInput = true;
           }
         } catch (e) {}
       }
@@ -2584,6 +2603,7 @@ function setupEventListeners() {
       await navigateToTarget(notifData);
     }
   }
+  window.handleNotificationNavigationEvent = handleNotificationNavigationEvent;
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', async (event) => {

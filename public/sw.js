@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1281';
+const CACHE_NAME = 'digicom-pwa-v1282';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -364,7 +364,7 @@ self.addEventListener('push', (event) => {
         { action: 'answer', title: 'Répondre' },
         { action: 'reject', title: 'Refuser' }
       ] : [
-        { action: 'reply', title: 'Répondre' },
+        { action: 'reply', title: 'Répondre', type: 'text', placeholder: 'Écrire une réponse...' },
         { action: 'mark_read', title: 'Marquer lu' }
       ]
     };
@@ -394,11 +394,10 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'reply' && event.reply && event.reply.trim()) {
     const targetTag = event.notification.tag;
     const replyText = event.reply.trim();
-    const payload = {
-      receiverId: notifData.contactId || notifData.senderId,
-      salonId: notifData.salonId,
-      content: { type: 'text', text: replyText }
-    };
+    const payload = notifData.salonId
+      ? { salonId: notifData.salonId, content: { type: 'text', text: replyText } }
+      : { receiverId: notifData.contactId || notifData.senderId, content: { type: 'text', text: replyText } };
+
     event.waitUntil((async () => {
       try {
         if (targetTag) {
@@ -413,6 +412,11 @@ self.addEventListener('notificationclick', (event) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+
+        const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of windowClients) {
+          try { client.postMessage({ type: 'INLINE_REPLY_SENT', payload }); } catch (e) {}
+        }
       } catch (err) {
         console.error('[-] SW Inline reply error:', err);
       }
@@ -452,23 +456,25 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  let targetPath = notifData.url || '/';
+  let targetPath = '/';
   const msgParam = notifData.messageId ? `&msg=${encodeURIComponent(notifData.messageId)}` : '';
   const focusParam = (action === 'reply') ? '&focus=1' : '';
 
-  if (notifData.url) {
-    targetPath = notifData.url + focusParam;
-  } else if (notifData.type === 'call_incoming' || notifData.callerId) {
+  if (notifData.type === 'call_incoming' || notifData.callerId) {
     targetPath = `/?openCall=true&callerId=${encodeURIComponent(notifData.callerId)}&callerName=${encodeURIComponent(notifData.callerName || '')}&callType=${encodeURIComponent(notifData.callType || 'audio')}&action=${encodeURIComponent(action || '')}`;
   } else if (notifData.openRequests || notifData.type === 'contact_request') {
     targetPath = '/?openRequests=true';
   } else if (notifData.salonId) {
     targetPath = `/?salon=${encodeURIComponent(notifData.salonId)}${msgParam}${focusParam}`;
-  } else if (notifData.senderId && (notifData.channel === 'support' || notifData.channel === 'sos')) {
+  } else if ((notifData.channel === 'support' || notifData.channel === 'sos') && notifData.senderId) {
     targetPath = `/?channel=support&sender=${encodeURIComponent(notifData.senderId)}${msgParam}${focusParam}`;
-  } else if (notifData.senderId || notifData.contactId) {
+  } else if (notifData.contactId || notifData.senderId) {
     const cid = notifData.contactId || notifData.senderId;
     targetPath = `/?contact=${encodeURIComponent(cid)}${msgParam}${focusParam}`;
+  } else if (notifData.url && notifData.url !== '/') {
+    targetPath = notifData.url.includes('?') ? `${notifData.url}${focusParam}` : `${notifData.url}?${focusParam.replace(/^&/, '')}`;
+  } else {
+    targetPath = focusParam ? `/?${focusParam.replace(/^&/, '')}` : '/';
   }
 
   const targetUrl = new URL(targetPath, self.location.origin).href;
@@ -490,11 +496,11 @@ self.addEventListener('notificationclick', (event) => {
   const navPayload = {
     action: 'NAVIGATE_TO_SALON',
     type: 'NOTIFICATION_CLICK',
-    salonId: notifData.salonId,
-    contactId: notifData.contactId || notifData.senderId,
-    senderId: notifData.senderId,
-    messageId: notifData.messageId,
-    channel: notifData.channel,
+    salonId: notifData.salonId || null,
+    contactId: notifData.contactId || notifData.senderId || null,
+    senderId: notifData.senderId || null,
+    messageId: notifData.messageId || null,
+    channel: notifData.channel || null,
     focusInput: (action === 'reply'),
     url: targetUrl,
     data: notifData,
@@ -511,7 +517,7 @@ self.addEventListener('notificationclick', (event) => {
       if (matchingClients.length > 0) {
         // 1. Send navigation instruction to ALL open DigiCom tabs (visible or hidden)
         for (const client of matchingClients) {
-          client.postMessage(navPayload);
+          try { client.postMessage(navPayload); } catch (e) {}
         }
 
         // 2. Broadcast across BroadcastChannel as guaranteed redundancy
@@ -523,15 +529,22 @@ self.addEventListener('notificationclick', (event) => {
           } catch (e) {}
         }
 
-        // 3. Focus the existing client to bring it to foreground
+        // 3. Focus and Navigate existing client to the target conversation
         const targetClient = matchingClients.find(c => c.focused) || matchingClients[0];
-        if (targetClient && 'focus' in targetClient) {
-          return targetClient.focus();
+        if (targetClient) {
+          if ('navigate' in targetClient) {
+            try {
+              await targetClient.navigate(targetUrl);
+            } catch (e) {}
+          }
+          if ('focus' in targetClient) {
+            return targetClient.focus();
+          }
         }
         return;
       }
 
-      // 2. Si aucune fenêtre n'est ouverte du tout, on ouvre l'app
+      // 4. Si aucune fenêtre n'est ouverte du tout, on ouvre l'app
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
       }
