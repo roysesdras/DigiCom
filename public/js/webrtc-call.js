@@ -1,6 +1,6 @@
 /**
- * DigiCom Native WebRTC Sovereign Calling Engine (WhatsApp Style P2P)
- * Zero external iframes for 1-on-1 private calls. Direct peer-to-peer audio & video.
+ * DigiCom Native WebRTC Sovereign Calling Engine (WhatsApp Style P2P + STUN/TURN Relay)
+ * Direct peer-to-peer audio & video with carrier-grade Coturn fallback for 4G/LTE mobile networks.
  */
 
 (function () {
@@ -10,8 +10,14 @@
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:stun3.l.google.com:19302' }
+      {
+        urls: [
+          'turn:72.61.166.122:3478?transport=udp',
+          'turn:72.61.166.122:3478?transport=tcp'
+        ],
+        username: 'digicom',
+        credential: 'DigiComTurnKey2026'
+      }
     ],
     iceCandidatePoolSize: 10
   };
@@ -46,7 +52,7 @@
       }
 
       const playDualToneRing = () => {
-        if (!audioCtx) return;
+        if (!audioCtx || audioCtx.state === 'closed') return;
         try {
           const now = audioCtx.currentTime;
 
@@ -60,13 +66,13 @@
           osc2.frequency.setValueAtTime(480, now);
 
           gain.gain.setValueAtTime(0, now);
-          gain.gain.linearRampToValueAtTime(0.15, now + 0.04);
-          gain.gain.setValueAtTime(0.15, now + 0.75);
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.04);
+          gain.gain.setValueAtTime(0.14, now + 0.75);
           gain.gain.linearRampToValueAtTime(0, now + 0.82);
 
           gain.gain.setValueAtTime(0, now + 1.0);
-          gain.gain.linearRampToValueAtTime(0.15, now + 1.04);
-          gain.gain.setValueAtTime(0.15, now + 1.75);
+          gain.gain.linearRampToValueAtTime(0.14, now + 1.04);
+          gain.gain.setValueAtTime(0.14, now + 1.75);
           gain.gain.linearRampToValueAtTime(0, now + 1.82);
 
           osc1.connect(gain);
@@ -117,7 +123,7 @@
       ringtoneInterval = null;
     }
     if (audioCtx) {
-      audioCtx.close().catch(() => {});
+      try { audioCtx.close(); } catch (e) {}
       audioCtx = null;
     }
   }
@@ -156,7 +162,7 @@
     socket.off('call_rejected').on('call_rejected', handleCallRejected);
     socket.off('call_ended').on('call_ended', handleRemoteCallEnded);
     socket.off('ice_candidate').on('ice_candidate', handleRemoteIceCandidate);
-    console.log('[+] Native WhatsApp-style WebRTC signaling handlers bound.');
+    console.log('[+] Native WhatsApp WebRTC & Coturn signaling bound.');
   };
 
   window.startAudioCall = function () {
@@ -191,14 +197,17 @@
   };
 
   // Create Native RTCPeerConnection
-  function createPeerConnection() {
+  function createPeerConnection(preserveIceQueue = false) {
     if (peerConnection) {
       try { peerConnection.close(); } catch (e) {}
       peerConnection = null;
     }
 
+    if (!preserveIceQueue) {
+      pendingIceCandidates = [];
+    }
+
     peerConnection = new RTCPeerConnection(rtcConfiguration);
-    pendingIceCandidates = [];
 
     peerConnection.onicecandidate = (event) => {
       if (event.candidate && currentCall && window.socket) {
@@ -211,16 +220,31 @@
 
     peerConnection.ontrack = (event) => {
       console.log('[+] Remote media track received:', event.track.kind);
+      const remoteAudioEl = document.getElementById('remote-audio');
+      const remoteVideoEl = document.getElementById('remote-video');
+
       if (event.streams && event.streams[0]) {
         remoteStream = event.streams[0];
-        attachRemoteStream(remoteStream);
+      } else {
+        if (!remoteStream) remoteStream = new MediaStream();
+        remoteStream.addTrack(event.track);
+      }
+
+      if (remoteAudioEl) {
+        remoteAudioEl.srcObject = remoteStream;
+        remoteAudioEl.play().catch(e => console.warn('[-] Audio autoplay note:', e));
+      }
+
+      if (remoteVideoEl && currentCall && currentCall.callType === 'video') {
+        remoteVideoEl.srcObject = remoteStream;
+        remoteVideoEl.play().catch(e => console.warn('[-] Video autoplay note:', e));
       }
     };
 
     peerConnection.onconnectionstatechange = () => {
       if (!peerConnection) return;
       const state = peerConnection.connectionState;
-      console.log('[*] WebRTC connection state changed to:', state);
+      console.log('[*] WebRTC connectionState:', state);
 
       const timerEl = document.getElementById('active-call-timer');
       if (state === 'connected') {
@@ -229,10 +253,13 @@
           clearTimeout(callTimeoutTimer);
           callTimeoutTimer = null;
         }
-        startCallTimer();
+        if (!callDurationTimer) {
+          startCallTimer();
+        }
       } else if (state === 'disconnected') {
         if (timerEl) timerEl.textContent = 'Reconnexion...';
       } else if (state === 'failed') {
+        console.warn('[-] WebRTC connectionState failed');
         alert('La connexion a échoué en raison d\'un problème réseau.');
         endCall();
       } else if (state === 'closed') {
@@ -243,7 +270,7 @@
     peerConnection.oniceconnectionstatechange = () => {
       if (!peerConnection) return;
       const iceState = peerConnection.iceConnectionState;
-      console.log('[*] WebRTC ICE state changed to:', iceState);
+      console.log('[*] WebRTC iceConnectionState:', iceState);
       if (iceState === 'connected' || iceState === 'completed') {
         stopRingtone();
         if (callTimeoutTimer) {
@@ -259,17 +286,17 @@
     return peerConnection;
   }
 
-  function attachRemoteStream(stream) {
-    const remoteAudioEl = document.getElementById('remote-audio');
-    const remoteVideoEl = document.getElementById('remote-video');
-
-    if (remoteAudioEl) {
-      remoteAudioEl.srcObject = stream;
-      remoteAudioEl.play().catch(e => console.warn('[-] Autoplay audio notice:', e));
+  async function flushPendingIceCandidates() {
+    if (!peerConnection || !peerConnection.remoteDescription || !peerConnection.remoteDescription.type) {
+      return;
     }
-    if (remoteVideoEl && currentCall && currentCall.callType === 'video') {
-      remoteVideoEl.srcObject = stream;
-      remoteVideoEl.play().catch(e => console.warn('[-] Autoplay video notice:', e));
+    while (pendingIceCandidates.length > 0) {
+      const cand = pendingIceCandidates.shift();
+      try {
+        await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+      } catch (err) {
+        console.warn('[-] Error adding pending ICE candidate:', err);
+      }
     }
   }
 
@@ -295,7 +322,7 @@
       const localVideoEl = document.getElementById('local-video');
       if (localVideoEl && isVideo) {
         localVideoEl.srcObject = localStream;
-        localVideoEl.play().catch(e => console.warn('[-] Autoplay local video notice:', e));
+        localVideoEl.play().catch(e => console.warn('[-] Local video play note:', e));
       }
       return localStream;
     } catch (err) {
@@ -314,6 +341,12 @@
       alert('Connexion au serveur en cours... Veuillez patienter un instant.');
       return;
     }
+
+    // Unlock audio context on user gesture
+    try {
+      const remoteAudio = document.getElementById('remote-audio');
+      if (remoteAudio) remoteAudio.play().catch(() => {});
+    } catch (e) {}
 
     const targetUserId = targetUser.id;
     const targetUserName = targetUser.display_name || targetUser.username;
@@ -338,7 +371,7 @@
     showActiveCallUI(targetUserName, 'Sonnerie en cours...', targetAvatar, callType);
     playRingtone();
 
-    createPeerConnection();
+    createPeerConnection(false);
     localStream.getTracks().forEach(track => {
       peerConnection.addTrack(track, localStream);
     });
@@ -408,8 +441,19 @@
 
   async function acceptCall() {
     if (!currentCall) return;
-    if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
+
+    // Immediately stop ringing on receiver
     stopRingtone();
+    if (callTimeoutTimer) {
+      clearTimeout(callTimeoutTimer);
+      callTimeoutTimer = null;
+    }
+
+    // Unlock audio context on user tap
+    try {
+      const remoteAudio = document.getElementById('remote-audio');
+      if (remoteAudio) remoteAudio.play().catch(() => {});
+    } catch (e) {}
 
     const incomingModal = document.getElementById('call-incoming-modal');
     if (incomingModal) incomingModal.style.display = 'none';
@@ -429,7 +473,8 @@
       currentCall.callType
     );
 
-    createPeerConnection();
+    // Preserve any ICE candidates that arrived during the ring
+    createPeerConnection(true);
     localStream.getTracks().forEach(track => {
       peerConnection.addTrack(track, localStream);
     });
@@ -437,11 +482,7 @@
     try {
       if (currentCall.offer) {
         await peerConnection.setRemoteDescription(new RTCSessionDescription(currentCall.offer));
-        // Flush pending ICE candidates
-        while (pendingIceCandidates.length > 0) {
-          const cand = pendingIceCandidates.shift();
-          await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
-        }
+        await flushPendingIceCandidates();
 
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
@@ -460,8 +501,13 @@
 
   async function handleCallAccepted(data) {
     if (!currentCall) return;
-    if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
+
+    // Immediately stop ringing on caller when receiver accepts
     stopRingtone();
+    if (callTimeoutTimer) {
+      clearTimeout(callTimeoutTimer);
+      callTimeoutTimer = null;
+    }
 
     const timerEl = document.getElementById('active-call-timer');
     if (timerEl) timerEl.textContent = 'Connexion...';
@@ -469,11 +515,7 @@
     if (data && data.answer && peerConnection) {
       try {
         await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
-        // Flush pending ICE candidates
-        while (pendingIceCandidates.length > 0) {
-          const cand = pendingIceCandidates.shift();
-          await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
-        }
+        await flushPendingIceCandidates();
       } catch (err) {
         console.error('[-] Error applying answer from remote peer:', err);
       }
@@ -514,17 +556,18 @@
   }
 
   function rejectCall() {
+    stopRingtone();
     if (currentCall && window.socket) {
       window.socket.emit('call_rejected', {
         targetUserId: currentCall.targetUserId,
         reason: 'Refusé'
       });
     }
-    stopRingtone();
     cleanupCall();
   }
 
   function endCall() {
+    stopRingtone();
     if (currentCall && window.socket) {
       window.socket.emit('call_ended', {
         targetUserId: currentCall.targetUserId
