@@ -1220,27 +1220,80 @@ body {
   letter-spacing: 0.02em;
 }
 
-.msg-status-eye {
+/* Modern Read Receipts: Messenger-Style Micro-Avatar & Double Check */
+.msg-read-receipt {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   margin-left: 3px;
-  opacity: 0.95;
-  transition: transform 0.2s ease, filter 0.2s ease;
+  vertical-align: middle;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
 }
 
-.msg-status-eye.read {
-  filter: drop-shadow(0 0 4px rgba(249, 115, 22, 0.55));
+.msg-read-receipt.unread {
+  opacity: 0.75;
+  color: #8696a0;
 }
 
-.msg-status-eye.unread {
-  opacity: 0.65;
-  filter: none;
+.msg-read-receipt.unread svg {
+  display: block;
 }
 
-.msg-status-eye.salon-read-btn {
-  background: transparent;
-  border: none;
-  padding: 1px 3px;
+/* Micro-Avatar Read Indicator (1-on-1) */
+.msg-read-avatar {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.4), 0 1px 3px rgba(0, 0, 0, 0.35);
+  animation: readAvatarPop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  background: var(--bg-tertiary, #222e35);
+  flex-shrink: 0;
+}
+
+@keyframes readAvatarPop {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.msg-read-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.msg-read-avatar-initial {
+  font-size: 8px;
+  font-weight: 700;
+  color: #ffffff;
+  text-transform: uppercase;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+
+/* Salon Read Receipt Button */
+.msg-read-receipt.salon-read-btn {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  padding: 1px 4px 1px 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1248,22 +1301,30 @@ body {
   color: inherit;
   font-family: inherit;
   outline: none;
-  border-radius: 4px;
+  border-radius: 10px;
   vertical-align: middle;
   touch-action: manipulation;
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 
-.msg-status-eye.salon-read-btn:hover {
+.msg-read-receipt.salon-read-btn:hover {
   transform: scale(1.08);
-  filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.8));
+  background: rgba(16, 185, 129, 0.22);
 }
 
 .salon-read-count {
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   font-weight: 700;
-  color: #f97316;
+  color: #10b981;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+}
+
+/* Backward compatibility aliases */
+.msg-status-eye {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
 }
 
 /* Modal Lecteurs de Message */

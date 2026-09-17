@@ -981,21 +981,26 @@ function initSocket() {
     }
   });
 
-  // Real-time Read Receipts (Eye Icon Updates to Orange - prefix tolerant)
+  // Real-time Read Receipts (Messenger-Style Micro-Avatar & Double Check)
   state.socket.on('messages_read_by_recipient', (data) => {
     const readerClean = String(data && data.readerId || '').replace(/^admin_/, '');
     const activeClean = state.activeContact ? String(state.activeContact.id).replace(/^admin_/, '') : '';
     if (state.activeContact && (String(state.activeContact.id) === String(data.readerId) || (readerClean && readerClean === activeClean))) {
-      const unreadEyes = document.querySelectorAll('.msg-status-eye.unread');
-      unreadEyes.forEach(eye => {
-        eye.className = 'msg-status-eye read';
-        eye.title = 'Message lu';
-        eye.innerHTML = `
-          <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-            <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
-          </svg>
-        `;
+      const contact = state.activeContact;
+      const avatarUrl = contact ? (contact.avatar_url || contact.avatarUrl || contact.avatar) : null;
+      const displayName = contact ? (contact.display_name || contact.displayName || contact.username || 'Destinataire') : 'Destinataire';
+      const initial = (displayName.charAt(0) || 'D').toUpperCase();
+      const safeName = typeof escapeHtml === 'function' ? escapeHtml(displayName) : displayName;
+
+      const avatarMarkup = avatarUrl
+        ? `<img src="${typeof escapeHtml === 'function' ? escapeHtml(avatarUrl) : avatarUrl}" class="msg-read-avatar-img" alt="${safeName}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
+        : `<span class="msg-read-avatar-initial">${initial}</span>`;
+
+      const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
+      unreadReceipts.forEach(el => {
+        el.className = 'msg-read-receipt msg-status-eye read';
+        el.title = `Lu par ${safeName}`;
+        el.innerHTML = `<div class="msg-read-avatar">${avatarMarkup}</div>`;
       });
 
       for (const k in state.directMessages) {
@@ -1082,17 +1087,17 @@ function initSocket() {
     }
   });
 
-  // Real-time Salon Read Receipts (Eye Icon Updates to Orange in Salons with Reader Details)
+  // Real-time Salon Read Receipts (Modern Micro-Indicator in Salons with Reader Details)
   state.socket.on('salon_messages_read', (data) => {
     if (state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
       const salonId = String(data.salonId);
-      const unreadEyes = document.querySelectorAll('.msg-status-eye.unread');
-      unreadEyes.forEach(eye => {
-        const row = eye.closest('.message-row');
+      const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
+      unreadReceipts.forEach(el => {
+        const row = el.closest('.message-row');
         const msgId = row ? (row.dataset.msgId || row.id) : '';
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'msg-status-eye read salon-read-btn';
+        btn.className = 'msg-read-receipt msg-status-eye read salon-read-btn';
         btn.dataset.msgId = msgId;
         btn.dataset.salonId = salonId;
         btn.title = 'Lu par 1 membre(s) - Cliquer pour voir les détails';
@@ -1101,13 +1106,14 @@ function initSocket() {
           window.showSalonMessageReaders(salonId, msgId);
         };
         btn.innerHTML = `
-          <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-            <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
-          </svg>
+          <div class="msg-read-avatar" style="width: 14px; height: 14px; box-shadow: none;">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
           <span class="salon-read-count">1</span>
         `;
-        eye.replaceWith(btn);
+        el.replaceWith(btn);
       });
 
       if (state.salonMessages[data.salonId]) {
@@ -1123,18 +1129,19 @@ function initSocket() {
     }
   });
 
-  // Real-time Support Read Receipts (Eye Icon Updates to Orange in Support Chat)
+  // Real-time Support Read Receipts (Modern Micro-Indicator in Support Chat)
   state.socket.on('support_read_receipt', (data) => {
     if (state.activeTab === 'support' && state.activeSupportSession && String(state.activeSupportSession) === String(data.senderId)) {
-      const unreadEyes = document.querySelectorAll('.msg-status-eye.unread');
-      unreadEyes.forEach(eye => {
-        eye.className = 'msg-status-eye read';
-        eye.title = 'Message lu';
-        eye.innerHTML = `
-          <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-            <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
-          </svg>
+      const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
+      unreadReceipts.forEach(el => {
+        el.className = 'msg-read-receipt msg-status-eye read';
+        el.title = 'Message lu';
+        el.innerHTML = `
+          <div class="msg-read-avatar" style="width: 14px; height: 14px; box-shadow: none;">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
         `;
       });
 
@@ -5371,18 +5378,18 @@ function renderEyeStatusHtml(isRead, isPending) {
   if (isRead) {
     return `
       <span class="preview-status-eye read" title="Message lu">
-        <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-          <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
+        <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1.5 6L4.5 9L11.5 2"/>
+          <path d="M5.5 6L8.5 9L15.5 2"/>
         </svg>
       </span>
     `;
   }
   return `
     <span class="preview-status-eye unread" title="Message distribué">
-      <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-        <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#8696a0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="8" cy="6" r="2.2" fill="#8696a0"/>
+      <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1.5 6L4.5 9L11.5 2"/>
+        <path d="M5.5 6L8.5 9L15.5 2"/>
       </svg>
     </span>
   `;
@@ -7337,39 +7344,67 @@ function createMessageRowElement(msg, isSos = false) {
   const rawReadCount = Number(msg.read_count || msg.readCount || 0);
   const readCount = isRead ? Math.max(rawReadCount, 1) : 0;
 
-  let openEyeHtml = '';
-  if (isSalon && currentSalonId) {
-    const countBadge = readCount > 0 ? `<span class="salon-read-count">${readCount}</span>` : '';
-    openEyeHtml = `
-      <button type="button" class="msg-status-eye read salon-read-btn" data-msg-id="${msgId}" data-salon-id="${currentSalonId}" title="Lu par ${readCount} membre(s) - Cliquer pour voir les détails" onclick="event.stopPropagation(); window.showSalonMessageReaders('${currentSalonId}', '${msgId}')">
-        <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-          <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
-        </svg>
-        ${countBadge}
-      </button>
-    `;
+  let readIndicatorHtml = '';
+  if (isPending) {
+    readIndicatorHtml = pendingClockHtml;
+  } else if (isSalon && currentSalonId) {
+    if (isRead) {
+      const countBadge = readCount > 0 ? `<span class="salon-read-count">${readCount}</span>` : '';
+      readIndicatorHtml = `
+        <button type="button" class="msg-read-receipt msg-status-eye read salon-read-btn" data-msg-id="${msgId}" data-salon-id="${currentSalonId}" title="Lu par ${readCount} membre(s) - Cliquer pour voir les détails" onclick="event.stopPropagation(); window.showSalonMessageReaders('${currentSalonId}', '${msgId}')">
+          <div class="msg-read-avatar" style="width: 14px; height: 14px; box-shadow: none;">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
+          ${countBadge}
+        </button>
+      `;
+    } else {
+      readIndicatorHtml = `
+        <span class="msg-read-receipt msg-status-eye unread" title="Message distribué (non lu)">
+          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L11.5 2"/>
+            <path d="M5.5 6L8.5 9L15.5 2"/>
+          </svg>
+        </span>
+      `;
+    }
   } else {
-    openEyeHtml = `
-      <span class="msg-status-eye read" title="Message lu">
-        <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-          <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
-        </svg>
-      </span>
-    `;
+    if (isRead) {
+      let contact = state.activeContact;
+      if (!contact && Array.isArray(state.contacts)) {
+        const targetId = msg.receiver_id || msg.receiverId;
+        if (targetId) {
+          contact = state.contacts.find(c => String(c.id) === String(targetId) || String(c.id).replace(/^admin_/, '') === String(targetId).replace(/^admin_/, ''));
+        }
+      }
+      const avatarUrl = contact ? (contact.avatar_url || contact.avatarUrl || contact.avatar) : null;
+      const displayName = contact ? (contact.display_name || contact.displayName || contact.username || 'Destinataire') : 'Destinataire';
+      const initial = (displayName.charAt(0) || 'D').toUpperCase();
+      const safeName = typeof escapeHtml === 'function' ? escapeHtml(displayName) : displayName;
+
+      const avatarMarkup = avatarUrl
+        ? `<img src="${typeof escapeHtml === 'function' ? escapeHtml(avatarUrl) : avatarUrl}" class="msg-read-avatar-img" alt="${safeName}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
+        : `<span class="msg-read-avatar-initial">${initial}</span>`;
+
+      readIndicatorHtml = `
+        <span class="msg-read-receipt msg-status-eye read" title="Lu par ${safeName}">
+          <div class="msg-read-avatar">${avatarMarkup}</div>
+        </span>
+      `;
+    } else {
+      readIndicatorHtml = `
+        <span class="msg-read-receipt msg-status-eye unread" title="Message distribué (non lu)">
+          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L11.5 2"/>
+            <path d="M5.5 6L8.5 9L15.5 2"/>
+          </svg>
+        </span>
+      `;
+    }
   }
 
-  const closedEyeHtml = `
-    <span class="msg-status-eye unread" title="Message distribué (non lu)">
-      <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-        <path d="M2 4.5C4 7 6.5 8.5 8 8.5C9.5 8.5 12 7 14 4.5" stroke="#8696a0" stroke-width="1.5" stroke-linecap="round"/>
-        <path d="M4 6.5L3 8M8 8.5V10M12 6.5L13 8" stroke="#8696a0" stroke-width="1.5" stroke-linecap="round"/>
-      </svg>
-    </span>
-  `;
-
-  const eyeIconHtml = isPending ? pendingClockHtml : (isRead ? openEyeHtml : closedEyeHtml);
   const isEdited = Boolean(msg.is_edited === 1 || msg.is_edited === true || msg.isEdited === true);
   const editedTagHtml = isEdited ? `<span class="msg-edited-tag">modifié</span>` : '';
 
@@ -7377,7 +7412,7 @@ function createMessageRowElement(msg, isSos = false) {
     <span class="msg-meta">
       ${editedTagHtml}
       <span class="msg-meta-time">${timeStr}</span>
-      ${isMe ? eyeIconHtml : ''}
+      ${isMe ? readIndicatorHtml : ''}
     </span>
   `;
 
@@ -7985,10 +8020,10 @@ function markMessageAsSentInUI(msgId) {
     const pendingBadge = el.querySelector('.msg-status-pending');
     if (pendingBadge) {
       pendingBadge.outerHTML = `
-        <span class="msg-status-eye unread" title="Message distribué (non lu)">
-          <svg width="14" height="10" viewBox="0 0 16 12" fill="none">
-            <path d="M2 4.5C4 7 6.5 8.5 8 8.5C9.5 8.5 12 7 14 4.5" stroke="#8696a0" stroke-width="1.5" stroke-linecap="round"/>
-            <path d="M4 6.5L3 8M8 8.5V10M12 6.5L13 8" stroke="#8696a0" stroke-width="1.5" stroke-linecap="round"/>
+        <span class="msg-read-receipt msg-status-eye unread" title="Message distribué (non lu)">
+          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L11.5 2"/>
+            <path d="M5.5 6L8.5 9L15.5 2"/>
           </svg>
         </span>
       `;
@@ -9351,20 +9386,24 @@ window.showSalonMessageReaders = async function(salonId, messageId) {
       const timeFormatted = formatReaderTimestamp(r.read_at);
       const initial = (name.charAt(0) || 'M').toUpperCase();
       const roleText = r.role === 'admin' ? 'Administrateur' : `@${escapeHtml(r.username || '')}`;
+      const avatarUrl = r.avatar_url || r.avatarUrl;
+      const avatarMarkup = avatarUrl
+        ? `<img src="${escapeHtml(avatarUrl)}" class="msg-read-avatar-img" alt="${name}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
+        : `<span>${initial}</span>`;
 
       return `
         <div class="reader-item">
           <div class="reader-avatar">
-            <span>${initial}</span>
+            ${avatarMarkup}
           </div>
           <div class="reader-info">
             <div class="reader-name">${name}</div>
             <div class="reader-sub">${roleText}</div>
           </div>
           <div class="reader-time">
-            <svg width="13" height="9" viewBox="0 0 16 12" fill="none">
-              <path d="M8 1.5C4.5 1.5 1.5 6 1.5 6C1.5 6 4.5 10.5 8 10.5C11.5 10.5 14.5 6 14.5 6C14.5 6 11.5 1.5 8 1.5Z" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-              <circle cx="8" cy="6" r="2.2" fill="#f97316"/>
+            <svg width="13" height="9" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1.5 6L4.5 9L11.5 2"/>
+              <path d="M5.5 6L8.5 9L15.5 2"/>
             </svg>
             <span>${timeFormatted}</span>
           </div>
