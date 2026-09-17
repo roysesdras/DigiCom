@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1282';
+const CACHE_NAME = 'digicom-pwa-v1283';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -378,15 +378,8 @@ self.addEventListener('push', (event) => {
   })());
 });
 
-// Notification Click Handler (Targeted foreground focus + Quick Reply & Mark Read actions)
+// Notification Click Handler (Targeted foreground focus + Continuous Quick Reply & Mark Read actions)
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-
-  // Clear App Badge when notification is clicked
-  if (self.navigator && 'clearAppBadge' in self.navigator) {
-    self.navigator.clearAppBadge().catch(() => {});
-  }
-
   const notifData = (event.notification && event.notification.data) || {};
   const action = event.action;
 
@@ -400,12 +393,6 @@ self.addEventListener('notificationclick', (event) => {
 
     event.waitUntil((async () => {
       try {
-        if (targetTag) {
-          const matching = await self.registration.getNotifications({ tag: targetTag });
-          if (matching && matching.length > 0) {
-            matching.forEach(n => n.close());
-          }
-        }
         await fetch('/api/messages', {
           method: 'POST',
           credentials: 'include',
@@ -417,11 +404,44 @@ self.addEventListener('notificationclick', (event) => {
         for (const client of windowClients) {
           try { client.postMessage({ type: 'INLINE_REPLY_SENT', payload }); } catch (e) {}
         }
+
+        // Keep notification alive and update conversation history so the user can continue sending more messages!
+        const existingMessages = Array.isArray(notifData.messages) ? notifData.messages : (event.notification.body ? [event.notification.body] : []);
+        const updatedMessages = [...existingMessages, `Vous : ${replyText}`].slice(-4);
+        const updatedBody = updatedMessages.join('\n');
+        const currentTitle = (event.notification.title || 'DigiCom').replace(/\s*\(\d+\s*messages?\)$/i, '');
+
+        if (self.registration && targetTag) {
+          await self.registration.showNotification(currentTitle, {
+            body: updatedBody,
+            icon: event.notification.icon || '/img/icon-192.webp',
+            badge: event.notification.badge || '/img/badge-72.webp',
+            tag: targetTag,
+            renotify: false,
+            data: {
+              ...notifData,
+              messages: updatedMessages,
+              body: updatedBody
+            },
+            actions: [
+              { action: 'reply', title: 'Répondre', type: 'text', placeholder: 'Écrire une autre réponse...' },
+              { action: 'mark_read', title: 'Fermer' }
+            ]
+          });
+        }
       } catch (err) {
         console.error('[-] SW Inline reply error:', err);
       }
     })());
     return;
+  }
+
+  // Only close notification if it's NOT an ongoing inline reply!
+  event.notification.close();
+
+  // Clear App Badge when notification is clicked
+  if (self.navigator && 'clearAppBadge' in self.navigator) {
+    self.navigator.clearAppBadge().catch(() => {});
   }
 
   // 2. Mark Read directly from notification button (disappears automatically in background)

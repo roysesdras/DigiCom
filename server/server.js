@@ -3310,6 +3310,10 @@ app.post('/api/messages', authenticateToken, async (req, res) => {
         contextData
       });
       if (result.error) return res.status(result.status || 400).json({ error: result.error });
+      try {
+        await db.markSalonMessagesAsRead(salonId, senderId);
+        io.to(`salon_${salonId}`).emit('salon_messages_read', { salonId, readerId: senderId });
+      } catch (e) {}
       return res.json({ success: true, message: result.messageRecord });
     }
 
@@ -3325,6 +3329,10 @@ app.post('/api/messages', authenticateToken, async (req, res) => {
     });
 
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
+    try {
+      await db.markMessagesAsRead(senderId, receiverId);
+      io.to(`user_${receiverId}`).emit('messages_read', { readerId: senderId });
+    } catch (e) {}
     return res.json({ success: true, message: result.messageRecord });
   } catch (err) {
     console.error('[-] Error in POST /api/messages:', err);
