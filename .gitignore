@@ -4,13 +4,20 @@ server/node_modules/
 package-lock.json
 
 # Persistent data & databases
-server/data/*.db
+server/data/*.db*
+server/data/*.db-wal
+server/data/*.db-shm
 server/data/*.db-journal
+server/data/*.key
 server/data/vapid.json
 server/data/uploads/
+server/data/backups/
 
 # Environment and sensitive keys
 .env
+.env*
+*.env
+server/.env
 .ssh/
 *.log
 

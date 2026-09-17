@@ -6659,6 +6659,15 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
+function sanitizeMediaUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/') || /^https?:\/\//i.test(trimmed) || /^blob:/i.test(trimmed)) {
+    return trimmed.replace(/[\x00-\x1F\x7F<>"]/g, '');
+  }
+  return '';
+}
+
 function linkifyText(text) {
   if (!text) return '';
   const normalized = String(text)
@@ -6880,11 +6889,13 @@ function createMessageRowElement(msg, isSos = false) {
 
   if (parsedContent && parsedContent.type === 'image') {
     const fn = escapeHtml(parsedContent.fileName || 'Image');
+    const safeUrl = sanitizeMediaUrl(parsedContent.url);
+    const escapedUrl = escapeHtml(safeUrl);
     bodyHtml = `
-      <div class="chat-image-card" onclick="openLightbox('${parsedContent.url}', '${fn}')" style="position: relative;">
-        <img src="${parsedContent.url}" alt="${fn}" loading="lazy">
+      <div class="chat-image-card" onclick="openLightbox('${escapedUrl}', '${fn}')" style="position: relative;">
+        <img src="${escapedUrl}" alt="${fn}" loading="lazy">
         ${!isMe ? `
-        <a href="${parsedContent.url}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger">
+        <a href="${escapedUrl}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -6895,11 +6906,13 @@ function createMessageRowElement(msg, isSos = false) {
     `;
   } else if (parsedContent && parsedContent.type === 'video') {
     const fn = escapeHtml(parsedContent.fileName || 'Video');
+    const safeUrl = sanitizeMediaUrl(parsedContent.url);
+    const escapedUrl = escapeHtml(safeUrl);
     bodyHtml = `
       <div class="chat-video-card" style="position: relative;">
-        <video src="${parsedContent.url}" controls preload="metadata" playsinline class="chat-video-player"></video>
+        <video src="${escapedUrl}" controls preload="metadata" playsinline class="chat-video-player"></video>
         ${!isMe ? `
-        <a href="${parsedContent.url}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger la vidéo">
+        <a href="${escapedUrl}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger la vidéo">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -6910,8 +6923,10 @@ function createMessageRowElement(msg, isSos = false) {
     `;
   } else if (parsedContent && parsedContent.type === 'file') {
     const fn = escapeHtml(parsedContent.fileName || 'Document');
+    const safeUrl = sanitizeMediaUrl(parsedContent.url);
+    const escapedUrl = escapeHtml(safeUrl);
     bodyHtml = `
-      <a href="${parsedContent.url}" download="${fn}" class="chat-file-card" target="_blank" rel="noopener">
+      <a href="${escapedUrl}" download="${fn}" class="chat-file-card" target="_blank" rel="noopener">
         <div class="file-icon-box">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -6937,9 +6952,11 @@ function createMessageRowElement(msg, isSos = false) {
     const audioId = 'audio_' + Math.random().toString(36).substr(2, 9);
     const audioDur = parseFloat(parsedContent.duration || 0);
     const durationFormatted = audioDur > 0 ? formatDuration(audioDur) : '0:00';
+    const safeUrl = sanitizeMediaUrl(parsedContent.url);
+    const escapedUrl = escapeHtml(safeUrl);
     bodyHtml = `
       <div class="chat-voice-note" id="box_${audioId}">
-        <audio id="${audioId}" src="${parsedContent.url}" data-duration="${audioDur}" preload="metadata" playsinline webkit-playsinline
+        <audio id="${audioId}" src="${escapedUrl}" data-duration="${audioDur}" preload="metadata" playsinline webkit-playsinline
           onloadedmetadata="var d = (isFinite(this.duration) && this.duration > 0) ? this.duration : parseFloat(this.dataset.duration || 0); if(d > 0){ var el=document.getElementById('time_${audioId}'); if(el) el.textContent = '0:00 / ' + formatDuration(d); }"
           ontimeupdate="updateAudioProgress('${audioId}')"
           onended="resetAudioPlayback('${audioId}')">

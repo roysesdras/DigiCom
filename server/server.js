@@ -37,6 +37,7 @@ const JWT_SECRET = process.env.JWT_SECRET || (() => {
 const PORT = process.env.PORT || 3000;
 
 const app = express();
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 const server = http.createServer(app);
 
@@ -122,18 +123,46 @@ cron.schedule('0 4 * * *', () => {
   pruneLocalUploadsCache(7);
 });
 
-// Socket.io with permissive CORS for standalone widget integration & strict heartbeat
+const allowedOrigins = [
+  'https://chat.digiroys.com',
+  'https://meet.digiroys.com',
+  'https://rebonly.com',
+  'https://www.rebonly.com',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000'
+];
+
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.hostname.endsWith('.digiroys.com') || parsed.hostname === 'digiroys.com') return true;
+  } catch (e) {}
+  return false;
+}
+
+// Socket.io with strict whitelisted CORS and heartbeat
 const io = new Server(server, {
   pingInterval: 20000,
   pingTimeout: 35000,
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+    origin: (origin, cb) => {
+      cb(null, isOriginAllowed(origin));
+    },
+    methods: ['GET', 'POST'],
+    credentials: true
   }
 });
 
 app.use(cors({
-  origin: true,
+  origin: (origin, cb) => {
+    if (isOriginAllowed(origin)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Origine non autorisée par la politique CORS DigiCom'));
+    }
+  },
   credentials: true
 }));
 const compression = require('compression');
@@ -161,10 +190,10 @@ app.use((req, res, next) => {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
-  // 7. Content Security Policy
+  // 7. Content Security Policy (Hardened against script injection and exfiltration)
   res.setHeader(
     'Content-Security-Policy',
-    "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src-elem * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src-attr * 'unsafe-inline' 'unsafe-eval' data: blob:; style-src * 'unsafe-inline' data: blob:; img-src * data: blob:; media-src * data: blob:; connect-src * 'unsafe-inline' blob:; frame-src *;"
+    "default-src 'self' https://meet.digiroys.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.com https://meet.digiroys.com wss://meet.digiroys.com blob:; frame-src 'self' https://meet.digiroys.com; object-src 'none';"
   );
   next();
 });
@@ -340,6 +369,10 @@ function isRateLimited(key, maxRequests = 10, windowMs = 15 * 60 * 1000) {
   }
   entry.count++;
   return false;
+}
+
+function getClientIp(req) {
+  return req.ip || (req.socket && req.socket.remoteAddress) || '127.0.0.1';
 }
 
 function generateToken(user) {
@@ -592,7 +625,7 @@ app.post('/api/setup', async (req, res) => {
 // 3. Login (Protected with Rate Limiting)
 app.post('/api/login', async (req, res) => {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
     if (isRateLimited(`login_${clientIp}`, 10, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives de connexion. Veuillez patienter 15 minutes.' });
     }
@@ -643,7 +676,7 @@ app.post('/api/login', async (req, res) => {
 // 3b. Public Self Registration Endpoint (Rate Limited)
 app.post('/api/auth/register', async (req, res) => {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
     if (isRateLimited(`register_${clientIp}`, 5, 60 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop d\'inscriptions créées depuis cette adresse. Veuillez patienter.' });
     }
@@ -651,6 +684,9 @@ app.post('/api/auth/register', async (req, res) => {
     const { username, displayName, password, inviteUsername, recoveryPin } = req.body;
     if (!username || !password) {
       return res.status(400).json({ error: 'Veuillez renseigner un identifiant et un mot de passe.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' });
     }
     const cleanUsername = username.toLowerCase().trim().replace(/[^a-z0-9_.-]/g, '');
     if (cleanUsername.length < 3) {
@@ -752,7 +788,7 @@ app.post('/api/auth/forgot-check', async (req, res) => {
 // Self-service reset using user's Recovery PIN
 app.post('/api/auth/reset-with-pin', async (req, res) => {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
     const { username, pin, newPassword } = req.body || {};
     if (!username || !pin || !newPassword) {
       return res.status(400).json({ error: 'Tous les champs sont obligatoires.' });
@@ -762,8 +798,8 @@ app.post('/api/auth/reset-with-pin', async (req, res) => {
         isRateLimited(`reset_pin_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives de code PIN. Veuillez patienter 15 minutes.' });
     }
-    if (newPassword.length < 4) {
-      return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 4 caractères.' });
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
     }
     const user = await db.getUserByUsername(cleanUsername);
     if (!user) {
@@ -789,7 +825,7 @@ app.post('/api/auth/reset-with-pin', async (req, res) => {
 // Request an emergency assistance code from the Admin (for accounts without a PIN yet)
 app.post('/api/auth/request-temp-code', async (req, res) => {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
     if (isRateLimited(`req_temp_${clientIp}`, 5, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de demandes. Veuillez patienter 15 minutes.' });
     }
@@ -814,7 +850,7 @@ app.post('/api/auth/request-temp-code', async (req, res) => {
 // Reset password with Admin's temporary 6-digit code
 app.post('/api/auth/reset-with-temp-code', async (req, res) => {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
     const { username, tempCode, newPassword, newPin } = req.body || {};
     if (!username || !tempCode || !newPassword || !newPin) {
       return res.status(400).json({ error: 'Veuillez remplir tous les champs (code temporaire, nouveau mot de passe et code PIN de secours).' });
@@ -824,8 +860,8 @@ app.post('/api/auth/reset-with-temp-code', async (req, res) => {
         isRateLimited(`reset_tmp_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives avec un code temporaire. Veuillez patienter.' });
     }
-    if (newPassword.length < 4) {
-      return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 4 caractères.' });
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
     }
     const cleanPin = String(newPin).trim();
     if (!/^[0-9]{4,8}$/.test(cleanPin)) {
@@ -2409,7 +2445,7 @@ app.get('/api/direct/files', authenticateToken, async (req, res) => {
 });
 
 // 3e. Collaborative Salon Endpoints: Files, Pinned Messages, Polls & Meetings
-app.get('/api/salons/:id/files', authenticateToken, async (req, res) => {
+app.get('/api/salons/:id/files', authenticateToken, requireSalonMember, async (req, res) => {
   try {
     const { id } = req.params;
     const files = await db.getSalonMediaFiles(id);
@@ -2419,7 +2455,7 @@ app.get('/api/salons/:id/files', authenticateToken, async (req, res) => {
   }
 });
 
-app.post('/api/salons/:id/pin-message', authenticateToken, async (req, res) => {
+app.post('/api/salons/:id/pin-message', authenticateToken, requireSalonMember, async (req, res) => {
   try {
     const { id } = req.params;
     const { messageId } = req.body;
@@ -2451,6 +2487,15 @@ app.post('/api/chat/pin-message', authenticateToken, async (req, res) => {
     const { channelType, targetId, messageId, action = 'pin' } = req.body;
     if (!channelType || !targetId) {
       return res.status(400).json({ error: 'channelType et targetId sont requis' });
+    }
+
+    if (channelType === 'salon') {
+      if (req.user.role !== 'admin') {
+        const members = await db.getSalonMembers(targetId);
+        if (!members || !members.some(m => m.id === req.user.id)) {
+          return res.status(403).json({ error: 'Accès non autorisé à ce Salon' });
+        }
+      }
     }
 
     let actualTargetId = targetId;
@@ -2493,6 +2538,15 @@ app.get('/api/chat/pinned-messages', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'channelType et targetId sont requis' });
     }
 
+    if (channelType === 'salon') {
+      if (req.user.role !== 'admin') {
+        const members = await db.getSalonMembers(targetId);
+        if (!members || !members.some(m => m.id === req.user.id)) {
+          return res.status(403).json({ error: 'Accès non autorisé à ce Salon' });
+        }
+      }
+    }
+
     let actualTargetId = targetId;
     if (channelType === 'private') {
       actualTargetId = getPrivatePairKey(req.user.id, targetId);
@@ -2505,7 +2559,7 @@ app.get('/api/chat/pinned-messages', authenticateToken, async (req, res) => {
   }
 });
 
-app.post('/api/salons/:id/polls/create', authenticateToken, async (req, res) => {
+app.post('/api/salons/:id/polls/create', authenticateToken, requireSalonMember, async (req, res) => {
   try {
     const { id } = req.params;
     const { question, options } = req.body;
@@ -2578,6 +2632,14 @@ app.post('/api/polls/:id/vote', authenticateToken, async (req, res) => {
     if (optionIndex === undefined || optionIndex === null) {
       return res.status(400).json({ error: 'Option invalide' });
     }
+    const targetPoll = await db.getPollById(id);
+    if (!targetPoll) return res.status(404).json({ error: 'Sondage introuvable' });
+    if (req.user.role !== 'admin') {
+      const members = await db.getSalonMembers(targetPoll.salon_id);
+      if (!members || !members.some(m => m.id === req.user.id)) {
+        return res.status(403).json({ error: 'Accès non autorisé à ce Salon' });
+      }
+    }
     const poll = await db.votePoll(id, req.user.id, optionIndex);
     if (poll) {
       io.to(`salon_${poll.salon_id}`).emit('poll_vote_update', {
@@ -2595,13 +2657,19 @@ app.get('/api/polls/:id', authenticateToken, async (req, res) => {
     const { id } = req.params;
     const poll = await db.getPollById(id);
     if (!poll) return res.status(404).json({ error: 'Sondage introuvable' });
+    if (req.user.role !== 'admin') {
+      const members = await db.getSalonMembers(poll.salon_id);
+      if (!members || !members.some(m => m.id === req.user.id)) {
+        return res.status(403).json({ error: 'Accès non autorisé à ce Salon' });
+      }
+    }
     res.json({ poll });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/salons/:id/meeting/start', authenticateToken, async (req, res) => {
+app.post('/api/salons/:id/meeting/start', authenticateToken, requireSalonMember, async (req, res) => {
   try {
     const { id } = req.params;
     const salon = await db.getSalonById(id);
@@ -3959,8 +4027,11 @@ io.on('connection', (socket) => {
   // Direct 1-to-1 Private Message (Hermetic & Private between Sender and Receiver)
   socket.on('private_message', async (data) => {
     try {
-      const senderId = currentUser ? currentUser.id : data.senderId;
-      const senderName = currentUser ? (currentUser.displayName || currentUser.username) : data.senderName;
+      if (!currentUser || !currentUser.id) {
+        return socket.emit('auth_error', { error: 'Session non authentifiée. Veuillez vous reconnecter.' });
+      }
+      const senderId = currentUser.id;
+      const senderName = currentUser.displayName || currentUser.username || 'Membre';
       const res = await processAndDeliverPrivateMessage(senderId, senderName, data);
       if (res && res.error) {
         socket.emit('message_rejected', {
@@ -4044,10 +4115,22 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Join & Leave Salon Room Handlers
-  socket.on('join_salon', (salonId) => {
-    if (salonId) {
+  // Join & Leave Salon Room Handlers (Restricted to Salon Members or Admins)
+  socket.on('join_salon', async (salonId) => {
+    try {
+      if (!salonId) return;
+      if (!currentUser || !currentUser.id) {
+        return socket.emit('salon_error', { salonId, message: 'Non authentifié' });
+      }
+      if (currentUser.role !== 'admin') {
+        const members = await db.getSalonMembers(salonId);
+        if (!members || !members.some(m => m.id === currentUser.id)) {
+          return socket.emit('salon_error', { salonId, message: 'Accès interdit : vous n\'êtes pas membre de ce Salon' });
+        }
+      }
       socket.join(`salon_${salonId}`);
+    } catch (err) {
+      console.error('[-] Error handling join_salon:', err);
     }
   });
 
@@ -4057,11 +4140,14 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Salon Real-Time Message Handler
+  // Salon Real-Time Message Handler (Strict Authentication)
   socket.on('salon_message', async (data) => {
     try {
-      const senderId = currentUser ? currentUser.id : data.senderId;
-      const senderName = currentUser ? (currentUser.displayName || currentUser.username) : data.senderName;
+      if (!currentUser || !currentUser.id) {
+        return socket.emit('auth_error', { error: 'Session non authentifiée. Veuillez vous reconnecter.' });
+      }
+      const senderId = currentUser.id;
+      const senderName = currentUser.displayName || currentUser.username || 'Membre';
       const res = await processAndDeliverSalonMessage(senderId, senderName, data);
       if (res && res.error) {
         socket.emit('salon_error', {
@@ -4137,12 +4223,15 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Admin Reply to SOS / Support Ticket
+  // Admin Reply to SOS / Support Ticket (Restricted strictly to SuperAdmin)
   socket.on('admin_reply', async (data) => {
     try {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return socket.emit('error', { error: 'Accès réservé au SuperAdmin.' });
+      }
       const msgId = data.id || 'rep_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
       const targetUserId = data.targetUserId;
-      const currentAdminId = currentUser ? currentUser.id : 'admin';
+      const currentAdminId = currentUser.id;
 
       const activeRoomName = `active_chat_${targetUserId}_${currentAdminId}`;
       const activeRoom = io.sockets.adapter.rooms.get(activeRoomName);
@@ -4152,7 +4241,7 @@ io.on('connection', (socket) => {
         id: msgId,
         channelType: 'support',
         senderId: currentAdminId,
-        senderName: currentUser ? (currentUser.displayName || 'Support DigiCom') : 'Support DigiCom',
+        senderName: currentUser.displayName || 'Support DigiCom',
         receiverId: targetUserId,
         content: data.content,
         contextData: null,
@@ -4330,8 +4419,11 @@ io.on('connection', (socket) => {
 
   // ---------------- WebRTC Audio & Video Calling Signaling ----------------
   socket.on('call_user', async (data) => {
-    const callerId = socket.user ? socket.user.id : socket.userId;
-    const callerName = socket.user ? (socket.user.displayName || socket.user.username) : 'Membre';
+    if (!currentUser || !currentUser.id) {
+      return socket.emit('call_rejected', { targetUserId: data && data.targetUserId, reason: 'Non authentifié' });
+    }
+    const callerId = currentUser.id;
+    const callerName = currentUser.displayName || currentUser.username || 'Membre';
     if (data && data.targetUserId) {
       // Sovereign Rule: Discretion & Zero Distraction - Verify mutual contacts before signaling call
       const isContact = await db.areUsersContacts(callerId, data.targetUserId);
