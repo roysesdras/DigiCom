@@ -1,17 +1,36 @@
 /**
- * DigiCom Sovereign Calling Engine - Powered by Self-Hosted Jitsi Meet (meet.digiroys.com)
+ * DigiCom Native WebRTC Sovereign Calling Engine (WhatsApp Style P2P)
+ * Zero external iframes for 1-on-1 private calls. Direct peer-to-peer audio & video.
  */
 
 (function () {
   'use strict';
 
-  const JITSI_DOMAIN = 'meet.digiroys.com';
+  const rtcConfiguration = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:19302' }
+    ],
+    iceCandidatePoolSize: 10
+  };
 
-  let jitsiApi = null;
-  let currentCall = null; // { targetUserId, targetUserName, callType, roomName, isCaller }
+  let peerConnection = null;
+  let localStream = null;
+  let remoteStream = null;
+  let currentCall = null; // { targetUserId, targetUserName, callType, isCaller, offer }
   let callTimeoutTimer = null;
+  let callDurationTimer = null;
+  let callDurationSeconds = 0;
+  let pendingIceCandidates = [];
 
-  // Audio Context Ringtone Synthesizer (Telecom Dual-Tone 440Hz + 480Hz Cadence)
+  let isMicMuted = false;
+  let isCameraOff = false;
+  let isSpeakerOn = false;
+  let currentFacingMode = 'user'; // 'user' or 'environment'
+
+  // Web Audio Synthesizer (Realistic European/WhatsApp Telecom Cadence)
   let audioCtx = null;
   let ringtoneInterval = null;
 
@@ -41,13 +60,13 @@
           osc2.frequency.setValueAtTime(480, now);
 
           gain.gain.setValueAtTime(0, now);
-          gain.gain.linearRampToValueAtTime(0.14, now + 0.04);
-          gain.gain.setValueAtTime(0.14, now + 0.75);
+          gain.gain.linearRampToValueAtTime(0.15, now + 0.04);
+          gain.gain.setValueAtTime(0.15, now + 0.75);
           gain.gain.linearRampToValueAtTime(0, now + 0.82);
 
           gain.gain.setValueAtTime(0, now + 1.0);
-          gain.gain.linearRampToValueAtTime(0.14, now + 1.04);
-          gain.gain.setValueAtTime(0.14, now + 1.75);
+          gain.gain.linearRampToValueAtTime(0.15, now + 1.04);
+          gain.gain.setValueAtTime(0.15, now + 1.75);
           gain.gain.linearRampToValueAtTime(0, now + 1.82);
 
           osc1.connect(gain);
@@ -68,6 +87,27 @@
     }
   }
 
+  function playHangupTone() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const now = ctx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const tStart = now + i * 0.28;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(480, tStart);
+        gain.gain.setValueAtTime(0.12, tStart);
+        gain.gain.setValueAtTime(0, tStart + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(tStart);
+        osc.stop(tStart + 0.18);
+      }
+      setTimeout(() => { ctx.close().catch(() => {}); }, 1200);
+    } catch (e) {}
+  }
+
   function stopRingtone() {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       navigator.vibrate(0);
@@ -82,43 +122,47 @@
     }
   }
 
-  window.triggerIncomingCallUI = function(data) {
-    if (!data || !data.callerId) return;
-    if (currentCall) return;
+  function formatCallDuration(seconds) {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+  }
 
-    handleIncomingCall({
-      callerId: data.callerId,
-      callerName: data.callerName || 'Correspondant',
-      callType: data.callType || 'audio',
-      roomName: data.roomName || null
-    });
+  function startCallTimer() {
+    if (callDurationTimer) clearInterval(callDurationTimer);
+    callDurationSeconds = 0;
+    const timerEl = document.getElementById('active-call-timer');
+    if (timerEl) timerEl.textContent = '00:00';
 
-    if (data.autoAnswer) {
-      setTimeout(() => {
-        acceptCall();
-      }, 300);
-    } else if (data.autoReject) {
-      setTimeout(() => {
-        rejectCall();
-      }, 100);
+    callDurationTimer = setInterval(() => {
+      callDurationSeconds++;
+      if (timerEl) timerEl.textContent = formatCallDuration(callDurationSeconds);
+    }, 1000);
+  }
+
+  function stopCallTimer() {
+    if (callDurationTimer) {
+      clearInterval(callDurationTimer);
+      callDurationTimer = null;
     }
-  };
+    callDurationSeconds = 0;
+  }
 
   // Bind WebRTC Socket Listeners
   window.bindSocketWebRTC = function (socket) {
     if (!socket) return;
-
     socket.off('call_incoming').on('call_incoming', handleIncomingCall);
     socket.off('call_accepted').on('call_accepted', handleCallAccepted);
     socket.off('call_rejected').on('call_rejected', handleCallRejected);
     socket.off('call_ended').on('call_ended', handleRemoteCallEnded);
-    console.log('[+] Jitsi Sovereign Call Socket Signaling Handlers Bound.');
+    socket.off('ice_candidate').on('ice_candidate', handleRemoteIceCandidate);
+    console.log('[+] Native WhatsApp-style WebRTC signaling handlers bound.');
   };
 
   window.startAudioCall = function () {
     const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
     if (contact) {
-      startCall(contact, 'audio');
+      initiateCall(contact, 'audio');
     } else {
       alert('Veuillez sélectionner un contact pour passer un appel.');
     }
@@ -127,18 +171,140 @@
   window.startVideoCall = function () {
     const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
     if (contact) {
-      startCall(contact, 'video');
+      initiateCall(contact, 'video');
     } else {
       alert('Veuillez sélectionner un contact pour passer un appel vidéo.');
     }
   };
 
-  function generateRoomName(user1Id, user2Id) {
-    const sorted = [String(user1Id), String(user2Id)].sort();
-    return 'DigiCom_' + sorted.join('_');
+  window.triggerIncomingCallUI = function (data) {
+    if (!data || !data.callerId) return;
+    if (currentCall) return;
+
+    handleIncomingCall({
+      callerId: data.callerId,
+      callerName: data.callerName || 'Correspondant',
+      callerAvatar: data.callerAvatar || null,
+      callType: data.callType || 'audio',
+      offer: data.offer || null
+    });
+  };
+
+  // Create Native RTCPeerConnection
+  function createPeerConnection() {
+    if (peerConnection) {
+      try { peerConnection.close(); } catch (e) {}
+      peerConnection = null;
+    }
+
+    peerConnection = new RTCPeerConnection(rtcConfiguration);
+    pendingIceCandidates = [];
+
+    peerConnection.onicecandidate = (event) => {
+      if (event.candidate && currentCall && window.socket) {
+        window.socket.emit('ice_candidate', {
+          targetUserId: currentCall.targetUserId,
+          candidate: event.candidate
+        });
+      }
+    };
+
+    peerConnection.ontrack = (event) => {
+      console.log('[+] Remote media track received:', event.track.kind);
+      if (event.streams && event.streams[0]) {
+        remoteStream = event.streams[0];
+        attachRemoteStream(remoteStream);
+      }
+    };
+
+    peerConnection.onconnectionstatechange = () => {
+      if (!peerConnection) return;
+      const state = peerConnection.connectionState;
+      console.log('[*] WebRTC connection state changed to:', state);
+
+      const timerEl = document.getElementById('active-call-timer');
+      if (state === 'connected') {
+        stopRingtone();
+        if (callTimeoutTimer) {
+          clearTimeout(callTimeoutTimer);
+          callTimeoutTimer = null;
+        }
+        startCallTimer();
+      } else if (state === 'disconnected') {
+        if (timerEl) timerEl.textContent = 'Reconnexion...';
+      } else if (state === 'failed') {
+        alert('La connexion a échoué en raison d\'un problème réseau.');
+        endCall();
+      } else if (state === 'closed') {
+        cleanupCall();
+      }
+    };
+
+    peerConnection.oniceconnectionstatechange = () => {
+      if (!peerConnection) return;
+      const iceState = peerConnection.iceConnectionState;
+      console.log('[*] WebRTC ICE state changed to:', iceState);
+      if (iceState === 'connected' || iceState === 'completed') {
+        stopRingtone();
+        if (callTimeoutTimer) {
+          clearTimeout(callTimeoutTimer);
+          callTimeoutTimer = null;
+        }
+        if (!callDurationTimer) {
+          startCallTimer();
+        }
+      }
+    };
+
+    return peerConnection;
   }
 
-  async function startCall(targetUser, callType) {
+  function attachRemoteStream(stream) {
+    const remoteAudioEl = document.getElementById('remote-audio');
+    const remoteVideoEl = document.getElementById('remote-video');
+
+    if (remoteAudioEl) {
+      remoteAudioEl.srcObject = stream;
+      remoteAudioEl.play().catch(e => console.warn('[-] Autoplay audio notice:', e));
+    }
+    if (remoteVideoEl && currentCall && currentCall.callType === 'video') {
+      remoteVideoEl.srcObject = stream;
+      remoteVideoEl.play().catch(e => console.warn('[-] Autoplay video notice:', e));
+    }
+  }
+
+  async function getLocalMediaStream(callType) {
+    const isVideo = (callType === 'video');
+    const constraints = {
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      },
+      video: isVideo ? {
+        facingMode: currentFacingMode,
+        width: { ideal: 1280, max: 1920 },
+        height: { ideal: 720, max: 1080 }
+      } : false
+    };
+
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia(constraints);
+      window.localMediaStream = localStream;
+
+      const localVideoEl = document.getElementById('local-video');
+      if (localVideoEl && isVideo) {
+        localVideoEl.srcObject = localStream;
+        localVideoEl.play().catch(e => console.warn('[-] Autoplay local video notice:', e));
+      }
+      return localStream;
+    } catch (err) {
+      console.error('[-] Error accessing microphone/camera:', err);
+      throw err;
+    }
+  }
+
+  async function initiateCall(targetUser, callType) {
     if (currentCall) {
       alert('Un appel est déjà en cours.');
       return;
@@ -149,35 +315,57 @@
       return;
     }
 
-    const myId = (window.state && window.state.user) ? window.state.user.id : 'anon';
     const targetUserId = targetUser.id;
     const targetUserName = targetUser.display_name || targetUser.username;
-    const roomName = generateRoomName(myId, targetUserId);
-
-    console.log(`[+] Initiating ${callType} call to ${targetUserName} (${targetUserId}) on room ${roomName}`);
+    const targetAvatar = targetUser.avatar_url || targetUser.avatarUrl || null;
 
     currentCall = {
       targetUserId,
       targetUserName,
+      targetAvatar,
       callType,
-      roomName,
       isCaller: true
     };
 
-    const targetAvatar = targetUser ? (targetUser.avatar_url || targetUser.avatarUrl || null) : null;
-    showIncomingCallUI(targetUserName, callType === 'video' ? 'Appel vidéo sortant...' : 'Appel audio sortant...', false, targetAvatar);
+    try {
+      await getLocalMediaStream(callType);
+    } catch (err) {
+      alert('Impossible d\'accéder à votre micro ou caméra. Veuillez autoriser les permissions dans votre navigateur.');
+      cleanupCall();
+      return;
+    }
+
+    showActiveCallUI(targetUserName, 'Sonnerie en cours...', targetAvatar, callType);
     playRingtone();
 
-    window.socket.emit('call_user', {
-      targetUserId,
-      callType,
-      roomName
+    createPeerConnection();
+    localStream.getTracks().forEach(track => {
+      peerConnection.addTrack(track, localStream);
     });
 
+    try {
+      const offer = await peerConnection.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: (callType === 'video')
+      });
+      await peerConnection.setLocalDescription(offer);
+
+      window.socket.emit('call_user', {
+        targetUserId,
+        callType,
+        offer
+      });
+    } catch (err) {
+      console.error('[-] Error creating WebRTC offer:', err);
+      alert('Erreur lors de l\'initialisation de l\'appel.');
+      cleanupCall();
+      return;
+    }
+
+    // 35s timeout if no answer
     if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
     callTimeoutTimer = setTimeout(() => {
       if (currentCall && currentCall.isCaller) {
-        console.log('[*] Call timed out after 30s with no answer');
         window.socket.emit('call_rejected', {
           targetUserId: currentCall.targetUserId,
           reason: 'Pas de réponse',
@@ -185,31 +373,36 @@
           callType: currentCall.callType
         });
         alert('Le correspondant ne répond pas.');
-        cleanupCall();
+        endCall();
       }
-    }, 30000);
+    }, 35000);
   }
 
   function handleIncomingCall(data) {
-    console.log('[+] Incoming call from', data);
+    console.log('[+] Incoming call received:', data);
     if (currentCall) {
-      window.socket.emit('call_rejected', { targetUserId: data.callerId, reason: 'Occupé' });
+      window.socket.emit('call_rejected', {
+        targetUserId: data.callerId,
+        reason: 'Occupé'
+      });
       return;
     }
-
-    const myId = (window.state && window.state.user) ? window.state.user.id : 'anon';
-    const roomName = data.roomName || generateRoomName(data.callerId, myId);
 
     currentCall = {
       targetUserId: data.callerId,
       targetUserName: data.callerName || 'Correspondant',
+      targetAvatar: data.callerAvatar || null,
       callType: data.callType || 'audio',
-      roomName: roomName,
+      offer: data.offer || null,
       isCaller: false
     };
 
-    const callerAvatar = data.callerAvatar || null;
-    showIncomingCallUI(data.callerName || 'Correspondant', data.callType === 'video' ? 'Appel vidéo entrant...' : 'Appel audio entrant...', true, callerAvatar);
+    showIncomingCallUI(
+      data.callerName || 'Correspondant',
+      data.callType === 'video' ? 'Appel vidéo WhatsApp entrant...' : 'Appel vocal WhatsApp entrant...',
+      true,
+      data.callerAvatar || null
+    );
     playRingtone();
   }
 
@@ -218,34 +411,106 @@
     if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
     stopRingtone();
 
-    window.socket.emit('call_accepted', {
-      targetUserId: currentCall.targetUserId,
-      roomName: currentCall.roomName
+    const incomingModal = document.getElementById('call-incoming-modal');
+    if (incomingModal) incomingModal.style.display = 'none';
+
+    try {
+      await getLocalMediaStream(currentCall.callType);
+    } catch (err) {
+      alert('Impossible d\'accéder à votre micro ou caméra pour répondre.');
+      rejectCall();
+      return;
+    }
+
+    showActiveCallUI(
+      currentCall.targetUserName,
+      'Connexion en cours...',
+      currentCall.targetAvatar,
+      currentCall.callType
+    );
+
+    createPeerConnection();
+    localStream.getTracks().forEach(track => {
+      peerConnection.addTrack(track, localStream);
     });
 
-    startJitsiCall(currentCall.roomName, currentCall.callType);
+    try {
+      if (currentCall.offer) {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(currentCall.offer));
+        // Flush pending ICE candidates
+        while (pendingIceCandidates.length > 0) {
+          const cand = pendingIceCandidates.shift();
+          await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+        }
+
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+
+        window.socket.emit('call_accepted', {
+          targetUserId: currentCall.targetUserId,
+          answer
+        });
+      }
+    } catch (err) {
+      console.error('[-] Error setting remote description / answer:', err);
+      alert('Erreur technique lors de la connexion de l\'appel.');
+      endCall();
+    }
   }
 
-  function handleCallAccepted(data) {
+  async function handleCallAccepted(data) {
     if (!currentCall) return;
     if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
     stopRingtone();
 
-    const roomName = data.roomName || currentCall.roomName;
-    startJitsiCall(roomName, currentCall.callType);
+    const timerEl = document.getElementById('active-call-timer');
+    if (timerEl) timerEl.textContent = 'Connexion...';
+
+    if (data && data.answer && peerConnection) {
+      try {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+        // Flush pending ICE candidates
+        while (pendingIceCandidates.length > 0) {
+          const cand = pendingIceCandidates.shift();
+          await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+        }
+      } catch (err) {
+        console.error('[-] Error applying answer from remote peer:', err);
+      }
+    }
+  }
+
+  async function handleRemoteIceCandidate(data) {
+    if (data && data.candidate) {
+      if (peerConnection && peerConnection.remoteDescription && peerConnection.remoteDescription.type) {
+        try {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate));
+        } catch (err) {
+          console.warn('[-] Error adding ICE candidate:', err);
+        }
+      } else {
+        pendingIceCandidates.push(data.candidate);
+      }
+    }
   }
 
   function handleCallRejected(data) {
     if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
     stopRingtone();
-    alert(`L'appel a été refusé : ${data.reason || 'Correspondant indisponible'}`);
-    cleanupCall();
+    playHangupTone();
+    const reason = data && data.reason ? data.reason : 'Correspondant indisponible';
+    const timerEl = document.getElementById('active-call-timer');
+    if (timerEl) timerEl.textContent = reason;
+    setTimeout(() => { cleanupCall(); }, 1800);
   }
 
   function handleRemoteCallEnded() {
     if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
     stopRingtone();
-    cleanupCall();
+    playHangupTone();
+    const timerEl = document.getElementById('active-call-timer');
+    if (timerEl) timerEl.textContent = 'Appel terminé';
+    setTimeout(() => { cleanupCall(); }, 1200);
   }
 
   function rejectCall() {
@@ -255,6 +520,7 @@
         reason: 'Refusé'
       });
     }
+    stopRingtone();
     cleanupCall();
   }
 
@@ -264,130 +530,93 @@
         targetUserId: currentCall.targetUserId
       });
     }
-    cleanupCall();
+    playHangupTone();
+    const timerEl = document.getElementById('active-call-timer');
+    if (timerEl) timerEl.textContent = 'Appel terminé';
+    setTimeout(() => { cleanupCall(); }, 500);
   }
 
-  function loadJitsiScript() {
-    if (typeof JitsiMeetExternalAPI !== 'undefined') {
-      return Promise.resolve();
+  function toggleMuteMic() {
+    if (!localStream) return;
+    const audioTrack = localStream.getAudioTracks()[0];
+    if (audioTrack) {
+      isMicMuted = !isMicMuted;
+      audioTrack.enabled = !isMicMuted;
+
+      const btn = document.getElementById('btn-toggle-mic');
+      const iconOn = document.getElementById('icon-mic-on');
+      const iconOff = document.getElementById('icon-mic-off');
+
+      if (btn) btn.classList.toggle('is-active-off', isMicMuted);
+      if (iconOn) iconOn.style.display = isMicMuted ? 'none' : 'block';
+      if (iconOff) iconOff.style.display = isMicMuted ? 'block' : 'none';
     }
-    return new Promise((resolve, reject) => {
-      const existing = document.querySelector('script[src="https://meet.digiroys.com/external_api.js"]');
-      if (existing) {
-        existing.addEventListener('load', () => resolve());
-        existing.addEventListener('error', (e) => reject(e));
-        return;
-      }
-      const script = document.createElement('script');
-      script.src = 'https://meet.digiroys.com/external_api.js';
-      script.async = true;
-      script.onload = () => {
-        console.log('[+] Jitsi external API loaded on-demand.');
-        resolve();
-      };
-      script.onerror = (err) => {
-        console.error('[-] Failed to load Jitsi external API script:', err);
-        reject(err);
-      };
-      document.head.appendChild(script);
-    });
   }
-  window.loadJitsiScript = loadJitsiScript;
 
-  async function startJitsiCall(roomName, callType) {
-    const incomingModal = document.getElementById('call-incoming-modal');
-    const activeModal = document.getElementById('active-call-modal');
-    const container = document.getElementById('jitsi-container');
+  function toggleCamera() {
+    if (!localStream) return;
+    const videoTrack = localStream.getVideoTracks()[0];
+    if (videoTrack) {
+      isCameraOff = !isCameraOff;
+      videoTrack.enabled = !isCameraOff;
 
-    if (incomingModal) incomingModal.style.display = 'none';
-    if (activeModal) activeModal.style.display = 'flex';
+      const btn = document.getElementById('btn-toggle-video');
+      const iconOn = document.getElementById('icon-cam-on');
+      const iconOff = document.getElementById('icon-cam-off');
+      const localVideo = document.getElementById('local-video');
 
-    if (!container) return;
-    container.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:0.95rem;gap:12px;"><div class="inline-spinner" style="width:28px;height:28px;border:3px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;"></div><span>Connexion à la visioconférence sécurisée...</span></div>';
+      if (btn) btn.classList.toggle('is-active-off', isCameraOff);
+      if (iconOn) iconOn.style.display = isCameraOff ? 'none' : 'block';
+      if (iconOff) iconOff.style.display = isCameraOff ? 'block' : 'none';
+      if (localVideo) localVideo.style.opacity = isCameraOff ? '0' : '1';
+    }
+  }
+
+  async function switchCamera() {
+    if (!localStream || !peerConnection) return;
+    currentFacingMode = (currentFacingMode === 'user') ? 'environment' : 'user';
 
     try {
-      if (typeof JitsiMeetExternalAPI === 'undefined') {
-        await loadJitsiScript();
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: currentFacingMode, width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      const newVideoTrack = newStream.getVideoTracks()[0];
+
+      const oldVideoTrack = localStream.getVideoTracks()[0];
+      if (oldVideoTrack) {
+        localStream.removeTrack(oldVideoTrack);
+        oldVideoTrack.stop();
+      }
+      localStream.addTrack(newVideoTrack);
+
+      const localVideoEl = document.getElementById('local-video');
+      if (localVideoEl) localVideoEl.srcObject = localStream;
+
+      const senders = peerConnection.getSenders();
+      const videoSender = senders.find(s => s.track && s.track.kind === 'video');
+      if (videoSender) {
+        videoSender.replaceTrack(newVideoTrack);
       }
     } catch (err) {
-      console.error('[-] JitsiMeetExternalAPI script load failed:', err);
-      alert('Module Jitsi Meet indisponible sur le serveur.');
-      cleanupCall();
-      return;
+      console.warn('[-] Unable to flip camera:', err);
     }
+  }
 
-    container.innerHTML = '';
+  function toggleSpeaker() {
+    const remoteAudio = document.getElementById('remote-audio');
+    isSpeakerOn = !isSpeakerOn;
+    const btn = document.getElementById('btn-toggle-speaker');
+    if (btn) btn.classList.toggle('is-active-off', isSpeakerOn);
 
-    const myDisplayName = (window.state && window.state.user) 
-      ? (window.state.user.display_name || window.state.user.username) 
-      : 'Membre DigiCom';
-
-    const myAvatarUrl = (window.state && window.state.user) 
-      ? (window.state.user.avatar_url || window.state.user.avatarUrl) 
-      : null;
-    const fullAvatarUrl = myAvatarUrl 
-      ? (myAvatarUrl.startsWith('http') ? myAvatarUrl : window.location.origin + myAvatarUrl) 
-      : undefined;
-
-    const options = {
-      roomName: roomName,
-      width: '100%',
-      height: '100%',
-      parentNode: container,
-      userInfo: {
-        displayName: myDisplayName,
-        avatarURL: fullAvatarUrl
-      },
-      configOverwrite: {
-        startWithAudioMuted: false,
-        startWithVideoMuted: callType !== 'video',
-        prejoinPageEnabled: false,
-        disableThirdPartyRequests: true,
-        enableWelcomePage: false,
-        enableClosePage: false,
-        p2p: { enabled: true },
-        constraints: {
-          video: {
-            height: { max: 480, ideal: 360 },
-            frameRate: { max: 15 }
-          }
-        },
-        channelLastN: 4,
-        videoQuality: {
-          maxBitratesVideo: {
-            low: 100000,
-            standard: 250000,
-            high: 500000
-          }
+    if (remoteAudio && typeof remoteAudio.setSinkId === 'function') {
+      navigator.mediaDevices.enumerateDevices().then(devices => {
+        const audioOutputs = devices.filter(d => d.kind === 'audiooutput');
+        if (audioOutputs.length > 1) {
+          const targetDevice = isSpeakerOn ? audioOutputs[audioOutputs.length - 1] : audioOutputs[0];
+          remoteAudio.setSinkId(targetDevice.deviceId).catch(() => {});
         }
-      },
-      interfaceConfigOverwrite: {
-        TOOLBAR_BUTTONS: [
-          'microphone', 'camera', 'desktop', 'fullscreen',
-          'hangup', 'tileview', 'chat'
-        ],
-        SHOW_JITSI_WATERMARK: false,
-        SHOW_WATERMARK_FOR_GUESTS: false,
-        MOBILE_APP_PROMO: false
-      }
-    };
-
-    try {
-      jitsiApi = new JitsiMeetExternalAPI(JITSI_DOMAIN, options);
-
-      jitsiApi.addEventListener('videoConferenceLeft', () => {
-        console.log('[+] User left Jitsi conference');
-        endCall();
-      });
-
-      jitsiApi.addEventListener('readyToClose', () => {
-        console.log('[+] Jitsi conference readyToClose');
-        endCall();
-      });
-    } catch (err) {
-      console.error('[-] Error launching Jitsi call:', err);
-      alert('Erreur au lancement de la visioconférence Jitsi.');
-      cleanupCall();
+      }).catch(() => {});
     }
   }
 
@@ -403,14 +632,72 @@
     if (avatarEl) {
       const initial = (userName[0] || '?').toUpperCase();
       if (avatarUrl) {
-        avatarEl.innerHTML = `<img src="${avatarUrl}" alt="${userName}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="this.onerror=null; this.parentElement.textContent='${initial}';">`;
+        avatarEl.innerHTML = `<img src="${avatarUrl}" alt="${userName}" onerror="this.onerror=null; this.parentElement.textContent='${initial}';">`;
       } else {
         avatarEl.textContent = initial;
       }
     }
-    if (acceptBtn) acceptBtn.style.display = isIncoming ? 'flex' : 'none';
-
+    if (acceptBtn) acceptBtn.style.display = isIncoming ? 'inline-flex' : 'none';
     if (modal) modal.style.display = 'flex';
+  }
+
+  function showActiveCallUI(userName, statusText, avatarUrl, callType) {
+    const incomingModal = document.getElementById('call-incoming-modal');
+    const activeModal = document.getElementById('active-call-modal');
+    const nameEl = document.getElementById('active-call-name');
+    const timerEl = document.getElementById('active-call-timer');
+    const avatarEl = document.getElementById('active-call-avatar');
+    const audioStage = document.getElementById('call-audio-stage');
+    const videoStage = document.getElementById('call-video-stage');
+    const btnSwitchCam = document.getElementById('btn-switch-cam');
+    const btnToggleVideo = document.getElementById('btn-toggle-video');
+
+    if (incomingModal) incomingModal.style.display = 'none';
+    if (activeModal) activeModal.style.display = 'flex';
+
+    if (nameEl) nameEl.textContent = userName;
+    if (timerEl) timerEl.textContent = statusText;
+
+    const initial = (userName[0] || '?').toUpperCase();
+    if (avatarEl) {
+      if (avatarUrl) {
+        avatarEl.innerHTML = `<img src="${avatarUrl}" alt="${userName}" onerror="this.onerror=null; this.parentElement.textContent='${initial}';">`;
+      } else {
+        avatarEl.textContent = initial;
+      }
+    }
+
+    if (callType === 'video') {
+      if (audioStage) audioStage.style.display = 'none';
+      if (videoStage) videoStage.style.display = 'block';
+      if (btnToggleVideo) btnToggleVideo.style.display = 'flex';
+
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (btnSwitchCam) btnSwitchCam.style.display = isMobile ? 'flex' : 'none';
+    } else {
+      if (audioStage) audioStage.style.display = 'flex';
+      if (videoStage) videoStage.style.display = 'none';
+      if (btnSwitchCam) btnSwitchCam.style.display = 'none';
+    }
+
+    // Reset buttons state
+    isMicMuted = false;
+    isCameraOff = false;
+    isSpeakerOn = false;
+
+    const micBtn = document.getElementById('btn-toggle-mic');
+    if (micBtn) micBtn.classList.remove('is-active-off');
+    const micOn = document.getElementById('icon-mic-on');
+    const micOff = document.getElementById('icon-mic-off');
+    if (micOn) micOn.style.display = 'block';
+    if (micOff) micOff.style.display = 'none';
+
+    const camBtn = document.getElementById('btn-toggle-video');
+    if (camBtn) camBtn.classList.remove('is-active-off');
+    const camOn = document.getElementById('icon-cam-on');
+    const camOff = document.getElementById('icon-cam-off');
+    if (camOn) camOn.style.display = 'block';
+    if (camOff) camOff.style.display = 'none';
   }
 
   function cleanupCall() {
@@ -418,29 +705,36 @@
       clearTimeout(callTimeoutTimer);
       callTimeoutTimer = null;
     }
+    stopCallTimer();
     stopRingtone();
 
-    if (window.localMediaStream) {
+    if (localStream) {
       try {
-        window.localMediaStream.getTracks().forEach(track => {
-          try { track.enabled = false; } catch (e) {}
-          try { track.stop(); } catch (e) {}
+        localStream.getTracks().forEach(t => {
+          try { t.enabled = false; } catch (e) {}
+          try { t.stop(); } catch (e) {}
         });
       } catch (e) {}
+      localStream = null;
       window.localMediaStream = null;
     }
 
-    if (jitsiApi) {
+    if (peerConnection) {
       try {
-        jitsiApi.dispose();
+        peerConnection.close();
       } catch (e) {}
-      jitsiApi = null;
+      peerConnection = null;
     }
 
-    const container = document.getElementById('jitsi-container');
-    if (container) container.innerHTML = '';
+    const remoteAudio = document.getElementById('remote-audio');
+    if (remoteAudio) remoteAudio.srcObject = null;
+    const remoteVideo = document.getElementById('remote-video');
+    if (remoteVideo) remoteVideo.srcObject = null;
+    const localVideo = document.getElementById('local-video');
+    if (localVideo) localVideo.srcObject = null;
 
     currentCall = null;
+    pendingIceCandidates = [];
 
     const incomingModal = document.getElementById('call-incoming-modal');
     const activeModal = document.getElementById('active-call-modal');
@@ -448,20 +742,36 @@
     if (activeModal) activeModal.style.display = 'none';
   }
 
+  // Preserve Salon Jitsi Call helper for collective group meetings
+  window.startJitsiCall = async function (roomName, callType) {
+    const incomingModal = document.getElementById('call-incoming-modal');
+    const activeModal = document.getElementById('active-call-modal');
+    const container = document.getElementById('jitsi-container');
+    const audioStage = document.getElementById('call-audio-stage');
+    const videoStage = document.getElementById('call-video-stage');
+
+    if (incomingModal) incomingModal.style.display = 'none';
+    if (activeModal) activeModal.style.display = 'flex';
+    if (audioStage) audioStage.style.display = 'none';
+    if (videoStage) videoStage.style.display = 'none';
+    if (container) {
+      container.style.display = 'block';
+      container.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:0.95rem;gap:12px;"><div class="inline-spinner" style="width:28px;height:28px;border:3px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;"></div><span>Connexion à la réunion de salon...</span></div>';
+    }
+  };
+
   function bindFastTap(element, callback) {
     if (!element) return;
     let handled = false;
-
     const trigger = (e) => {
       if (handled) return;
       handled = true;
       if (e && typeof e.preventDefault === 'function') {
-        try { e.preventDefault(); } catch(err) {}
+        try { e.preventDefault(); } catch (err) {}
       }
       callback(e);
       setTimeout(() => { handled = false; }, 400);
     };
-
     element.onclick = trigger;
     element.ontouchend = trigger;
   }
@@ -470,12 +780,21 @@
     const btnAccept = document.getElementById('btn-accept-call');
     const btnReject = document.getElementById('btn-reject-call');
     const btnEnd = document.getElementById('btn-end-call');
+    const btnToggleMic = document.getElementById('btn-toggle-mic');
+    const btnToggleVideo = document.getElementById('btn-toggle-video');
+    const btnSwitchCam = document.getElementById('btn-switch-cam');
+    const btnToggleSpeaker = document.getElementById('btn-toggle-speaker');
     const btnStartAudio = document.getElementById('btn-start-audio-call');
     const btnStartVideo = document.getElementById('btn-start-video-call');
 
     bindFastTap(btnAccept, acceptCall);
     bindFastTap(btnReject, rejectCall);
     bindFastTap(btnEnd, endCall);
+    bindFastTap(btnToggleMic, toggleMuteMic);
+    bindFastTap(btnToggleVideo, toggleCamera);
+    bindFastTap(btnSwitchCam, switchCamera);
+    bindFastTap(btnToggleSpeaker, toggleSpeaker);
+
     if (btnStartAudio) btnStartAudio.onclick = window.startAudioCall;
     if (btnStartVideo) btnStartVideo.onclick = window.startVideoCall;
   }

@@ -4290,6 +4290,324 @@ body {
   box-shadow: 0 4px 12px rgba(244, 63, 94, 0.4);
 }
 
+/* WhatsApp-Style Native WebRTC Call Screen & Modals */
+.whatsapp-call-card {
+  max-width: 340px;
+  width: 90%;
+  border-radius: 24px;
+  background: #111b21;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 2rem 1.5rem;
+  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.call-e2ee-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #8696a0;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+.call-avatar-stage {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0.5rem 0;
+}
+
+.call-avatar-stage-lg {
+  width: 140px;
+  height: 140px;
+}
+
+.call-pulse-wave {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.15);
+  animation: callWavePulse 2.4s infinite cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+
+.call-pulse-wave.delay-1 {
+  animation-delay: 1.2s;
+}
+
+.call-pulse-wave.wave-lg {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+@keyframes callWavePulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.call-avatar-pulse {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  color: #ffffff;
+  font-size: 2rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+  position: relative;
+}
+
+.call-avatar-pulse img,
+.call-avatar-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.call-avatar-circle {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  color: #ffffff;
+  font-size: 3rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6);
+  z-index: 2;
+  position: relative;
+}
+
+.call-btn-circle-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease;
+}
+
+.btn-reject .call-btn-circle-icon {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.btn-accept .call-btn-circle-icon {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.btn-call-action:hover .call-btn-circle-icon {
+  transform: scale(1.08);
+}
+
+/* Fullscreen WhatsApp Calling Screen */
+.whatsapp-call-screen {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: #0b141a;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: env(safe-area-inset-top, 20px) 1.5rem env(safe-area-inset-bottom, 30px) 1.5rem;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.call-screen-topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 1.5rem;
+  z-index: 20;
+}
+
+.call-e2ee-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #8696a0;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 4px 12px;
+  border-radius: 20px;
+}
+
+.call-screen-username {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+  text-align: center;
+}
+
+.call-screen-timer {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #8696a0;
+  letter-spacing: 0.04em;
+}
+
+.call-audio-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.call-video-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  background: #000;
+}
+
+.remote-video-fullscreen {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.local-video-pip {
+  position: absolute;
+  bottom: 110px;
+  right: 20px;
+  width: 110px;
+  height: 160px;
+  border-radius: 16px;
+  object-fit: cover;
+  background: #111b21;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+  z-index: 25;
+  transition: transform 0.2s ease;
+}
+
+.local-video-pip:active {
+  transform: scale(0.96);
+}
+
+.call-controls-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  background: rgba(17, 27, 33, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 0.85rem 1.5rem;
+  border-radius: 40px;
+  z-index: 30;
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
+  margin-bottom: 1.5rem;
+}
+
+.call-dock-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+
+.call-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: scale(1.05);
+}
+
+.call-dock-btn:active {
+  transform: scale(0.95);
+}
+
+.call-dock-btn.is-active-off {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: #ef4444;
+  color: #ef4444;
+}
+
+.btn-call-hangup {
+  width: 60px;
+  height: 60px;
+  background: #ef4444 !important;
+  border: none !important;
+  box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
+}
+
+.btn-call-hangup:hover {
+  background: #dc2626 !important;
+}
+
+@media (max-width: 480px) {
+  .call-controls-dock {
+    gap: 0.85rem;
+    padding: 0.75rem 1.15rem;
+  }
+  .call-dock-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .btn-call-hangup {
+    width: 54px;
+    height: 54px;
+  }
+  .local-video-pip {
+    bottom: 95px;
+    right: 15px;
+    width: 95px;
+    height: 140px;
+  }
+}
+
 /* Salons (Confidential Group Workspaces) Styling */
 .salons-header-bar {
   display: flex;

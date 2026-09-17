@@ -4476,18 +4476,20 @@ io.on('connection', (socket) => {
   socket.on('call_accepted', (data) => {
     if (data && data.targetUserId) {
       io.to(`user_${data.targetUserId}`).emit('call_accepted', {
-        answer: data.answer
+        answer: data.answer,
+        accepterId: currentUser ? currentUser.id : socket.userId
       });
     }
   });
 
   socket.on('call_rejected', (data) => {
     if (data && data.targetUserId) {
-      const callerId = socket.user ? socket.user.id : socket.userId;
-      const callerName = socket.user ? (socket.user.displayName || socket.user.username) : 'Membre';
+      const callerId = currentUser ? currentUser.id : (socket.user ? socket.user.id : socket.userId);
+      const callerName = currentUser ? (currentUser.displayName || currentUser.username) : 'Membre';
 
       io.to(`user_${data.targetUserId}`).emit('call_rejected', {
-        reason: data.reason || 'Appel refusé'
+        reason: data.reason || 'Appel refusé',
+        rejecterId: callerId
       });
 
       // Send Missed Call Push Notification if call was missed/unanswered
@@ -4506,14 +4508,17 @@ io.on('connection', (socket) => {
   socket.on('ice_candidate', (data) => {
     if (data && data.targetUserId && data.candidate) {
       io.to(`user_${data.targetUserId}`).emit('ice_candidate', {
-        candidate: data.candidate
+        candidate: data.candidate,
+        senderId: currentUser ? currentUser.id : socket.userId
       });
     }
   });
 
   socket.on('call_ended', (data) => {
     if (data && data.targetUserId) {
-      io.to(`user_${data.targetUserId}`).emit('call_ended');
+      io.to(`user_${data.targetUserId}`).emit('call_ended', {
+        endedBy: currentUser ? currentUser.id : socket.userId
+      });
     }
   });
 
