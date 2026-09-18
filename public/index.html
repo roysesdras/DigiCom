@@ -32,8 +32,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="dns-prefetch" href="https://meet.digiroys.com">
     <link rel="preconnect" href="https://meet.digiroys.com" crossorigin>
-    <link rel="preload" href="/css/style.min.css?v=1292" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1292">
+    <link rel="preload" href="/css/style.min.css?v=1293" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1293">
   </head>
 
   <body>
@@ -2074,6 +2074,22 @@
           </div>
           <h2 class="call-screen-username" id="active-call-name">Correspondant</h2>
           <div class="call-screen-timer" id="active-call-timer">Appel en cours...</div>
+
+          <!-- Live WebRTC In-Call Diagnostics HUD -->
+          <div class="call-live-diagnostic-badge" id="call-live-diagnostic" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; padding: 6px 12px; margin: 8px auto 0 auto; max-width: 280px; font-size: 0.72rem; color: #cbd5e1; display: flex; flex-direction: column; gap: 3px; text-align: left; backdrop-filter: blur(8px);">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>Réseau :</span>
+              <strong id="diag-network-type" style="color: #38bdf8;">Recherche ICE...</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>Paquets (reçus/envoyés) :</span>
+              <strong id="diag-packets" style="color: #4ade80;">0 / 0</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>Audio :</span>
+              <strong id="diag-audio-status" style="color: #facc15;">Initialisation</strong>
+            </div>
+          </div>
         </div>
 
         <!-- Video Call Stage (Remote Fullscreen + Local PIP) -->
@@ -3103,11 +3119,11 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1292" defer></script>
-    <script src="/js/idb-store.min.js?v=1292" defer></script>
-    <script src="/js/push-client.min.js?v=1292" defer></script>
-    <script src="/js/webrtc-call.min.js?v=1292" defer></script>
-    <script src="/js/app.min.js?v=1292" defer></script>
+    <script src="/socket.io/socket.io.js?v=1293" defer></script>
+    <script src="/js/idb-store.min.js?v=1293" defer></script>
+    <script src="/js/push-client.min.js?v=1293" defer></script>
+    <script src="/js/webrtc-call.min.js?v=1293" defer></script>
+    <script src="/js/app.min.js?v=1293" defer></script>
   </body>
 
 </html>

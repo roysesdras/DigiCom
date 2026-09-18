@@ -154,12 +154,94 @@
     callDurationSeconds = 0;
   }
 
+  let statsInterval = null;
+
+  function startStatsPoller() {
+    if (statsInterval) clearInterval(statsInterval);
+    const netEl = document.getElementById('diag-network-type');
+    const packEl = document.getElementById('diag-packets');
+    const audioEl = document.getElementById('diag-audio-status');
+    if (netEl) netEl.textContent = 'Recherche ICE...';
+    if (packEl) packEl.textContent = '0 / 0';
+    if (audioEl) audioEl.textContent = 'Initialisation';
+
+    statsInterval = setInterval(async () => {
+      if (!peerConnection) return;
+      try {
+        const stats = await peerConnection.getStats();
+        let networkType = 'Connexion...';
+        let packetsRecv = 0;
+        let packetsSent = 0;
+
+        stats.forEach(report => {
+          if (report.type === 'candidate-pair' && (report.state === 'succeeded' || report.nominated)) {
+            const localCandidate = stats.get(report.localCandidateId);
+            const remoteCandidate = stats.get(report.remoteCandidateId);
+            if (localCandidate && remoteCandidate) {
+              if (localCandidate.candidateType === 'relay' || remoteCandidate.candidateType === 'relay') {
+                networkType = 'Relais TURNS (4G/NAT)';
+              } else if (localCandidate.candidateType === 'srflx' || remoteCandidate.candidateType === 'srflx') {
+                networkType = 'Direct STUN (srflx)';
+              } else {
+                networkType = 'Direct P2P (' + localCandidate.candidateType + ')';
+              }
+            }
+          }
+          if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+            packetsRecv = report.packetsReceived || 0;
+          }
+          if (report.type === 'outbound-rtp' && report.kind === 'audio') {
+            packetsSent = report.packetsSent || 0;
+          }
+        });
+
+        if (netEl && networkType !== 'Connexion...') netEl.textContent = networkType;
+        if (packEl) packEl.textContent = `${packetsRecv} reçus / ${packetsSent} envoyés`;
+
+        if (audioEl) {
+          const remoteAudio = document.getElementById('remote-audio');
+          if (remoteAudio && !remoteAudio.paused && remoteAudio.currentTime > 0) {
+            audioEl.textContent = 'Actif (Haut-parleur)';
+            audioEl.style.color = '#4ade80';
+          } else if (window.callAudioContext && window.callAudioContext.state === 'running') {
+            audioEl.textContent = 'Actif (WebAudio)';
+            audioEl.style.color = '#4ade80';
+          } else {
+            audioEl.textContent = 'Flux en négociation...';
+            audioEl.style.color = '#facc15';
+          }
+        }
+      } catch (e) {}
+    }, 1000);
+  }
+
+  function stopStatsPoller() {
+    if (statsInterval) {
+      clearInterval(statsInterval);
+      statsInterval = null;
+    }
+    const netEl = document.getElementById('diag-network-type');
+    const packEl = document.getElementById('diag-packets');
+    const audioEl = document.getElementById('diag-audio-status');
+    if (netEl) netEl.textContent = 'En attente';
+    if (packEl) packEl.textContent = '0 / 0';
+    if (audioEl) audioEl.textContent = 'Inactif';
+  }
+
   // Pre-unlock mobile browser audio on user gesture
   function unlockMobileAudio() {
     try {
       const remoteAudio = document.getElementById('remote-audio');
       if (remoteAudio) {
         remoteAudio.play().catch(() => {});
+      }
+    } catch (e) {}
+    try {
+      if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
+        window.callAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (window.callAudioContext.state === 'suspended') {
+        window.callAudioContext.resume().catch(() => {});
       }
     } catch (e) {}
   }
@@ -177,6 +259,14 @@
 
   window.startAudioCall = function () {
     unlockMobileAudio();
+    if (currentCall) {
+      if (!currentCall.isCaller) {
+        alert('Vous recevez déjà un appel. Touchez "Répondre" pour décrocher.');
+        return;
+      }
+      alert('Un appel est déjà en cours.');
+      return;
+    }
     const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
     if (contact) {
       initiateAudioCall(contact);
@@ -308,6 +398,7 @@
         if (!callDurationTimer) {
           startCallTimer();
         }
+        startStatsPoller();
       } else if (state === 'disconnected') {
         if (timerEl) timerEl.textContent = 'Reconnexion...';
       } else if (state === 'failed') {
@@ -332,6 +423,7 @@
         if (!callDurationTimer) {
           startCallTimer();
         }
+        startStatsPoller();
       }
     };
 
@@ -776,6 +868,7 @@
       callTimeoutTimer = null;
     }
     stopCallTimer();
+    stopStatsPoller();
     stopRingtone();
 
     if (localStream) {
