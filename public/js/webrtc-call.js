@@ -1,6 +1,6 @@
 /**
- * DigiCom 100% Pure Native WebRTC Calling Engine (WhatsApp Style P2P + Verified TURNS TLS Relay)
- * Zero external iframes, zero Jitsi dependencies. 100% sovereign browser-native audio & video.
+ * DigiCom 100% Pure Native WebRTC Audio Engine (WhatsApp Style P2P + Verified TURNS TLS Relay)
+ * Zero external iframes, zero Jitsi dependencies. 100% sovereign browser-native voice call.
  */
 
 (function () {
@@ -27,16 +27,14 @@
   let peerConnection = null;
   let localStream = null;
   let remoteStream = null;
-  let currentCall = null; // { targetUserId, targetUserName, callType, isCaller, offer }
+  let currentCall = null; // { targetUserId, targetUserName, isCaller, offer }
   let callTimeoutTimer = null;
   let callDurationTimer = null;
   let callDurationSeconds = 0;
   let pendingIceCandidates = [];
 
   let isMicMuted = false;
-  let isCameraOff = false;
   let isSpeakerOn = false;
-  let currentFacingMode = 'user'; // 'user' or 'environment'
 
   // Web Audio Synthesizer (Realistic European/WhatsApp Telecom Cadence)
   let audioCtx = null;
@@ -156,6 +154,16 @@
     callDurationSeconds = 0;
   }
 
+  // Pre-unlock mobile browser audio on user gesture
+  function unlockMobileAudio() {
+    try {
+      const remoteAudio = document.getElementById('remote-audio');
+      if (remoteAudio) {
+        remoteAudio.play().catch(() => {});
+      }
+    } catch (e) {}
+  }
+
   // Bind WebRTC Socket Listeners
   window.bindSocketWebRTC = function (socket) {
     if (!socket) return;
@@ -164,25 +172,23 @@
     socket.off('call_rejected').on('call_rejected', handleCallRejected);
     socket.off('call_ended').on('call_ended', handleRemoteCallEnded);
     socket.off('ice_candidate').on('ice_candidate', handleRemoteIceCandidate);
-    console.log('[+] 100% Pure WebRTC signaling handlers bound.');
+    console.log('[+] 100% Pure Native WebRTC Audio signaling handlers bound.');
   };
 
   window.startAudioCall = function () {
+    unlockMobileAudio();
     const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
     if (contact) {
-      initiateCall(contact, 'audio');
+      initiateAudioCall(contact);
     } else {
       alert('Veuillez sélectionner un contact pour passer un appel.');
     }
   };
 
+  // Video call fallback placeholder during audio-first prototype
   window.startVideoCall = function () {
-    const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
-    if (contact) {
-      initiateCall(contact, 'video');
-    } else {
-      alert('Veuillez sélectionner un contact pour passer un appel vidéo.');
-    }
+    alert('Le prototype actuel est focalisé sur l\'appel audio. L\'appel audio va être démarré.');
+    window.startAudioCall();
   };
 
   window.triggerIncomingCallUI = function (data) {
@@ -193,7 +199,7 @@
       callerId: data.callerId,
       callerName: data.callerName || 'Correspondant',
       callerAvatar: data.callerAvatar || null,
-      callType: data.callType || 'audio',
+      callType: 'audio',
       offer: data.offer || null
     });
   };
@@ -226,9 +232,8 @@
     };
 
     peerConnection.ontrack = (event) => {
-      console.log('[+] Remote media track received:', event.track.kind);
+      console.log('[+] Remote audio track received:', event.track.kind);
       const remoteAudioEl = document.getElementById('remote-audio');
-      const remoteVideoEl = document.getElementById('remote-video');
 
       if (event.streams && event.streams[0]) {
         remoteStream = event.streams[0];
@@ -240,11 +245,6 @@
       if (remoteAudioEl) {
         remoteAudioEl.srcObject = remoteStream;
         remoteAudioEl.play().catch(e => console.warn('[-] Audio autoplay note:', e));
-      }
-
-      if (remoteVideoEl && currentCall && currentCall.callType === 'video') {
-        remoteVideoEl.srcObject = remoteStream;
-        remoteVideoEl.play().catch(e => console.warn('[-] Video autoplay note:', e));
       }
     };
 
@@ -307,38 +307,27 @@
     }
   }
 
-  async function getLocalMediaStream(callType) {
-    const isVideo = (callType === 'video');
+  async function getLocalAudioStream() {
     const constraints = {
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true
       },
-      video: isVideo ? {
-        facingMode: currentFacingMode,
-        width: { ideal: 1280, max: 1920 },
-        height: { ideal: 720, max: 1080 }
-      } : false
+      video: false
     };
 
     try {
       localStream = await navigator.mediaDevices.getUserMedia(constraints);
       window.localMediaStream = localStream;
-
-      const localVideoEl = document.getElementById('local-video');
-      if (localVideoEl && isVideo) {
-        localVideoEl.srcObject = localStream;
-        localVideoEl.play().catch(e => console.warn('[-] Local video play note:', e));
-      }
       return localStream;
     } catch (err) {
-      console.error('[-] Error accessing microphone/camera:', err);
+      console.error('[-] Error accessing microphone:', err);
       throw err;
     }
   }
 
-  async function initiateCall(targetUser, callType) {
+  async function initiateAudioCall(targetUser) {
     if (currentCall) {
       alert('Un appel est déjà en cours.');
       return;
@@ -349,11 +338,7 @@
       return;
     }
 
-    // Unlock audio context on user gesture
-    try {
-      const remoteAudio = document.getElementById('remote-audio');
-      if (remoteAudio) remoteAudio.play().catch(() => {});
-    } catch (e) {}
+    unlockMobileAudio();
 
     const targetUserId = targetUser.id;
     const targetUserName = targetUser.display_name || targetUser.username;
@@ -363,19 +348,18 @@
       targetUserId,
       targetUserName,
       targetAvatar,
-      callType,
       isCaller: true
     };
 
     try {
-      await getLocalMediaStream(callType);
+      await getLocalAudioStream();
     } catch (err) {
-      alert('Impossible d\'accéder à votre micro ou caméra. Veuillez autoriser les permissions dans votre navigateur.');
+      alert('Impossible d\'accéder à votre microphone. Veuillez autoriser l\'accès dans les paramètres de votre navigateur.');
       cleanupCall();
       return;
     }
 
-    showActiveCallUI(targetUserName, 'Sonnerie en cours...', targetAvatar, callType);
+    showActiveCallUI(targetUserName, 'Sonnerie en cours...', targetAvatar);
     playRingtone();
 
     createPeerConnection(false);
@@ -386,13 +370,13 @@
     try {
       const offer = await peerConnection.createOffer({
         offerToReceiveAudio: true,
-        offerToReceiveVideo: (callType === 'video')
+        offerToReceiveVideo: false
       });
       await peerConnection.setLocalDescription(offer);
 
       window.socket.emit('call_user', {
         targetUserId,
-        callType,
+        callType: 'audio',
         offer
       });
     } catch (err) {
@@ -410,7 +394,7 @@
           targetUserId: currentCall.targetUserId,
           reason: 'Pas de réponse',
           isMissed: true,
-          callType: currentCall.callType
+          callType: 'audio'
         });
         alert('Le correspondant ne répond pas.');
         endCall();
@@ -419,7 +403,7 @@
   }
 
   function handleIncomingCall(data) {
-    console.log('[+] Incoming call received:', data);
+    console.log('[+] Incoming audio call received:', data);
     if (currentCall) {
       window.socket.emit('call_rejected', {
         targetUserId: data.callerId,
@@ -432,14 +416,13 @@
       targetUserId: data.callerId,
       targetUserName: data.callerName || 'Correspondant',
       targetAvatar: data.callerAvatar || null,
-      callType: data.callType || 'audio',
       offer: data.offer || null,
       isCaller: false
     };
 
     showIncomingCallUI(
       data.callerName || 'Correspondant',
-      data.callType === 'video' ? 'Appel vidéo WhatsApp entrant...' : 'Appel vocal WhatsApp entrant...',
+      'Appel vocal entrant...',
       true,
       data.callerAvatar || null
     );
@@ -456,19 +439,15 @@
       callTimeoutTimer = null;
     }
 
-    // Unlock audio context on user tap
-    try {
-      const remoteAudio = document.getElementById('remote-audio');
-      if (remoteAudio) remoteAudio.play().catch(() => {});
-    } catch (e) {}
+    unlockMobileAudio();
 
     const incomingModal = document.getElementById('call-incoming-modal');
     if (incomingModal) incomingModal.style.display = 'none';
 
     try {
-      await getLocalMediaStream(currentCall.callType);
+      await getLocalAudioStream();
     } catch (err) {
-      alert('Impossible d\'accéder à votre micro ou caméra pour répondre.');
+      alert('Impossible d\'accéder à votre microphone pour répondre.');
       rejectCall();
       return;
     }
@@ -476,8 +455,7 @@
     showActiveCallUI(
       currentCall.targetUserName,
       'Connexion en cours...',
-      currentCall.targetAvatar,
-      currentCall.callType
+      currentCall.targetAvatar
     );
 
     // Preserve any ICE candidates that arrived during the ring
@@ -603,56 +581,6 @@
     }
   }
 
-  function toggleCamera() {
-    if (!localStream) return;
-    const videoTrack = localStream.getVideoTracks()[0];
-    if (videoTrack) {
-      isCameraOff = !isCameraOff;
-      videoTrack.enabled = !isCameraOff;
-
-      const btn = document.getElementById('btn-toggle-video');
-      const iconOn = document.getElementById('icon-cam-on');
-      const iconOff = document.getElementById('icon-cam-off');
-      const localVideo = document.getElementById('local-video');
-
-      if (btn) btn.classList.toggle('is-active-off', isCameraOff);
-      if (iconOn) iconOn.style.display = isCameraOff ? 'none' : 'block';
-      if (iconOff) iconOff.style.display = isCameraOff ? 'block' : 'none';
-      if (localVideo) localVideo.style.opacity = isCameraOff ? '0' : '1';
-    }
-  }
-
-  async function switchCamera() {
-    if (!localStream || !peerConnection) return;
-    currentFacingMode = (currentFacingMode === 'user') ? 'environment' : 'user';
-
-    try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: currentFacingMode, width: { ideal: 1280 }, height: { ideal: 720 } }
-      });
-      const newVideoTrack = newStream.getVideoTracks()[0];
-
-      const oldVideoTrack = localStream.getVideoTracks()[0];
-      if (oldVideoTrack) {
-        localStream.removeTrack(oldVideoTrack);
-        oldVideoTrack.stop();
-      }
-      localStream.addTrack(newVideoTrack);
-
-      const localVideoEl = document.getElementById('local-video');
-      if (localVideoEl) localVideoEl.srcObject = localStream;
-
-      const senders = peerConnection.getSenders();
-      const videoSender = senders.find(s => s.track && s.track.kind === 'video');
-      if (videoSender) {
-        videoSender.replaceTrack(newVideoTrack);
-      }
-    } catch (err) {
-      console.warn('[-] Unable to flip camera:', err);
-    }
-  }
-
   function toggleSpeaker() {
     const remoteAudio = document.getElementById('remote-audio');
     isSpeakerOn = !isSpeakerOn;
@@ -691,7 +619,7 @@
     if (modal) modal.style.display = 'flex';
   }
 
-  function showActiveCallUI(userName, statusText, avatarUrl, callType) {
+  function showActiveCallUI(userName, statusText, avatarUrl) {
     const incomingModal = document.getElementById('call-incoming-modal');
     const activeModal = document.getElementById('active-call-modal');
     const nameEl = document.getElementById('active-call-name');
@@ -699,8 +627,6 @@
     const avatarEl = document.getElementById('active-call-avatar');
     const audioStage = document.getElementById('call-audio-stage');
     const videoStage = document.getElementById('call-video-stage');
-    const btnSwitchCam = document.getElementById('btn-switch-cam');
-    const btnToggleVideo = document.getElementById('btn-toggle-video');
 
     if (incomingModal) incomingModal.style.display = 'none';
     if (activeModal) activeModal.style.display = 'flex';
@@ -717,22 +643,11 @@
       }
     }
 
-    if (callType === 'video') {
-      if (audioStage) audioStage.style.display = 'none';
-      if (videoStage) videoStage.style.display = 'block';
-      if (btnToggleVideo) btnToggleVideo.style.display = 'flex';
+    if (audioStage) audioStage.style.display = 'flex';
+    if (videoStage) videoStage.style.display = 'none';
 
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      if (btnSwitchCam) btnSwitchCam.style.display = isMobile ? 'flex' : 'none';
-    } else {
-      if (audioStage) audioStage.style.display = 'flex';
-      if (videoStage) videoStage.style.display = 'none';
-      if (btnSwitchCam) btnSwitchCam.style.display = 'none';
-    }
-
-    // Reset buttons state
+    // Reset controls state
     isMicMuted = false;
-    isCameraOff = false;
     isSpeakerOn = false;
 
     const micBtn = document.getElementById('btn-toggle-mic');
@@ -741,13 +656,6 @@
     const micOff = document.getElementById('icon-mic-off');
     if (micOn) micOn.style.display = 'block';
     if (micOff) micOff.style.display = 'none';
-
-    const camBtn = document.getElementById('btn-toggle-video');
-    if (camBtn) camBtn.classList.remove('is-active-off');
-    const camOn = document.getElementById('icon-cam-on');
-    const camOff = document.getElementById('icon-cam-off');
-    if (camOn) camOn.style.display = 'block';
-    if (camOff) camOff.style.display = 'none';
   }
 
   function cleanupCall() {
@@ -778,10 +686,6 @@
 
     const remoteAudio = document.getElementById('remote-audio');
     if (remoteAudio) remoteAudio.srcObject = null;
-    const remoteVideo = document.getElementById('remote-video');
-    if (remoteVideo) remoteVideo.srcObject = null;
-    const localVideo = document.getElementById('local-video');
-    if (localVideo) localVideo.srcObject = null;
 
     currentCall = null;
     pendingIceCandidates = [];
@@ -813,22 +717,16 @@
     const btnReject = document.getElementById('btn-reject-call');
     const btnEnd = document.getElementById('btn-end-call');
     const btnToggleMic = document.getElementById('btn-toggle-mic');
-    const btnToggleVideo = document.getElementById('btn-toggle-video');
-    const btnSwitchCam = document.getElementById('btn-switch-cam');
     const btnToggleSpeaker = document.getElementById('btn-toggle-speaker');
     const btnStartAudio = document.getElementById('btn-start-audio-call');
-    const btnStartVideo = document.getElementById('btn-start-video-call');
 
     bindFastTap(btnAccept, acceptCall);
     bindFastTap(btnReject, rejectCall);
     bindFastTap(btnEnd, endCall);
     bindFastTap(btnToggleMic, toggleMuteMic);
-    bindFastTap(btnToggleVideo, toggleCamera);
-    bindFastTap(btnSwitchCam, switchCamera);
     bindFastTap(btnToggleSpeaker, toggleSpeaker);
 
     if (btnStartAudio) btnStartAudio.onclick = window.startAudioCall;
-    if (btnStartVideo) btnStartVideo.onclick = window.startVideoCall;
   }
 
   if (document.readyState === 'loading') {
