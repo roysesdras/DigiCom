@@ -3432,6 +3432,25 @@ app.post('/api/messages/mark-read', authenticateToken, async (req, res) => {
   }
 });
 
+// HTTP Endpoint for rejecting an incoming call directly from SW Notification action
+app.post('/api/calls/reject', authenticateToken, async (req, res) => {
+  try {
+    const currentUserId = req.user.id;
+    const { callerId } = req.body || {};
+    if (callerId) {
+      pendingCalls.delete(String(currentUserId));
+      io.to(`user_${callerId}`).emit('call_rejected', {
+        reason: 'Appel refusé',
+        rejecterId: currentUserId
+      });
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[-] Error in POST /api/calls/reject:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
 // 10. Direct / Support Message History Routes (Strictly Scoped)
 app.get('/api/history/support', authenticateToken, async (req, res) => {
   try {
@@ -3696,6 +3715,7 @@ app.put('/api/user/profile', authenticateToken, async (req, res) => {
 // ---------------- SOCKET.IO REALTIME ENGINE & DUAL-TRANSPORT HELPERS ----------------
 
 const onlineUsers = new Map(); // userId -> Set of socketIds
+const pendingCalls = new Map(); // targetUserId -> active call metadata (offer, caller info)
 
 async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   const msgId = data.id || 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
@@ -4011,6 +4031,16 @@ io.on('connection', (socket) => {
     socket.emit('presence_initial', {
       onlineUserIds: Array.from(onlineUsers.keys())
     });
+
+    // Replay any active pending incoming call for this user (within 35 seconds)
+    if (pendingCalls.has(String(verifiedUser.id))) {
+      const pending = pendingCalls.get(String(verifiedUser.id));
+      if (pending && (Date.now() - pending.timestamp < 35000)) {
+        socket.emit('call_incoming', pending);
+      } else {
+        pendingCalls.delete(String(verifiedUser.id));
+      }
+    }
     socket.emit('presence_update', {
       userId: userData.id,
       status: 'online',
@@ -4447,34 +4477,58 @@ io.on('connection', (socket) => {
       const callerAvatar = callerUser ? callerUser.avatar_url : null;
       const resolvedCallerName = callerUser ? (callerUser.display_name || callerUser.username) : callerName;
 
-      io.to(`user_${data.targetUserId}`).emit('call_incoming', {
+      const callData = {
         callerId,
         callerName: resolvedCallerName,
         callerAvatar,
         callType: data.callType || 'audio',
-        offer: data.offer
-      });
+        offer: data.offer,
+        timestamp: Date.now()
+      };
 
-      // Send high-priority Web Push Notification for background call alert
+      // Cache pending call for 42s so background/sleeping mobile devices can retrieve the SDP offer on resume
+      pendingCalls.set(String(data.targetUserId), callData);
+      setTimeout(() => {
+        const p = pendingCalls.get(String(data.targetUserId));
+        if (p && p.callerId === callerId && Date.now() - p.timestamp >= 40000) {
+          pendingCalls.delete(String(data.targetUserId));
+        }
+      }, 42000);
+
+      io.to(`user_${data.targetUserId}`).emit('call_incoming', callData);
+
+      // Send high-priority Web Push Notification for background/lockscreen call alert
       pushService.sendNotificationToUser(data.targetUserId, {
         title: `Appel ${data.callType === 'video' ? 'Vidéo' : 'Vocal'} Entrant`,
         body: `${resolvedCallerName} vous appelle... Touchez pour répondre.`,
-        icon: callerAvatar || '/img/icon-192.png',
-        badge: '/img/badge-72.png',
+        icon: callerAvatar || '/img/icon-192.webp',
+        badge: '/img/badge-72.webp',
         data: {
           type: 'call_incoming',
           callerId: callerId,
+          contactId: callerId,
+          senderId: callerId,
           callerName: resolvedCallerName,
           callerAvatar: callerAvatar,
           callType: data.callType || 'audio',
-          url: `/?contact=${encodeURIComponent(callerId)}`
+          url: `/?contact=${encodeURIComponent(callerId)}&openCall=true&callerId=${encodeURIComponent(callerId)}`
         }
       }).catch(e => console.error('[-] Push error for call_incoming:', e));
     }
   });
 
+  socket.on('get_pending_call', () => {
+    if (!currentUser || !currentUser.id) return;
+    const pending = pendingCalls.get(String(currentUser.id));
+    if (pending && (Date.now() - pending.timestamp < 35000)) {
+      socket.emit('call_incoming', pending);
+    }
+  });
+
   socket.on('call_accepted', (data) => {
     if (data && data.targetUserId) {
+      pendingCalls.delete(String(data.targetUserId));
+      if (currentUser) pendingCalls.delete(String(currentUser.id));
       io.to(`user_${data.targetUserId}`).emit('call_accepted', {
         answer: data.answer,
         accepterId: currentUser ? currentUser.id : socket.userId
@@ -4487,6 +4541,9 @@ io.on('connection', (socket) => {
       const callerId = currentUser ? currentUser.id : (socket.user ? socket.user.id : socket.userId);
       const callerName = currentUser ? (currentUser.displayName || currentUser.username) : 'Membre';
 
+      pendingCalls.delete(String(data.targetUserId));
+      if (callerId) pendingCalls.delete(String(callerId));
+
       io.to(`user_${data.targetUserId}`).emit('call_rejected', {
         reason: data.reason || 'Appel refusé',
         rejecterId: callerId
@@ -4497,8 +4554,8 @@ io.on('connection', (socket) => {
         pushService.sendNotificationToUser(data.targetUserId, {
           title: 'Appel Manqué',
           body: `Appel ${data.callType === 'video' ? 'vidéo' : 'vocal'} manqué de ${callerName}.`,
-          icon: '/img/icon-192.png',
-          badge: '/img/badge-72.png',
+          icon: '/img/icon-192.webp',
+          badge: '/img/badge-72.webp',
           data: { url: `/?contact=${encodeURIComponent(callerId)}` }
         }).catch(e => console.error('[-] Push error for missed call:', e));
       }
@@ -4516,6 +4573,8 @@ io.on('connection', (socket) => {
 
   socket.on('call_ended', (data) => {
     if (data && data.targetUserId) {
+      pendingCalls.delete(String(data.targetUserId));
+      if (currentUser) pendingCalls.delete(String(currentUser.id));
       io.to(`user_${data.targetUserId}`).emit('call_ended', {
         endedBy: currentUser ? currentUser.id : socket.userId
       });

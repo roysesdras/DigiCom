@@ -98,11 +98,14 @@ async function sendNotificationToSubscription(subscription, payload) {
 
     const payloadString = JSON.stringify(payloadObj);
 
-    // Maximum Web Push TTL (28 days / 2,419,200 seconds) so notifications are queued and preserved
-    // in FCM / Apple APNs / Mozilla Push servers while phone is offline, sleeping, or in airplane mode
+    const isCall = payloadObj && payloadObj.data && (payloadObj.data.type === 'call_incoming' || payloadObj.data.callerId);
+
+    // Call notifications need short TTL (45s) and high urgency to wake screen, while messages get long TTL
     const pushOptions = {
-      TTL: 2419200,
-      urgency: 'high'
+      TTL: isCall ? 45 : 2419200,
+      urgency: 'high',
+      topic: isCall ? 'call' : undefined,
+      headers: isCall ? { Urgency: 'high', Topic: 'call' } : { Urgency: 'high' }
     };
 
     await webpush.sendNotification(pushSubscription, payloadString, pushOptions);

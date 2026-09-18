@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1290';
+const CACHE_NAME = 'digicom-pwa-v1291';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -345,12 +345,13 @@ self.addEventListener('push', (event) => {
       icon: new URL(data.icon || '/img/icon-192.webp', self.location.origin).href,
       badge: new URL(data.badge || '/img/badge-72.webp', self.location.origin).href,
       vibrate: isCall
-        ? [800, 400, 800, 400, 800, 400, 800, 400, 1000]
-        : (isAnnouncement ? [300, 150, 300] : [100, 50, 100]), // Modern double haptic tap
+        ? [1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000]
+        : (isAnnouncement ? [300, 150, 300] : [100, 50, 100]), // Continuous ringing pattern on mobile lockscreen
       data: {
         url: payloadData.url || data.url || '/',
         salonId: payloadData.salonId || data.salonId || null,
-        contactId: payloadData.contactId || payloadData.senderId || data.contactId || null,
+        contactId: payloadData.contactId || payloadData.senderId || payloadData.callerId || data.contactId || null,
+        callerId: payloadData.callerId || null,
         messageId: payloadData.messageId || data.messageId || null,
         channel: payloadData.channel || data.channel || null,
         count: messageCount,
@@ -360,8 +361,10 @@ self.addEventListener('push', (event) => {
       tag: notifTag,
       renotify: true,
       requireInteraction: isCall ? true : false,
+      silent: false,
+      timestamp: Date.now(),
       actions: isCall ? [
-        { action: 'answer', title: 'Répondre' },
+        { action: 'answer', title: 'Décrocher' },
         { action: 'reject', title: 'Refuser' }
       ] : [
         { action: 'reply', title: 'Répondre', type: 'text', placeholder: 'Écrire une réponse...' },
@@ -476,12 +479,37 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
+  // 3. Reject Call directly from notification button without opening app
+  if (action === 'reject') {
+    const callerId = notifData.callerId || notifData.contactId || notifData.senderId;
+    event.waitUntil((async () => {
+      try {
+        if (callerId) {
+          await fetch('/api/calls/reject', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ callerId })
+          });
+        }
+        const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of windowClients) {
+          try { client.postMessage({ type: 'CALL_REJECTED_FROM_SW', callerId }); } catch (e) {}
+        }
+      } catch (err) {
+        console.error('[-] SW Call Reject error:', err);
+      }
+    })());
+    return;
+  }
+
   let targetPath = '/';
   const msgParam = notifData.messageId ? `&msg=${encodeURIComponent(notifData.messageId)}` : '';
   const focusParam = (action === 'reply') ? '&focus=1' : '';
+  const callerContactId = notifData.callerId || notifData.contactId || notifData.senderId;
 
   if (notifData.type === 'call_incoming' || notifData.callerId) {
-    targetPath = `/?openCall=true&callerId=${encodeURIComponent(notifData.callerId)}&callerName=${encodeURIComponent(notifData.callerName || '')}&callType=${encodeURIComponent(notifData.callType || 'audio')}&action=${encodeURIComponent(action || '')}`;
+    targetPath = `/?contact=${encodeURIComponent(callerContactId)}&openCall=true&callerId=${encodeURIComponent(callerContactId)}&callerName=${encodeURIComponent(notifData.callerName || '')}&callType=${encodeURIComponent(notifData.callType || 'audio')}&action=${encodeURIComponent(action || '')}`;
   } else if (notifData.openRequests || notifData.type === 'contact_request') {
     targetPath = '/?openRequests=true';
   } else if (notifData.salonId) {
@@ -517,13 +545,15 @@ self.addEventListener('notificationclick', (event) => {
     action: 'NAVIGATE_TO_SALON',
     type: 'NOTIFICATION_CLICK',
     salonId: notifData.salonId || null,
-    contactId: notifData.contactId || notifData.senderId || null,
-    senderId: notifData.senderId || null,
+    contactId: callerContactId || notifData.contactId || notifData.senderId || null,
+    senderId: notifData.senderId || callerContactId || null,
+    callerId: callerContactId || null,
+    callAction: action || null,
     messageId: notifData.messageId || null,
     channel: notifData.channel || null,
     focusInput: (action === 'reply'),
     url: targetUrl,
-    data: notifData,
+    data: { ...notifData, contactId: callerContactId, callerId: callerContactId },
     timestamp: Date.now()
   };
 

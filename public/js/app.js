@@ -2584,14 +2584,29 @@ function setupEventListeners() {
       }
 
       if (notifData.type === 'call_incoming' || notifData.callerId) {
+        const callerContactId = notifData.callerId || notifData.contactId || notifData.senderId;
+        if (callerContactId) {
+          try {
+            await navigateToTarget({ contactId: callerContactId });
+          } catch (e) {
+            console.warn('[-] Error navigating to caller contact:', e);
+          }
+        }
         if (window.triggerIncomingCallUI) {
           window.triggerIncomingCallUI({
-            callerId: notifData.callerId,
+            callerId: callerContactId,
             callerName: notifData.callerName || 'Correspondant',
             callType: notifData.callType || 'audio',
-            autoAnswer: act === 'answer',
-            autoReject: act === 'reject'
+            autoAnswer: act === 'answer' || eventData.callAction === 'answer',
+            autoReject: act === 'reject' || eventData.callAction === 'reject'
           });
+        }
+        return;
+      }
+
+      if (eventData.type === 'CALL_REJECTED_FROM_SW') {
+        if (window.cleanupWebRTCCall) {
+          window.cleanupWebRTCCall();
         }
         return;
       }

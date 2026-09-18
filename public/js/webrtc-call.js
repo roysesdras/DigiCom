@@ -202,6 +202,16 @@
       callType: 'audio',
       offer: data.offer || null
     });
+
+    if (data.autoAnswer) {
+      setTimeout(() => {
+        acceptCall();
+      }, 300);
+    } else if (data.autoReject) {
+      setTimeout(() => {
+        rejectCall();
+      }, 200);
+    }
   };
 
   // Create Native RTCPeerConnection
@@ -307,12 +317,48 @@
     }
   }
 
+  // Inject Opus DTX (Discontinuous Transmission), FEC, and mono voice optimization into SDP
+  function optimizeOpusForVoice(sdp) {
+    if (!sdp) return sdp;
+    try {
+      const match = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
+      if (!match) return sdp;
+      const payloadType = match[1];
+      const voiceParams = 'minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000';
+
+      const fmtpRegex = new RegExp(`a=fmtp:${payloadType}\\s+(.*)`, 'i');
+      const fmtpMatch = sdp.match(fmtpRegex);
+
+      if (fmtpMatch) {
+        return sdp.replace(fmtpRegex, `a=fmtp:${payloadType} ${fmtpMatch[1]};${voiceParams}`);
+      } else {
+        return sdp.replace(
+          new RegExp(`(a=rtpmap:${payloadType}\\s+opus\/48000\/2\r?\n)`, 'i'),
+          `$1a=fmtp:${payloadType} ${voiceParams}\r\n`
+        );
+      }
+    } catch (e) {
+      console.warn('[-] Error optimizing SDP for voice:', e);
+      return sdp;
+    }
+  }
+
   async function getLocalAudioStream() {
+    // Aggressive noise suppression, acoustic echo cancellation and auto gain control for clean voice
     const constraints = {
       audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
+        echoCancellation: { ideal: true },
+        noiseSuppression: { ideal: true },
+        autoGainControl: { ideal: true },
+        googEchoCancellation: { ideal: true },
+        googAutoGainControl: { ideal: true },
+        googNoiseSuppression: { ideal: true },
+        googHighpassFilter: { ideal: true },
+        googTypingNoiseDetection: { ideal: true },
+        googAudioMirroring: { ideal: false },
+        channelCount: { ideal: 1 },
+        sampleRate: { ideal: 48000 },
+        sampleSize: { ideal: 16 }
       },
       video: false
     };
@@ -372,6 +418,7 @@
         offerToReceiveAudio: true,
         offerToReceiveVideo: false
       });
+      offer.sdp = optimizeOpusForVoice(offer.sdp);
       await peerConnection.setLocalDescription(offer);
 
       window.socket.emit('call_user', {
@@ -405,6 +452,28 @@
   function handleIncomingCall(data) {
     console.log('[+] Incoming audio call received:', data);
     if (currentCall) {
+      if (String(currentCall.targetUserId) === String(data.callerId)) {
+        // If session was pre-opened by push deep-link without offer, update offer and connect immediately
+        if (data.offer && !currentCall.offer) {
+          currentCall.offer = data.offer;
+          if (peerConnection && !peerConnection.remoteDescription) {
+            peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer))
+              .then(() => flushPendingIceCandidates())
+              .then(() => peerConnection.createAnswer())
+              .then(answer => {
+                answer.sdp = optimizeOpusForVoice(answer.sdp);
+                return peerConnection.setLocalDescription(answer).then(() => {
+                  window.socket.emit('call_accepted', {
+                    targetUserId: currentCall.targetUserId,
+                    answer
+                  });
+                });
+              })
+              .catch(err => console.error('[-] Error applying deferred offer in handleIncomingCall:', err));
+          }
+        }
+        return;
+      }
       window.socket.emit('call_rejected', {
         targetUserId: data.callerId,
         reason: 'Occupé'
@@ -470,12 +539,19 @@
         await flushPendingIceCandidates();
 
         const answer = await peerConnection.createAnswer();
+        answer.sdp = optimizeOpusForVoice(answer.sdp);
         await peerConnection.setLocalDescription(answer);
 
         window.socket.emit('call_accepted', {
           targetUserId: currentCall.targetUserId,
           answer
         });
+      } else {
+        // Offer not yet arrived via socket (e.g. opened cold from push); request pending call from server
+        console.log('[*] Waiting for SDP offer from server...');
+        if (window.socket && window.socket.connected) {
+          window.socket.emit('get_pending_call');
+        }
       }
     } catch (err) {
       console.error('[-] Error setting remote description / answer:', err);
@@ -734,5 +810,8 @@
   } else {
     setupUIListeners();
   }
+
+  window.cleanupWebRTCCall = cleanupCall;
+  window.acceptWebRTCCall = acceptCall;
 
 })();
