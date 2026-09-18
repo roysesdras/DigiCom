@@ -4497,6 +4497,7 @@ io.on('connection', (socket) => {
         }
       }, 42000);
 
+      console.log(`[*] WebRTC Call initiated by ${callerId} (${resolvedCallerName}) to user_${data.targetUserId}`);
       io.to(`user_${data.targetUserId}`).emit('call_incoming', callData);
 
       // Send high-priority Web Push Notification for background/lockscreen call alert
@@ -4523,12 +4524,14 @@ io.on('connection', (socket) => {
     if (!currentUser || !currentUser.id) return;
     const pending = pendingCalls.get(String(currentUser.id));
     if (pending && (Date.now() - pending.timestamp < 35000)) {
+      console.log(`[*] Serving pending call to user ${currentUser.id}`);
       socket.emit('call_incoming', pending);
     }
   });
 
   socket.on('call_accepted', (data) => {
     if (data && data.targetUserId) {
+      console.log(`[+] WebRTC Call accepted by ${currentUser ? currentUser.id : socket.userId} for user_${data.targetUserId}`);
       pendingCalls.delete(String(data.targetUserId));
       if (currentUser) pendingCalls.delete(String(currentUser.id));
       io.to(`user_${data.targetUserId}`).emit('call_accepted', {
@@ -4543,6 +4546,7 @@ io.on('connection', (socket) => {
       const callerId = currentUser ? currentUser.id : (socket.user ? socket.user.id : socket.userId);
       const callerName = currentUser ? (currentUser.displayName || currentUser.username) : 'Membre';
 
+      console.log(`[-] WebRTC Call rejected by ${callerId} for user_${data.targetUserId} (reason: ${data.reason})`);
       pendingCalls.delete(String(data.targetUserId));
       if (callerId) pendingCalls.delete(String(callerId));
 
@@ -4566,6 +4570,7 @@ io.on('connection', (socket) => {
 
   socket.on('ice_candidate', (data) => {
     if (data && data.targetUserId && data.candidate) {
+      console.log(`[*] Relaying ICE candidate from ${currentUser ? currentUser.id : socket.userId} to user_${data.targetUserId}`);
       io.to(`user_${data.targetUserId}`).emit('ice_candidate', {
         candidate: data.candidate,
         senderId: currentUser ? currentUser.id : socket.userId

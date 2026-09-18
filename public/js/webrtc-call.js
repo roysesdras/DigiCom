@@ -8,20 +8,31 @@
 
   const rtcConfiguration = {
     iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
       {
         urls: [
-          'turns:chat.digiroys.com:5349?transport=tcp',
-          'turns:chat.digiroys.com:5349?transport=udp',
-          'turn:chat.digiroys.com:3478?transport=udp',
-          'turn:chat.digiroys.com:3478?transport=tcp'
-        ],
+          'stun:chat.digiroys.com:3478',
+          'stun:stun.l.google.com:19302',
+          'stun:stun1.l.google.com:19302'
+        ]
+      },
+      {
+        urls: 'turn:chat.digiroys.com:3478?transport=udp',
+        username: 'digicom',
+        credential: 'DigiComTurnKey2026'
+      },
+      {
+        urls: 'turn:chat.digiroys.com:3478?transport=tcp',
+        username: 'digicom',
+        credential: 'DigiComTurnKey2026'
+      },
+      {
+        urls: 'turns:chat.digiroys.com:5349?transport=tcp',
         username: 'digicom',
         credential: 'DigiComTurnKey2026'
       }
     ],
-    iceCandidatePoolSize: 10
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require'
   };
 
   let peerConnection = null;
@@ -156,22 +167,33 @@
 
   let statsInterval = null;
 
-  function startStatsPoller() {
-    if (statsInterval) clearInterval(statsInterval);
+  function updateDiagnosticHUD(netText, netColor, packText, audioText, audioColor) {
     const netEl = document.getElementById('diag-network-type');
     const packEl = document.getElementById('diag-packets');
     const audioEl = document.getElementById('diag-audio-status');
-    if (netEl) netEl.textContent = 'Recherche ICE...';
-    if (packEl) packEl.textContent = '0 / 0';
-    if (audioEl) audioEl.textContent = 'Initialisation';
+    if (netEl && netText) {
+      netEl.textContent = netText;
+      if (netColor) netEl.style.color = netColor;
+    }
+    if (packEl && packText) packEl.textContent = packText;
+    if (audioEl && audioText) {
+      audioEl.textContent = audioText;
+      if (audioColor) audioEl.style.color = audioColor;
+    }
+  }
+
+  function startStatsPoller() {
+    if (statsInterval) clearInterval(statsInterval);
+    updateDiagnosticHUD('Recherche routes ICE...', '#38bdf8', '0 / 0', 'Initialisation...', '#facc15');
 
     statsInterval = setInterval(async () => {
       if (!peerConnection) return;
       try {
         const stats = await peerConnection.getStats();
-        let networkType = 'Connexion...';
+        let networkType = null;
         let packetsRecv = 0;
         let packetsSent = 0;
+        let isRelay = false;
 
         stats.forEach(report => {
           if (report.type === 'candidate-pair' && (report.state === 'succeeded' || report.nominated)) {
@@ -179,7 +201,8 @@
             const remoteCandidate = stats.get(report.remoteCandidateId);
             if (localCandidate && remoteCandidate) {
               if (localCandidate.candidateType === 'relay' || remoteCandidate.candidateType === 'relay') {
-                networkType = 'Relais TURNS (4G/NAT)';
+                isRelay = true;
+                networkType = 'Relais TURNS (4G/LTE)';
               } else if (localCandidate.candidateType === 'srflx' || remoteCandidate.candidateType === 'srflx') {
                 networkType = 'Direct STUN (srflx)';
               } else {
@@ -195,23 +218,35 @@
           }
         });
 
-        if (netEl && networkType !== 'Connexion...') netEl.textContent = networkType;
-        if (packEl) packEl.textContent = `${packetsRecv} reçus / ${packetsSent} envoyés`;
+        const netEl = document.getElementById('diag-network-type');
+        const packEl = document.getElementById('diag-packets');
+        const audioEl = document.getElementById('diag-audio-status');
+
+        if (netEl && networkType) {
+          netEl.textContent = networkType;
+          netEl.style.color = isRelay ? '#38bdf8' : '#60a5fa';
+        }
+
+        if (packEl) {
+          packEl.textContent = `${packetsRecv} reçus / ${packetsSent} envoyés`;
+        }
 
         if (audioEl) {
           const remoteAudio = document.getElementById('remote-audio');
-          if (remoteAudio && !remoteAudio.paused && remoteAudio.currentTime > 0) {
-            audioEl.textContent = 'Actif (Haut-parleur)';
+          if (packetsRecv > 0) {
+            audioEl.textContent = `Actif (${packetsRecv} reçus)`;
             audioEl.style.color = '#4ade80';
-          } else if (window.callAudioContext && window.callAudioContext.state === 'running') {
-            audioEl.textContent = 'Actif (WebAudio)';
-            audioEl.style.color = '#4ade80';
+            if (remoteAudio && remoteAudio.paused) {
+              remoteAudio.play().catch(() => {});
+            }
           } else {
-            audioEl.textContent = 'Flux en négociation...';
+            audioEl.textContent = 'En attente de flux audio...';
             audioEl.style.color = '#facc15';
           }
         }
-      } catch (e) {}
+      } catch (e) {
+        console.warn('[-] Error in stats poller:', e);
+      }
     }, 1000);
   }
 
@@ -220,12 +255,7 @@
       clearInterval(statsInterval);
       statsInterval = null;
     }
-    const netEl = document.getElementById('diag-network-type');
-    const packEl = document.getElementById('diag-packets');
-    const audioEl = document.getElementById('diag-audio-status');
-    if (netEl) netEl.textContent = 'En attente';
-    if (packEl) packEl.textContent = '0 / 0';
-    if (audioEl) audioEl.textContent = 'Inactif';
+    updateDiagnosticHUD('En attente', '#38bdf8', '0 / 0', 'Inactif', '#94a3b8');
   }
 
   // Pre-unlock mobile browser audio on user gesture
@@ -318,16 +348,121 @@
     peerConnection = new RTCPeerConnection(rtcConfiguration);
 
     peerConnection.onicecandidate = (event) => {
-      if (event.candidate && currentCall && window.socket) {
-        const candidatePayload = event.candidate.toJSON ? event.candidate.toJSON() : {
-          candidate: event.candidate.candidate,
-          sdpMid: event.candidate.sdpMid,
-          sdpMLineIndex: event.candidate.sdpMLineIndex
-        };
-        window.socket.emit('ice_candidate', {
-          targetUserId: currentCall.targetUserId,
-          candidate: candidatePayload
-        });
+      if (event.candidate) {
+        const candidateStr = event.candidate.candidate || '';
+        const candidateType = event.candidate.type || (candidateStr.includes('typ relay') ? 'relay' : (candidateStr.includes('typ srflx') ? 'srflx' : 'host'));
+        console.log(`[+] ICE candidat local [${candidateType}]:`, candidateStr);
+
+        if (candidateType === 'relay') {
+          const netEl = document.getElementById('diag-network-type');
+          if (netEl && netEl.textContent.includes('Recherche')) {
+            netEl.textContent = 'Relais TURNS détecté';
+            netEl.style.color = '#38bdf8';
+          }
+        }
+
+        if (currentCall && window.socket) {
+          const candidatePayload = event.candidate.toJSON ? event.candidate.toJSON() : {
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex
+          };
+          window.socket.emit('ice_candidate', {
+            targetUserId: currentCall.targetUserId,
+            candidate: candidatePayload
+          });
+        }
+      } else {
+        console.log('[*] Collecte ICE locale terminée.');
+      }
+    };
+
+    peerConnection.onicecandidateerror = (event) => {
+      console.warn('[-] ICE Candidate Error:', event.errorCode, event.errorText, event.url);
+      if (event.errorCode === 401 || event.errorCode === 403) {
+        console.error('[-] Erreur authentification TURN:', event.errorCode, event.errorText);
+      }
+    };
+
+    peerConnection.onicegatheringstatechange = () => {
+      if (!peerConnection) return;
+      console.log('[*] ICE gatheringState:', peerConnection.iceGatheringState);
+    };
+
+    peerConnection.oniceconnectionstatechange = () => {
+      if (!peerConnection) return;
+      const iceState = peerConnection.iceConnectionState;
+      console.log('[*] WebRTC iceConnectionState:', iceState);
+      const netEl = document.getElementById('diag-network-type');
+
+      if (iceState === 'checking') {
+        if (netEl) {
+          netEl.textContent = 'Vérification routes ICE...';
+          netEl.style.color = '#38bdf8';
+        }
+      } else if (iceState === 'connected' || iceState === 'completed') {
+        stopRingtone();
+        if (callTimeoutTimer) {
+          clearTimeout(callTimeoutTimer);
+          callTimeoutTimer = null;
+        }
+        if (!callDurationTimer) {
+          startCallTimer();
+        }
+        const remoteAudio = document.getElementById('remote-audio');
+        if (remoteAudio) {
+          remoteAudio.play().catch(() => {});
+        }
+      } else if (iceState === 'failed') {
+        console.warn('[-] ICE Connection failed');
+        if (netEl) {
+          netEl.textContent = 'Échec ICE (Relais inaccessible)';
+          netEl.style.color = '#ef4444';
+        }
+        if (currentCall && currentCall.isCaller && peerConnection.restartIce) {
+          console.log('[*] Redémarrage ICE...');
+          peerConnection.restartIce();
+        }
+      } else if (iceState === 'disconnected') {
+        if (netEl) {
+          netEl.textContent = 'Signal intermittent...';
+          netEl.style.color = '#facc15';
+        }
+      }
+    };
+
+    peerConnection.onconnectionstatechange = () => {
+      if (!peerConnection) return;
+      const state = peerConnection.connectionState;
+      console.log('[*] WebRTC connectionState:', state);
+      const timerEl = document.getElementById('active-call-timer');
+
+      if (state === 'connected') {
+        stopRingtone();
+        if (callTimeoutTimer) {
+          clearTimeout(callTimeoutTimer);
+          callTimeoutTimer = null;
+        }
+        if (!callDurationTimer) {
+          startCallTimer();
+        }
+        const remoteAudio = document.getElementById('remote-audio');
+        if (remoteAudio) {
+          remoteAudio.play().catch(() => {});
+        }
+      } else if (state === 'disconnected') {
+        if (timerEl) timerEl.textContent = 'Reconnexion...';
+      } else if (state === 'failed') {
+        console.warn('[-] WebRTC connectionState failed');
+        const netEl = document.getElementById('diag-network-type');
+        if (netEl) {
+          netEl.textContent = 'Échec réseau';
+          netEl.style.color = '#ef4444';
+        }
+        alert('La connexion a échoué en raison d\'un problème réseau.');
+        endCall();
+      } else if (state === 'closed') {
+        cleanupCall();
       }
     };
 
@@ -383,50 +518,6 @@
       }
     };
 
-    peerConnection.onconnectionstatechange = () => {
-      if (!peerConnection) return;
-      const state = peerConnection.connectionState;
-      console.log('[*] WebRTC connectionState:', state);
-
-      const timerEl = document.getElementById('active-call-timer');
-      if (state === 'connected') {
-        stopRingtone();
-        if (callTimeoutTimer) {
-          clearTimeout(callTimeoutTimer);
-          callTimeoutTimer = null;
-        }
-        if (!callDurationTimer) {
-          startCallTimer();
-        }
-        startStatsPoller();
-      } else if (state === 'disconnected') {
-        if (timerEl) timerEl.textContent = 'Reconnexion...';
-      } else if (state === 'failed') {
-        console.warn('[-] WebRTC connectionState failed');
-        alert('La connexion a échoué en raison d\'un problème réseau.');
-        endCall();
-      } else if (state === 'closed') {
-        cleanupCall();
-      }
-    };
-
-    peerConnection.oniceconnectionstatechange = () => {
-      if (!peerConnection) return;
-      const iceState = peerConnection.iceConnectionState;
-      console.log('[*] WebRTC iceConnectionState:', iceState);
-      if (iceState === 'connected' || iceState === 'completed') {
-        stopRingtone();
-        if (callTimeoutTimer) {
-          clearTimeout(callTimeoutTimer);
-          callTimeoutTimer = null;
-        }
-        if (!callDurationTimer) {
-          startCallTimer();
-        }
-        startStatsPoller();
-      }
-    };
-
     return peerConnection;
   }
 
@@ -437,56 +528,21 @@
     while (pendingIceCandidates.length > 0) {
       const cand = pendingIceCandidates.shift();
       try {
-        await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+        await peerConnection.addIceCandidate(cand);
+        console.log('[+] Applied queued remote ICE candidate.');
       } catch (err) {
         console.warn('[-] Error adding pending ICE candidate:', err);
       }
     }
   }
 
-  // Inject Opus DTX (Discontinuous Transmission), FEC, and mono voice optimization into SDP
-  function optimizeOpusForVoice(sdp) {
-    if (!sdp) return sdp;
-    try {
-      const match = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
-      if (!match) return sdp;
-      const payloadType = match[1];
-      // Keep FEC and mono voice, remove usedtx to prevent dropping voice packets on mobile microphones
-      const voiceParams = 'minptime=10;useinbandfec=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000';
-
-      const fmtpRegex = new RegExp(`a=fmtp:${payloadType}\\s+(.*)`, 'i');
-      const fmtpMatch = sdp.match(fmtpRegex);
-
-      if (fmtpMatch) {
-        return sdp.replace(fmtpRegex, `a=fmtp:${payloadType} ${fmtpMatch[1]};${voiceParams}`);
-      } else {
-        return sdp.replace(
-          new RegExp(`(a=rtpmap:${payloadType}\\s+opus\/48000\/2\r?\n)`, 'i'),
-          `$1a=fmtp:${payloadType} ${voiceParams}\r\n`
-        );
-      }
-    } catch (e) {
-      console.warn('[-] Error optimizing SDP for voice:', e);
-      return sdp;
-    }
-  }
-
   async function getLocalAudioStream() {
-    // Aggressive noise suppression, acoustic echo cancellation and auto gain control for clean voice
+    // Pure standard audio constraints: hardware echo cancellation, noise suppression, AGC
     const constraints = {
       audio: {
-        echoCancellation: { ideal: true },
-        noiseSuppression: { ideal: true },
-        autoGainControl: { ideal: true },
-        googEchoCancellation: { ideal: true },
-        googAutoGainControl: { ideal: true },
-        googNoiseSuppression: { ideal: true },
-        googHighpassFilter: { ideal: true },
-        googTypingNoiseDetection: { ideal: true },
-        googAudioMirroring: { ideal: false },
-        channelCount: { ideal: 1 },
-        sampleRate: { ideal: 48000 },
-        sampleSize: { ideal: 16 }
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
       },
       video: false
     };
@@ -534,6 +590,7 @@
     }
 
     showActiveCallUI(targetUserName, 'Sonnerie en cours...', targetAvatar);
+    startStatsPoller();
     playRingtone();
 
     createPeerConnection(false);
@@ -546,7 +603,6 @@
         offerToReceiveAudio: true,
         offerToReceiveVideo: false
       });
-      offer.sdp = optimizeOpusForVoice(offer.sdp);
       await peerConnection.setLocalDescription(offer);
 
       window.socket.emit('call_user', {
@@ -581,20 +637,17 @@
     console.log('[+] Incoming audio call received:', data);
     if (currentCall) {
       if (String(currentCall.targetUserId) === String(data.callerId)) {
-        // If session was pre-opened by push deep-link without offer, update offer and connect immediately
         if (data.offer && !currentCall.offer) {
           currentCall.offer = data.offer;
           if (peerConnection && !peerConnection.remoteDescription) {
             peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer))
               .then(() => flushPendingIceCandidates())
               .then(() => peerConnection.createAnswer())
-              .then(answer => {
-                answer.sdp = optimizeOpusForVoice(answer.sdp);
-                return peerConnection.setLocalDescription(answer).then(() => {
-                  window.socket.emit('call_accepted', {
-                    targetUserId: currentCall.targetUserId,
-                    answer
-                  });
+              .then(answer => peerConnection.setLocalDescription(answer))
+              .then(() => {
+                window.socket.emit('call_accepted', {
+                  targetUserId: currentCall.targetUserId,
+                  answer: peerConnection.localDescription
                 });
               })
               .catch(err => console.error('[-] Error applying deferred offer in handleIncomingCall:', err));
@@ -654,6 +707,7 @@
       'Connexion en cours...',
       currentCall.targetAvatar
     );
+    startStatsPoller();
 
     // Preserve any ICE candidates that arrived during the ring
     createPeerConnection(true);
@@ -667,7 +721,6 @@
         await flushPendingIceCandidates();
 
         const answer = await peerConnection.createAnswer();
-        answer.sdp = optimizeOpusForVoice(answer.sdp);
         await peerConnection.setLocalDescription(answer);
 
         window.socket.emit('call_accepted', {
@@ -675,7 +728,6 @@
           answer
         });
       } else {
-        // Offer not yet arrived via socket (e.g. opened cold from push); request pending call from server
         console.log('[*] Waiting for SDP offer from server...');
         if (window.socket && window.socket.connected) {
           window.socket.emit('get_pending_call');
@@ -713,14 +765,17 @@
 
   async function handleRemoteIceCandidate(data) {
     if (data && data.candidate) {
+      console.log('[+] Remote ICE candidate received:', data.candidate.candidate || '(end)');
       if (peerConnection && peerConnection.remoteDescription && peerConnection.remoteDescription.type) {
         try {
-          await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate));
+          await peerConnection.addIceCandidate(data.candidate);
+          console.log('[+] Remote ICE candidate added directly.');
         } catch (err) {
-          console.warn('[-] Error adding ICE candidate:', err);
+          console.warn('[-] Error adding ICE candidate directly:', err);
         }
       } else {
         pendingIceCandidates.push(data.candidate);
+        console.log('[*] Remote ICE candidate queued.');
       }
     }
   }
