@@ -242,7 +242,7 @@
     };
 
     peerConnection.ontrack = (event) => {
-      console.log('[+] Remote audio track received:', event.track.kind);
+      console.log('[+] Remote audio track received:', event.track.kind, 'id:', event.track.id);
       const remoteAudioEl = document.getElementById('remote-audio');
 
       if (event.streams && event.streams[0]) {
@@ -252,9 +252,44 @@
         remoteStream.addTrack(event.track);
       }
 
+      event.track.enabled = true;
+
       if (remoteAudioEl) {
         remoteAudioEl.srcObject = remoteStream;
-        remoteAudioEl.play().catch(e => console.warn('[-] Audio autoplay note:', e));
+        remoteAudioEl.muted = false;
+        remoteAudioEl.volume = 1.0;
+        const playPromise = remoteAudioEl.play();
+        if (playPromise !== undefined) {
+          playPromise.then(() => {
+            console.log('[+] Remote audio playing on element.');
+          }).catch(e => {
+            console.warn('[-] Audio element autoplay note:', e);
+            const resumeOnTouch = () => {
+              remoteAudioEl.play().catch(() => {});
+              document.removeEventListener('touchstart', resumeOnTouch);
+              document.removeEventListener('click', resumeOnTouch);
+            };
+            document.addEventListener('touchstart', resumeOnTouch, { once: true });
+            document.addEventListener('click', resumeOnTouch, { once: true });
+          });
+        }
+      }
+
+      // WebAudio fallback route to guarantee audible playback on mobile
+      try {
+        if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
+          window.callAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (window.callAudioContext.state === 'suspended') {
+          window.callAudioContext.resume();
+        }
+        if (!window.callAudioSourceNode && remoteStream) {
+          window.callAudioSourceNode = window.callAudioContext.createMediaStreamSource(remoteStream);
+          window.callAudioSourceNode.connect(window.callAudioContext.destination);
+          console.log('[+] Remote audio also piped via WebAudio AudioContext.');
+        }
+      } catch (err) {
+        console.warn('[-] WebAudio route note:', err);
       }
     };
 
@@ -324,7 +359,8 @@
       const match = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
       if (!match) return sdp;
       const payloadType = match[1];
-      const voiceParams = 'minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000';
+      // Keep FEC and mono voice, remove usedtx to prevent dropping voice packets on mobile microphones
+      const voiceParams = 'minptime=10;useinbandfec=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000';
 
       const fmtpRegex = new RegExp(`a=fmtp:${payloadType}\\s+(.*)`, 'i');
       const fmtpMatch = sdp.match(fmtpRegex);
@@ -762,6 +798,15 @@
 
     const remoteAudio = document.getElementById('remote-audio');
     if (remoteAudio) remoteAudio.srcObject = null;
+
+    if (window.callAudioSourceNode) {
+      try { window.callAudioSourceNode.disconnect(); } catch (e) {}
+      window.callAudioSourceNode = null;
+    }
+    if (window.callAudioContext) {
+      try { window.callAudioContext.close(); } catch (e) {}
+      window.callAudioContext = null;
+    }
 
     currentCall = null;
     pendingIceCandidates = [];

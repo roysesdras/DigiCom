@@ -27,7 +27,7 @@ function rotateLogsIfNeeded() {
         fs.renameSync(logFile, backupFile);
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 function writeLog(level, tag, message, meta = null) {

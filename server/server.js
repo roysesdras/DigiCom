@@ -4032,13 +4032,12 @@ io.on('connection', (socket) => {
       onlineUserIds: Array.from(onlineUsers.keys())
     });
 
-    // Replay any active pending incoming call for this user (within 35 seconds)
+    // Replay any active pending incoming call for this user (within 35 seconds) once and consume it
     if (pendingCalls.has(String(verifiedUser.id))) {
       const pending = pendingCalls.get(String(verifiedUser.id));
+      pendingCalls.delete(String(verifiedUser.id));
       if (pending && (Date.now() - pending.timestamp < 35000)) {
         socket.emit('call_incoming', pending);
-      } else {
-        pendingCalls.delete(String(verifiedUser.id));
       }
     }
     socket.emit('presence_update', {
@@ -4455,6 +4454,9 @@ io.on('connection', (socket) => {
     const callerId = currentUser.id;
     const callerName = currentUser.displayName || currentUser.username || 'Membre';
     if (data && data.targetUserId) {
+      if (String(callerId) === String(data.targetUserId)) {
+        return socket.emit('call_rejected', { targetUserId: callerId, reason: 'Impossible de s\'appeler soi-même.' });
+      }
       // Sovereign Rule: Discretion & Zero Distraction - Verify mutual contacts before signaling call
       const isContact = await db.areUsersContacts(callerId, data.targetUserId);
       if (!isContact) {
