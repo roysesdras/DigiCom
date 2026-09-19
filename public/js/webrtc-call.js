@@ -1,6 +1,7 @@
 /**
  * DigiCom WebRTC Audio Engine via LiveKit SFU (Haute Fiabilite 4G/LTE Mobile)
  * Architecture SFU centralisee souveraine hebergee sur VPS DigiCom.
+ * Support complet STUN/TURN/TURNS TLS (port 5349) + Repli ICE TCP (port 7881)
  * Elimination totale des echecs de traversee NAT/CGNAT mobile-a-mobile.
  */
 
@@ -15,9 +16,35 @@
   let callDurationTimer = null;
   let callDurationSeconds = 0;
   let statsInterval = null;
+  let isCallConnecting = false;
 
   let isMicMuted = false;
   let isSpeakerOn = false;
+
+  const rtcIceServers = [
+    {
+      urls: [
+        'stun:chat.digiroys.com:3478',
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:19302'
+      ]
+    },
+    {
+      urls: 'turn:chat.digiroys.com:3478?transport=udp',
+      username: 'digicom',
+      credential: 'DigiComTurnKey2026'
+    },
+    {
+      urls: 'turn:chat.digiroys.com:3478?transport=tcp',
+      username: 'digicom',
+      credential: 'DigiComTurnKey2026'
+    },
+    {
+      urls: 'turns:chat.digiroys.com:5349?transport=tcp',
+      username: 'digicom',
+      credential: 'DigiComTurnKey2026'
+    }
+  ];
 
   // Synthetiseur Audio Web (Cadence telecom europeenne / WhatsApp)
   let audioCtx = null;
@@ -27,11 +54,11 @@
     stopRingtone();
     try {
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        navigator.vibrate([1000, 500, 1000, 500, 1000]);
+        try { navigator.vibrate([1000, 500, 1000, 500, 1000]); } catch (e) {}
       }
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
+        audioCtx.resume().catch(() => {});
       }
 
       const playDualToneRing = () => {
@@ -99,7 +126,7 @@
 
   function stopRingtone() {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate(0);
+      try { navigator.vibrate(0); } catch (e) {}
     }
     if (ringtoneInterval) {
       clearInterval(ringtoneInterval);
@@ -285,10 +312,15 @@
     livekitRoom = new Room({
       adaptiveStream: true,
       dynacast: true,
+      peerConnectionTimeout: 30000,
       audioCaptureDefaults: {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true
+      },
+      rtcConfig: {
+        iceServers: rtcIceServers,
+        iceTransportPolicy: 'all'
       }
     });
 
@@ -355,7 +387,12 @@
     // Connexion au serveur SFU via l'URL actuelle du site (Traefik route /rtc vers LiveKit)
     const serverUrl = window.location.origin;
     console.log('[+] Connexion au serveur LiveKit SFU:', serverUrl, 'room:', roomName);
-    await livekitRoom.connect(serverUrl, token);
+    await livekitRoom.connect(serverUrl, token, {
+      rtcConfig: {
+        iceServers: rtcIceServers,
+        iceTransportPolicy: 'all'
+      }
+    });
     console.log('[+] Connecte avec succes au SFU LiveKit.');
 
     // Creation et publication du micro local
@@ -524,9 +561,10 @@
     playRingtone();
   }
 
-  // Decrochage de l'appel par le destinataire
+  // Decrochage de l'appel par le destinataire avec protection anti double-clic
   async function acceptCall() {
-    if (!currentCall) return;
+    if (!currentCall || isCallConnecting) return;
+    isCallConnecting = true;
 
     stopRingtone();
     if (callTimeoutTimer) {
@@ -562,12 +600,15 @@
       console.error('[-] Erreur connexion SFU lors du decrochage:', err);
       alert('Erreur technique lors de la connexion de l\'appel.');
       endCall();
+    } finally {
+      isCallConnecting = false;
     }
   }
 
-  // Appelant notifie que le destinataire a decroche
+  // Appelant notifie que le destinataire a decroche avec protection anti double-clic
   async function handleCallAccepted(data) {
-    if (!currentCall) return;
+    if (!currentCall || isCallConnecting) return;
+    isCallConnecting = true;
 
     stopRingtone();
     if (callTimeoutTimer) {
@@ -590,6 +631,8 @@
       console.error('[-] Erreur connexion SFU chez l\'appelant:', err);
       alert('Erreur technique lors de la connexion de l\'appel.');
       endCall();
+    } finally {
+      isCallConnecting = false;
     }
   }
 
@@ -732,6 +775,7 @@
   }
 
   function cleanupCall() {
+    isCallConnecting = false;
     if (callTimeoutTimer) {
       clearTimeout(callTimeoutTimer);
       callTimeoutTimer = null;

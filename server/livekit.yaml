@@ -7,6 +7,7 @@ rtc:
   port_range_end: 50100
   use_external_ip: true
   node_ip: "72.61.166.122"
+  allow_tcp_fallback: true
 keys:
   API9wcsxsAe5aBJ: 3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB
 logging:
