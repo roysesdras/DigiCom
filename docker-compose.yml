@@ -36,6 +36,29 @@ services:
       - "traefik.http.routers.digicom.tls.certresolver=mytlschallenge"
       - "traefik.http.services.digicom.loadbalancer.server.port=3000"
 
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: livekit
+    restart: always
+    command: --config /etc/livekit.yaml
+    environment:
+      - "LIVEKIT_KEYS=API9wcsxsAe5aBJ: 3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB"
+    volumes:
+      - ./server/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "50000-50100:50000-50100/udp"
+    networks:
+      - n8n_default
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.livekit.rule=Host(`chat.digiroys.com`) && (PathPrefix(`/rtc`) || PathPrefix(`/twirp`))"
+      - "traefik.http.routers.livekit.priority=100"
+      - "traefik.http.routers.livekit.entrypoints=websecure"
+      - "traefik.http.routers.livekit.tls=true"
+      - "traefik.http.routers.livekit.tls.certresolver=mytlschallenge"
+      - "traefik.http.services.livekit.loadbalancer.server.port=7880"
+
 networks:
   n8n_default:
     external: true

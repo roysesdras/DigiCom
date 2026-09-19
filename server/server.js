@@ -19,6 +19,31 @@ const db = require('./database');
 const pushService = require('./push-service');
 const logger = require('./logger');
 const { performBackup } = require('./backup-db');
+const { AccessToken: LivekitAccessToken } = require('livekit-server-sdk');
+
+const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY || 'API9wcsxsAe5aBJ';
+const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || '3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB';
+
+async function generateLivekitToken(userId, userName, roomName) {
+  try {
+    const at = new LivekitAccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
+      identity: String(userId),
+      name: String(userName || 'Membre'),
+      ttl: '6h'
+    });
+    at.addGrant({
+      roomJoin: true,
+      room: String(roomName),
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true
+    });
+    return await at.toJwt();
+  } catch (err) {
+    console.error('[-] Error generating LiveKit token:', err);
+    return null;
+  }
+}
 
 const JWT_SECRET = process.env.JWT_SECRET || (() => {
   const secretKeyFile = path.join(__dirname, 'data', 'jwt.key');
@@ -4479,16 +4504,29 @@ io.on('connection', (socket) => {
       const callerAvatar = callerUser ? callerUser.avatar_url : null;
       const resolvedCallerName = callerUser ? (callerUser.display_name || callerUser.username) : callerName;
 
+      const roomName = `call_${[callerId, data.targetUserId].sort().join('_')}`;
+      const callerToken = await generateLivekitToken(callerId, resolvedCallerName, roomName);
+      const receiverToken = await generateLivekitToken(data.targetUserId, 'Correspondant', roomName);
+
       const callData = {
         callerId,
         callerName: resolvedCallerName,
         callerAvatar,
         callType: data.callType || 'audio',
-        offer: data.offer,
+        roomName,
+        token: receiverToken,
+        offer: data.offer || null,
         timestamp: Date.now()
       };
 
-      // Cache pending call for 42s so background/sleeping mobile devices can retrieve the SDP offer on resume
+      socket.emit('call_token', {
+        roomName,
+        token: callerToken,
+        isCaller: true,
+        targetUserId: data.targetUserId
+      });
+
+      // Cache pending call for 42s so background/sleeping mobile devices can retrieve the token on resume
       pendingCalls.set(String(data.targetUserId), callData);
       setTimeout(() => {
         const p = pendingCalls.get(String(data.targetUserId));
@@ -4497,7 +4535,7 @@ io.on('connection', (socket) => {
         }
       }, 42000);
 
-      console.log(`[*] WebRTC Call initiated by ${callerId} (${resolvedCallerName}) to user_${data.targetUserId}`);
+      console.log(`[*] LiveKit SFU Call initiated by ${callerId} (${resolvedCallerName}) to user_${data.targetUserId} [Room: ${roomName}]`);
       io.to(`user_${data.targetUserId}`).emit('call_incoming', callData);
 
       // Send high-priority Web Push Notification for background/lockscreen call alert
@@ -4514,6 +4552,7 @@ io.on('connection', (socket) => {
           callerName: resolvedCallerName,
           callerAvatar: callerAvatar,
           callType: data.callType || 'audio',
+          roomName,
           url: `/?contact=${encodeURIComponent(callerId)}&openCall=true&callerId=${encodeURIComponent(callerId)}`
         }
       }).catch(e => console.error('[-] Push error for call_incoming:', e));
@@ -4531,11 +4570,12 @@ io.on('connection', (socket) => {
 
   socket.on('call_accepted', (data) => {
     if (data && data.targetUserId) {
-      console.log(`[+] WebRTC Call accepted by ${currentUser ? currentUser.id : socket.userId} for user_${data.targetUserId}`);
+      console.log(`[+] LiveKit SFU Call accepted by ${currentUser ? currentUser.id : socket.userId} for user_${data.targetUserId}`);
       pendingCalls.delete(String(data.targetUserId));
       if (currentUser) pendingCalls.delete(String(currentUser.id));
       io.to(`user_${data.targetUserId}`).emit('call_accepted', {
-        answer: data.answer,
+        roomName: data.roomName,
+        answer: data.answer || null,
         accepterId: currentUser ? currentUser.id : socket.userId
       });
     }

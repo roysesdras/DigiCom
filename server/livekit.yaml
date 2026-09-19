@@ -1,0 +1,13 @@
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: true
+  node_ip: "72.61.166.122"
+keys:
+  API9wcsxsAe5aBJ: 3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB
+logging:
+  level: info

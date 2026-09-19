@@ -1,53 +1,25 @@
 /**
- * DigiCom 100% Pure Native WebRTC Audio Engine (WhatsApp Style P2P + Verified TURNS TLS Relay)
- * Zero external iframes, zero Jitsi dependencies. 100% sovereign browser-native voice call.
+ * DigiCom WebRTC Audio Engine via LiveKit SFU (Haute Fiabilite 4G/LTE Mobile)
+ * Architecture SFU centralisee souveraine hebergee sur VPS DigiCom.
+ * Elimination totale des echecs de traversee NAT/CGNAT mobile-a-mobile.
  */
 
 (function () {
   'use strict';
 
-  const rtcConfiguration = {
-    iceServers: [
-      {
-        urls: [
-          'stun:chat.digiroys.com:3478',
-          'stun:stun.l.google.com:19302',
-          'stun:stun1.l.google.com:19302'
-        ]
-      },
-      {
-        urls: 'turn:chat.digiroys.com:3478?transport=udp',
-        username: 'digicom',
-        credential: 'DigiComTurnKey2026'
-      },
-      {
-        urls: 'turn:chat.digiroys.com:3478?transport=tcp',
-        username: 'digicom',
-        credential: 'DigiComTurnKey2026'
-      },
-      {
-        urls: 'turns:chat.digiroys.com:5349?transport=tcp',
-        username: 'digicom',
-        credential: 'DigiComTurnKey2026'
-      }
-    ],
-    bundlePolicy: 'max-bundle',
-    rtcpMuxPolicy: 'require'
-  };
-
-  let peerConnection = null;
-  let localStream = null;
-  let remoteStream = null;
-  let currentCall = null; // { targetUserId, targetUserName, isCaller, offer }
+  let livekitRoom = null;
+  let localAudioTrack = null;
+  let remoteAudioTrack = null;
+  let currentCall = null; // { targetUserId, targetUserName, targetAvatar, isCaller, roomName, token }
   let callTimeoutTimer = null;
   let callDurationTimer = null;
   let callDurationSeconds = 0;
-  let pendingIceCandidates = [];
+  let statsInterval = null;
 
   let isMicMuted = false;
   let isSpeakerOn = false;
 
-  // Web Audio Synthesizer (Realistic European/WhatsApp Telecom Cadence)
+  // Synthetiseur Audio Web (Cadence telecom europeenne / WhatsApp)
   let audioCtx = null;
   let ringtoneInterval = null;
 
@@ -100,7 +72,7 @@
       playDualToneRing();
       ringtoneInterval = setInterval(playDualToneRing, 3500);
     } catch (e) {
-      console.warn('[-] Unable to play ringtone audio:', e);
+      console.warn('[-] Impossible de jouer la tonalite:', e);
     }
   }
 
@@ -165,8 +137,6 @@
     callDurationSeconds = 0;
   }
 
-  let statsInterval = null;
-
   function updateDiagnosticHUD(netText, netColor, packText, audioText, audioColor) {
     const netEl = document.getElementById('diag-network-type');
     const packEl = document.getElementById('diag-packets');
@@ -184,70 +154,44 @@
 
   function startStatsPoller() {
     if (statsInterval) clearInterval(statsInterval);
-    updateDiagnosticHUD('Recherche routes ICE...', '#38bdf8', '0 / 0', 'Initialisation...', '#facc15');
+    updateDiagnosticHUD('Connexion SFU LiveKit 4G...', '#38bdf8', 'Initialisation...', 'Attente...', '#facc15');
 
-    statsInterval = setInterval(async () => {
-      if (!peerConnection) return;
+    statsInterval = setInterval(() => {
+      if (!livekitRoom) return;
       try {
-        const stats = await peerConnection.getStats();
-        let networkType = null;
-        let packetsRecv = 0;
-        let packetsSent = 0;
-        let isRelay = false;
-
-        stats.forEach(report => {
-          if (report.type === 'candidate-pair' && (report.state === 'succeeded' || report.nominated)) {
-            const localCandidate = stats.get(report.localCandidateId);
-            const remoteCandidate = stats.get(report.remoteCandidateId);
-            if (localCandidate && remoteCandidate) {
-              if (localCandidate.candidateType === 'relay' || remoteCandidate.candidateType === 'relay') {
-                isRelay = true;
-                networkType = 'Relais TURNS (4G/LTE)';
-              } else if (localCandidate.candidateType === 'srflx' || remoteCandidate.candidateType === 'srflx') {
-                networkType = 'Direct STUN (srflx)';
-              } else {
-                networkType = 'Direct P2P (' + localCandidate.candidateType + ')';
-              }
-            }
-          }
-          if (report.type === 'inbound-rtp' && report.kind === 'audio') {
-            packetsRecv = report.packetsReceived || 0;
-          }
-          if (report.type === 'outbound-rtp' && report.kind === 'audio') {
-            packetsSent = report.packetsSent || 0;
-          }
-        });
-
+        const connState = livekitRoom.state;
         const netEl = document.getElementById('diag-network-type');
         const packEl = document.getElementById('diag-packets');
         const audioEl = document.getElementById('diag-audio-status');
 
-        if (netEl && networkType) {
-          netEl.textContent = networkType;
-          netEl.style.color = isRelay ? '#38bdf8' : '#60a5fa';
-        }
-
-        if (packEl) {
-          packEl.textContent = `${packetsRecv} reçus / ${packetsSent} envoyés`;
-        }
-
-        if (audioEl) {
-          const remoteAudio = document.getElementById('remote-audio');
-          if (packetsRecv > 0) {
-            audioEl.textContent = `Actif (${packetsRecv} reçus)`;
-            audioEl.style.color = '#4ade80';
-            if (remoteAudio && remoteAudio.paused) {
-              remoteAudio.play().catch(() => {});
+        if (connState === 'connected') {
+          if (netEl) {
+            netEl.textContent = 'SFU Centralise LiveKit (4G/LTE)';
+            netEl.style.color = '#4ade80';
+          }
+          if (packEl) {
+            const numParticipants = livekitRoom.remoteParticipants ? livekitRoom.remoteParticipants.size : 0;
+            packEl.textContent = `${numParticipants} correspondant(s) connecte(s)`;
+          }
+          if (audioEl) {
+            if (remoteAudioTrack) {
+              audioEl.textContent = 'Audio bidirectionnel actif';
+              audioEl.style.color = '#4ade80';
+            } else {
+              audioEl.textContent = 'En attente du flux audio distant...';
+              audioEl.style.color = '#facc15';
             }
-          } else {
-            audioEl.textContent = 'En attente de flux audio...';
-            audioEl.style.color = '#facc15';
+          }
+        } else if (connState === 'reconnecting') {
+          if (netEl) {
+            netEl.textContent = 'Reconnexion au serveur...';
+            netEl.style.color = '#facc15';
           }
         }
       } catch (e) {
-        console.warn('[-] Error in stats poller:', e);
+        console.warn('[-] Erreur dans stats poller:', e);
       }
-    }, 1000);
+    }, 1500);
   }
 
   function stopStatsPoller() {
@@ -255,10 +199,10 @@
       clearInterval(statsInterval);
       statsInterval = null;
     }
-    updateDiagnosticHUD('En attente', '#38bdf8', '0 / 0', 'Inactif', '#94a3b8');
+    updateDiagnosticHUD('En attente', '#38bdf8', '0 flux', 'Inactif', '#94a3b8');
   }
 
-  // Pre-unlock mobile browser audio on user gesture
+  // Deverrouillage audio sur navigateur mobile lors de l'interaction utilisateur
   function unlockMobileAudio() {
     try {
       const remoteAudio = document.getElementById('remote-audio');
@@ -276,38 +220,192 @@
     } catch (e) {}
   }
 
-  // Bind WebRTC Socket Listeners
+  // Attachement securise du flux audio distant avec secours WebAudio pour haut-parleur mobile
+  function attachRemoteAudio(track) {
+    remoteAudioTrack = track;
+    const remoteAudioEl = document.getElementById('remote-audio');
+
+    if (remoteAudioEl) {
+      try {
+        track.attach(remoteAudioEl);
+        remoteAudioEl.muted = false;
+        remoteAudioEl.volume = 1.0;
+        const playPromise = remoteAudioEl.play();
+        if (playPromise !== undefined) {
+          playPromise.then(() => {
+            console.log('[+] Flux audio distant diffuse avec succes sur element audio.');
+          }).catch(e => {
+            console.warn('[-] Reprise audio tactile requise:', e);
+            const resumeOnTouch = () => {
+              remoteAudioEl.play().catch(() => {});
+              document.removeEventListener('touchstart', resumeOnTouch);
+              document.removeEventListener('click', resumeOnTouch);
+            };
+            document.addEventListener('touchstart', resumeOnTouch, { once: true });
+            document.addEventListener('click', resumeOnTouch, { once: true });
+          });
+        }
+      } catch (err) {
+        console.warn('[-] Erreur attachement element audio:', err);
+      }
+    }
+
+    // Circuit de secours WebAudio pour forcer la sortie haut-parleur sous Android / iOS
+    try {
+      if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
+        window.callAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (window.callAudioContext.state === 'suspended') {
+        window.callAudioContext.resume().catch(() => {});
+      }
+      if (!window.callAudioSourceNode && track.mediaStreamTrack) {
+        const stream = new MediaStream([track.mediaStreamTrack]);
+        window.callAudioSourceNode = window.callAudioContext.createMediaStreamSource(stream);
+        window.callAudioSourceNode.connect(window.callAudioContext.destination);
+        console.log('[+] Flux audio distant ponte via WebAudio AudioContext.');
+      }
+    } catch (err) {
+      console.warn('[-] Remarque circuit secours WebAudio:', err);
+    }
+  }
+
+  // Connexion a la salle LiveKit SFU et publication du microphone
+  async function connectToLivekitRoom(roomName, token) {
+    if (!window.LivekitClient) {
+      throw new Error('SDK LiveKit non charge dans la page.');
+    }
+
+    const { Room, RoomEvent, Track, createLocalAudioTrack } = window.LivekitClient;
+
+    if (livekitRoom) {
+      try { livekitRoom.disconnect(); } catch (e) {}
+      livekitRoom = null;
+    }
+
+    livekitRoom = new Room({
+      adaptiveStream: true,
+      dynacast: true,
+      audioCaptureDefaults: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+
+    // Reception d'un flux audio publie par le correspondant distant
+    livekitRoom.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+      console.log('[+] Piste LiveKit souscrite:', track.kind, 'depuis:', participant.identity);
+      if (track.kind === Track.Kind.Audio) {
+        attachRemoteAudio(track);
+        stopRingtone();
+        if (callTimeoutTimer) {
+          clearTimeout(callTimeoutTimer);
+          callTimeoutTimer = null;
+        }
+        if (!callDurationTimer) {
+          startCallTimer();
+        }
+        updateDiagnosticHUD('SFU LiveKit (4G/LTE)', '#4ade80', 'Connecte', 'Audio bidirectionnel actif', '#4ade80');
+      }
+    });
+
+    livekitRoom.on(RoomEvent.TrackUnsubscribed, (track) => {
+      console.log('[-] Piste LiveKit desouscrite:', track.kind);
+      if (track.kind === Track.Kind.Audio) {
+        try { track.detach(); } catch (e) {}
+        remoteAudioTrack = null;
+      }
+    });
+
+    livekitRoom.on(RoomEvent.ParticipantConnected, (participant) => {
+      console.log('[+] Correspondant rejoint la salle LiveKit:', participant.identity);
+    });
+
+    livekitRoom.on(RoomEvent.ParticipantDisconnected, (participant) => {
+      console.log('[-] Correspondant a quitte la salle LiveKit:', participant.identity);
+      const timerEl = document.getElementById('active-call-timer');
+      if (timerEl) timerEl.textContent = 'Appel termine';
+      playHangupTone();
+      setTimeout(() => { cleanupCall(); }, 1200);
+    });
+
+    livekitRoom.on(RoomEvent.Disconnected, () => {
+      console.log('[*] Deconnexion de la salle LiveKit SFU.');
+      cleanupCall();
+    });
+
+    livekitRoom.on(RoomEvent.ConnectionStateChanged, (state) => {
+      console.log('[*] Etat de connexion LiveKit:', state);
+      const timerEl = document.getElementById('active-call-timer');
+      if (state === 'connected') {
+        stopRingtone();
+        if (callTimeoutTimer) {
+          clearTimeout(callTimeoutTimer);
+          callTimeoutTimer = null;
+        }
+        if (!callDurationTimer) {
+          startCallTimer();
+        }
+        updateDiagnosticHUD('SFU LiveKit (4G/LTE)', '#4ade80', '1 distant', 'Connexion etablie', '#4ade80');
+      } else if (state === 'reconnecting') {
+        if (timerEl) timerEl.textContent = 'Reconnexion...';
+      }
+    });
+
+    // Connexion au serveur SFU via l'URL actuelle du site (Traefik route /rtc vers LiveKit)
+    const serverUrl = window.location.origin;
+    console.log('[+] Connexion au serveur LiveKit SFU:', serverUrl, 'room:', roomName);
+    await livekitRoom.connect(serverUrl, token);
+    console.log('[+] Connecte avec succes au SFU LiveKit.');
+
+    // Creation et publication du micro local
+    try {
+      localAudioTrack = await createLocalAudioTrack({
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      });
+      window.localAudioTrack = localAudioTrack;
+      await livekitRoom.localParticipant.publishTrack(localAudioTrack);
+      console.log('[+] Microphone local publie sur le serveur SFU.');
+    } catch (micErr) {
+      console.error('[-] Erreur microphone:', micErr);
+      alert('Impossible d\'acceder a votre microphone. Verifiez les autorisations.');
+      throw micErr;
+    }
+  }
+
+  // Ecouteurs Socket.IO pour la signalisation des appels
   window.bindSocketWebRTC = function (socket) {
     if (!socket) return;
     socket.off('call_incoming').on('call_incoming', handleIncomingCall);
+    socket.off('call_token').on('call_token', handleCallToken);
     socket.off('call_accepted').on('call_accepted', handleCallAccepted);
     socket.off('call_rejected').on('call_rejected', handleCallRejected);
     socket.off('call_ended').on('call_ended', handleRemoteCallEnded);
-    socket.off('ice_candidate').on('ice_candidate', handleRemoteIceCandidate);
-    console.log('[+] 100% Pure Native WebRTC Audio signaling handlers bound.');
+    console.log('[+] Gestionnaires de signalisation SFU LiveKit enregistres.');
   };
 
   window.startAudioCall = function () {
     unlockMobileAudio();
     if (currentCall) {
       if (!currentCall.isCaller) {
-        alert('Vous recevez déjà un appel. Touchez "Répondre" pour décrocher.');
+        alert('Vous recevez deja un appel. Touchez "Repondre" pour decrocher.');
         return;
       }
-      alert('Un appel est déjà en cours.');
+      alert('Un appel est deja en cours.');
       return;
     }
     const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
     if (contact) {
       initiateAudioCall(contact);
     } else {
-      alert('Veuillez sélectionner un contact pour passer un appel.');
+      alert('Veuillez selectionner un contact pour passer un appel.');
     }
   };
 
-  // Video call fallback placeholder during audio-first prototype
   window.startVideoCall = function () {
-    alert('Le prototype actuel est focalisé sur l\'appel audio. L\'appel audio va être démarré.');
+    alert('Le prototype actuel est focalise sur la fiabilite de l\'appel audio 4G. L\'appel audio va demarrer.');
     window.startAudioCall();
   };
 
@@ -320,246 +418,21 @@
       callerName: data.callerName || 'Correspondant',
       callerAvatar: data.callerAvatar || null,
       callType: 'audio',
-      offer: data.offer || null
+      roomName: data.roomName || null,
+      token: data.token || null
     });
 
     if (data.autoAnswer) {
-      setTimeout(() => {
-        acceptCall();
-      }, 300);
+      setTimeout(() => { acceptCall(); }, 300);
     } else if (data.autoReject) {
-      setTimeout(() => {
-        rejectCall();
-      }, 200);
+      setTimeout(() => { rejectCall(); }, 200);
     }
   };
 
-  // Create Native RTCPeerConnection
-  function createPeerConnection(preserveIceQueue = false) {
-    if (peerConnection) {
-      try { peerConnection.close(); } catch (e) {}
-      peerConnection = null;
-    }
-
-    if (!preserveIceQueue) {
-      pendingIceCandidates = [];
-    }
-
-    peerConnection = new RTCPeerConnection(rtcConfiguration);
-
-    peerConnection.onicecandidate = (event) => {
-      if (event.candidate) {
-        const candidateStr = event.candidate.candidate || '';
-        const candidateType = event.candidate.type || (candidateStr.includes('typ relay') ? 'relay' : (candidateStr.includes('typ srflx') ? 'srflx' : 'host'));
-        console.log(`[+] ICE candidat local [${candidateType}]:`, candidateStr);
-
-        if (candidateType === 'relay') {
-          const netEl = document.getElementById('diag-network-type');
-          if (netEl && netEl.textContent.includes('Recherche')) {
-            netEl.textContent = 'Relais TURNS détecté';
-            netEl.style.color = '#38bdf8';
-          }
-        }
-
-        if (currentCall && window.socket) {
-          const candidatePayload = event.candidate.toJSON ? event.candidate.toJSON() : {
-            candidate: event.candidate.candidate,
-            sdpMid: event.candidate.sdpMid,
-            sdpMLineIndex: event.candidate.sdpMLineIndex
-          };
-          window.socket.emit('ice_candidate', {
-            targetUserId: currentCall.targetUserId,
-            candidate: candidatePayload
-          });
-        }
-      } else {
-        console.log('[*] Collecte ICE locale terminée.');
-      }
-    };
-
-    peerConnection.onicecandidateerror = (event) => {
-      console.warn('[-] ICE Candidate Error:', event.errorCode, event.errorText, event.url);
-      if (event.errorCode === 401 || event.errorCode === 403) {
-        console.error('[-] Erreur authentification TURN:', event.errorCode, event.errorText);
-      }
-    };
-
-    peerConnection.onicegatheringstatechange = () => {
-      if (!peerConnection) return;
-      console.log('[*] ICE gatheringState:', peerConnection.iceGatheringState);
-    };
-
-    peerConnection.oniceconnectionstatechange = () => {
-      if (!peerConnection) return;
-      const iceState = peerConnection.iceConnectionState;
-      console.log('[*] WebRTC iceConnectionState:', iceState);
-      const netEl = document.getElementById('diag-network-type');
-
-      if (iceState === 'checking') {
-        if (netEl) {
-          netEl.textContent = 'Vérification routes ICE...';
-          netEl.style.color = '#38bdf8';
-        }
-      } else if (iceState === 'connected' || iceState === 'completed') {
-        stopRingtone();
-        if (callTimeoutTimer) {
-          clearTimeout(callTimeoutTimer);
-          callTimeoutTimer = null;
-        }
-        if (!callDurationTimer) {
-          startCallTimer();
-        }
-        const remoteAudio = document.getElementById('remote-audio');
-        if (remoteAudio) {
-          remoteAudio.play().catch(() => {});
-        }
-      } else if (iceState === 'failed') {
-        console.warn('[-] ICE Connection failed');
-        if (netEl) {
-          netEl.textContent = 'Échec ICE (Relais inaccessible)';
-          netEl.style.color = '#ef4444';
-        }
-        if (currentCall && currentCall.isCaller && peerConnection.restartIce) {
-          console.log('[*] Redémarrage ICE...');
-          peerConnection.restartIce();
-        }
-      } else if (iceState === 'disconnected') {
-        if (netEl) {
-          netEl.textContent = 'Signal intermittent...';
-          netEl.style.color = '#facc15';
-        }
-      }
-    };
-
-    peerConnection.onconnectionstatechange = () => {
-      if (!peerConnection) return;
-      const state = peerConnection.connectionState;
-      console.log('[*] WebRTC connectionState:', state);
-      const timerEl = document.getElementById('active-call-timer');
-
-      if (state === 'connected') {
-        stopRingtone();
-        if (callTimeoutTimer) {
-          clearTimeout(callTimeoutTimer);
-          callTimeoutTimer = null;
-        }
-        if (!callDurationTimer) {
-          startCallTimer();
-        }
-        const remoteAudio = document.getElementById('remote-audio');
-        if (remoteAudio) {
-          remoteAudio.play().catch(() => {});
-        }
-      } else if (state === 'disconnected') {
-        if (timerEl) timerEl.textContent = 'Reconnexion...';
-      } else if (state === 'failed') {
-        console.warn('[-] WebRTC connectionState failed');
-        const netEl = document.getElementById('diag-network-type');
-        if (netEl) {
-          netEl.textContent = 'Échec réseau';
-          netEl.style.color = '#ef4444';
-        }
-        alert('La connexion a échoué en raison d\'un problème réseau.');
-        endCall();
-      } else if (state === 'closed') {
-        cleanupCall();
-      }
-    };
-
-    peerConnection.ontrack = (event) => {
-      console.log('[+] Remote audio track received:', event.track.kind, 'id:', event.track.id);
-      const remoteAudioEl = document.getElementById('remote-audio');
-
-      if (event.streams && event.streams[0]) {
-        remoteStream = event.streams[0];
-      } else {
-        if (!remoteStream) remoteStream = new MediaStream();
-        remoteStream.addTrack(event.track);
-      }
-
-      event.track.enabled = true;
-
-      if (remoteAudioEl) {
-        remoteAudioEl.srcObject = remoteStream;
-        remoteAudioEl.muted = false;
-        remoteAudioEl.volume = 1.0;
-        const playPromise = remoteAudioEl.play();
-        if (playPromise !== undefined) {
-          playPromise.then(() => {
-            console.log('[+] Remote audio playing on element.');
-          }).catch(e => {
-            console.warn('[-] Audio element autoplay note:', e);
-            const resumeOnTouch = () => {
-              remoteAudioEl.play().catch(() => {});
-              document.removeEventListener('touchstart', resumeOnTouch);
-              document.removeEventListener('click', resumeOnTouch);
-            };
-            document.addEventListener('touchstart', resumeOnTouch, { once: true });
-            document.addEventListener('click', resumeOnTouch, { once: true });
-          });
-        }
-      }
-
-      // WebAudio fallback route to guarantee audible playback on mobile
-      try {
-        if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
-          window.callAudioContext = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        if (window.callAudioContext.state === 'suspended') {
-          window.callAudioContext.resume();
-        }
-        if (!window.callAudioSourceNode && remoteStream) {
-          window.callAudioSourceNode = window.callAudioContext.createMediaStreamSource(remoteStream);
-          window.callAudioSourceNode.connect(window.callAudioContext.destination);
-          console.log('[+] Remote audio also piped via WebAudio AudioContext.');
-        }
-      } catch (err) {
-        console.warn('[-] WebAudio route note:', err);
-      }
-    };
-
-    return peerConnection;
-  }
-
-  async function flushPendingIceCandidates() {
-    if (!peerConnection || !peerConnection.remoteDescription || !peerConnection.remoteDescription.type) {
-      return;
-    }
-    while (pendingIceCandidates.length > 0) {
-      const cand = pendingIceCandidates.shift();
-      try {
-        await peerConnection.addIceCandidate(cand);
-        console.log('[+] Applied queued remote ICE candidate.');
-      } catch (err) {
-        console.warn('[-] Error adding pending ICE candidate:', err);
-      }
-    }
-  }
-
-  async function getLocalAudioStream() {
-    // Pure standard audio constraints: hardware echo cancellation, noise suppression, AGC
-    const constraints = {
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
-      },
-      video: false
-    };
-
-    try {
-      localStream = await navigator.mediaDevices.getUserMedia(constraints);
-      window.localMediaStream = localStream;
-      return localStream;
-    } catch (err) {
-      console.error('[-] Error accessing microphone:', err);
-      throw err;
-    }
-  }
-
+  // Demarrage d'un appel par l'appelant
   async function initiateAudioCall(targetUser) {
     if (currentCall) {
-      alert('Un appel est déjà en cours.');
+      alert('Un appel est deja en cours.');
       return;
     }
 
@@ -578,86 +451,57 @@
       targetUserId,
       targetUserName,
       targetAvatar,
-      isCaller: true
+      isCaller: true,
+      roomName: null,
+      token: null
     };
-
-    try {
-      await getLocalAudioStream();
-    } catch (err) {
-      alert('Impossible d\'accéder à votre microphone. Veuillez autoriser l\'accès dans les paramètres de votre navigateur.');
-      cleanupCall();
-      return;
-    }
 
     showActiveCallUI(targetUserName, 'Sonnerie en cours...', targetAvatar);
     startStatsPoller();
     playRingtone();
 
-    createPeerConnection(false);
-    localStream.getTracks().forEach(track => {
-      peerConnection.addTrack(track, localStream);
+    // Envoi de la requete d'appel au serveur Socket.IO
+    window.socket.emit('call_user', {
+      targetUserId,
+      callType: 'audio'
     });
 
-    try {
-      const offer = await peerConnection.createOffer({
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: false
-      });
-      await peerConnection.setLocalDescription(offer);
-
-      window.socket.emit('call_user', {
-        targetUserId,
-        callType: 'audio',
-        offer
-      });
-    } catch (err) {
-      console.error('[-] Error creating WebRTC offer:', err);
-      alert('Erreur lors de l\'initialisation de l\'appel.');
-      cleanupCall();
-      return;
-    }
-
-    // 35s timeout if no answer
+    // Delai d'attente de 35s si pas de reponse
     if (callTimeoutTimer) clearTimeout(callTimeoutTimer);
     callTimeoutTimer = setTimeout(() => {
       if (currentCall && currentCall.isCaller) {
         window.socket.emit('call_rejected', {
           targetUserId: currentCall.targetUserId,
-          reason: 'Pas de réponse',
+          reason: 'Pas de reponse',
           isMissed: true,
           callType: 'audio'
         });
-        alert('Le correspondant ne répond pas.');
+        alert('Le correspondant ne repond pas.');
         endCall();
       }
     }, 35000);
   }
 
+  // Reception du jeton LiveKit pour l'appelant
+  function handleCallToken(data) {
+    if (!currentCall || !currentCall.isCaller) return;
+    console.log('[+] Jeton LiveKit SFU recu par l\'appelant pour la salle:', data.roomName);
+    currentCall.roomName = data.roomName;
+    currentCall.token = data.token;
+  }
+
+  // Reception d'un appel entrant sur l'appareil du destinataire
   function handleIncomingCall(data) {
-    console.log('[+] Incoming audio call received:', data);
+    console.log('[+] Appel entrant recu:', data);
     if (currentCall) {
       if (String(currentCall.targetUserId) === String(data.callerId)) {
-        if (data.offer && !currentCall.offer) {
-          currentCall.offer = data.offer;
-          if (peerConnection && !peerConnection.remoteDescription) {
-            peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer))
-              .then(() => flushPendingIceCandidates())
-              .then(() => peerConnection.createAnswer())
-              .then(answer => peerConnection.setLocalDescription(answer))
-              .then(() => {
-                window.socket.emit('call_accepted', {
-                  targetUserId: currentCall.targetUserId,
-                  answer: peerConnection.localDescription
-                });
-              })
-              .catch(err => console.error('[-] Error applying deferred offer in handleIncomingCall:', err));
-          }
-        }
+        if (data.token) currentCall.token = data.token;
+        if (data.roomName) currentCall.roomName = data.roomName;
         return;
       }
       window.socket.emit('call_rejected', {
         targetUserId: data.callerId,
-        reason: 'Occupé'
+        reason: 'Occupe'
       });
       return;
     }
@@ -666,7 +510,8 @@
       targetUserId: data.callerId,
       targetUserName: data.callerName || 'Correspondant',
       targetAvatar: data.callerAvatar || null,
-      offer: data.offer || null,
+      roomName: data.roomName || null,
+      token: data.token || null,
       isCaller: false
     };
 
@@ -679,10 +524,10 @@
     playRingtone();
   }
 
+  // Decrochage de l'appel par le destinataire
   async function acceptCall() {
     if (!currentCall) return;
 
-    // Immediately stop ringing on receiver
     stopRingtone();
     if (callTimeoutTimer) {
       clearTimeout(callTimeoutTimer);
@@ -694,56 +539,36 @@
     const incomingModal = document.getElementById('call-incoming-modal');
     if (incomingModal) incomingModal.style.display = 'none';
 
-    try {
-      await getLocalAudioStream();
-    } catch (err) {
-      alert('Impossible d\'accéder à votre microphone pour répondre.');
-      rejectCall();
-      return;
-    }
-
     showActiveCallUI(
       currentCall.targetUserName,
-      'Connexion en cours...',
+      'Connexion SFU en cours...',
       currentCall.targetAvatar
     );
     startStatsPoller();
 
-    // Preserve any ICE candidates that arrived during the ring
-    createPeerConnection(true);
-    localStream.getTracks().forEach(track => {
-      peerConnection.addTrack(track, localStream);
-    });
-
     try {
-      if (currentCall.offer) {
-        await peerConnection.setRemoteDescription(new RTCSessionDescription(currentCall.offer));
-        await flushPendingIceCandidates();
-
-        const answer = await peerConnection.createAnswer();
-        await peerConnection.setLocalDescription(answer);
-
-        window.socket.emit('call_accepted', {
-          targetUserId: currentCall.targetUserId,
-          answer
-        });
-      } else {
-        console.log('[*] Waiting for SDP offer from server...');
-        if (window.socket && window.socket.connected) {
-          window.socket.emit('get_pending_call');
-        }
+      if (!currentCall.token || !currentCall.roomName) {
+        throw new Error('Jeton de salle LiveKit manquant.');
       }
+
+      await connectToLivekitRoom(currentCall.roomName, currentCall.token);
+
+      // Notification au serveur et a l'appelant que l'appel est accepte
+      window.socket.emit('call_accepted', {
+        targetUserId: currentCall.targetUserId,
+        roomName: currentCall.roomName
+      });
     } catch (err) {
-      console.error('[-] Error setting remote description / answer:', err);
+      console.error('[-] Erreur connexion SFU lors du decrochage:', err);
       alert('Erreur technique lors de la connexion de l\'appel.');
       endCall();
     }
   }
 
+  // Appelant notifie que le destinataire a decroche
   async function handleCallAccepted(data) {
     if (!currentCall) return;
 
-    // Immediately stop ringing on caller when receiver accepts
     stopRingtone();
     if (callTimeoutTimer) {
       clearTimeout(callTimeoutTimer);
@@ -751,32 +576,20 @@
     }
 
     const timerEl = document.getElementById('active-call-timer');
-    if (timerEl) timerEl.textContent = 'Connexion...';
+    if (timerEl) timerEl.textContent = 'Connexion SFU...';
 
-    if (data && data.answer && peerConnection) {
-      try {
-        await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
-        await flushPendingIceCandidates();
-      } catch (err) {
-        console.error('[-] Error applying answer from remote peer:', err);
-      }
-    }
-  }
+    const roomName = (data && data.roomName) || currentCall.roomName;
+    const token = currentCall.token;
 
-  async function handleRemoteIceCandidate(data) {
-    if (data && data.candidate) {
-      console.log('[+] Remote ICE candidate received:', data.candidate.candidate || '(end)');
-      if (peerConnection && peerConnection.remoteDescription && peerConnection.remoteDescription.type) {
-        try {
-          await peerConnection.addIceCandidate(data.candidate);
-          console.log('[+] Remote ICE candidate added directly.');
-        } catch (err) {
-          console.warn('[-] Error adding ICE candidate directly:', err);
-        }
-      } else {
-        pendingIceCandidates.push(data.candidate);
-        console.log('[*] Remote ICE candidate queued.');
+    try {
+      if (!token || !roomName) {
+        throw new Error('Jeton de salle LiveKit de l\'appelant introuvable.');
       }
+      await connectToLivekitRoom(roomName, token);
+    } catch (err) {
+      console.error('[-] Erreur connexion SFU chez l\'appelant:', err);
+      alert('Erreur technique lors de la connexion de l\'appel.');
+      endCall();
     }
   }
 
@@ -795,7 +608,7 @@
     stopRingtone();
     playHangupTone();
     const timerEl = document.getElementById('active-call-timer');
-    if (timerEl) timerEl.textContent = 'Appel terminé';
+    if (timerEl) timerEl.textContent = 'Appel termine';
     setTimeout(() => { cleanupCall(); }, 1200);
   }
 
@@ -804,7 +617,7 @@
     if (currentCall && window.socket) {
       window.socket.emit('call_rejected', {
         targetUserId: currentCall.targetUserId,
-        reason: 'Refusé'
+        reason: 'Refuse'
       });
     }
     cleanupCall();
@@ -819,25 +632,26 @@
     }
     playHangupTone();
     const timerEl = document.getElementById('active-call-timer');
-    if (timerEl) timerEl.textContent = 'Appel terminé';
+    if (timerEl) timerEl.textContent = 'Appel termine';
     setTimeout(() => { cleanupCall(); }, 500);
   }
 
   function toggleMuteMic() {
-    if (!localStream) return;
-    const audioTrack = localStream.getAudioTracks()[0];
-    if (audioTrack) {
-      isMicMuted = !isMicMuted;
-      audioTrack.enabled = !isMicMuted;
-
-      const btn = document.getElementById('btn-toggle-mic');
-      const iconOn = document.getElementById('icon-mic-on');
-      const iconOff = document.getElementById('icon-mic-off');
-
-      if (btn) btn.classList.toggle('is-active-off', isMicMuted);
-      if (iconOn) iconOn.style.display = isMicMuted ? 'none' : 'block';
-      if (iconOff) iconOff.style.display = isMicMuted ? 'block' : 'none';
+    if (!localAudioTrack) return;
+    isMicMuted = !isMicMuted;
+    if (isMicMuted) {
+      localAudioTrack.mute();
+    } else {
+      localAudioTrack.unmute();
     }
+
+    const btn = document.getElementById('btn-toggle-mic');
+    const iconOn = document.getElementById('icon-mic-on');
+    const iconOff = document.getElementById('icon-mic-off');
+
+    if (btn) btn.classList.toggle('is-active-off', isMicMuted);
+    if (iconOn) iconOn.style.display = isMicMuted ? 'none' : 'block';
+    if (iconOff) iconOff.style.display = isMicMuted ? 'block' : 'none';
   }
 
   function toggleSpeaker() {
@@ -905,7 +719,7 @@
     if (audioStage) audioStage.style.display = 'flex';
     if (videoStage) videoStage.style.display = 'none';
 
-    // Reset controls state
+    // Reinitialisation des boutons
     isMicMuted = false;
     isSpeakerOn = false;
 
@@ -926,22 +740,26 @@
     stopStatsPoller();
     stopRingtone();
 
-    if (localStream) {
+    if (localAudioTrack) {
       try {
-        localStream.getTracks().forEach(t => {
-          try { t.enabled = false; } catch (e) {}
-          try { t.stop(); } catch (e) {}
-        });
+        localAudioTrack.stop();
       } catch (e) {}
-      localStream = null;
-      window.localMediaStream = null;
+      localAudioTrack = null;
+      window.localAudioTrack = null;
     }
 
-    if (peerConnection) {
+    if (remoteAudioTrack) {
       try {
-        peerConnection.close();
+        remoteAudioTrack.detach();
       } catch (e) {}
-      peerConnection = null;
+      remoteAudioTrack = null;
+    }
+
+    if (livekitRoom) {
+      try {
+        livekitRoom.disconnect();
+      } catch (e) {}
+      livekitRoom = null;
     }
 
     const remoteAudio = document.getElementById('remote-audio');
@@ -957,7 +775,6 @@
     }
 
     currentCall = null;
-    pendingIceCandidates = [];
 
     const incomingModal = document.getElementById('call-incoming-modal');
     const activeModal = document.getElementById('active-call-modal');
