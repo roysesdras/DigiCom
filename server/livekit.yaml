@@ -13,6 +13,7 @@ turn:
   domain: "chat.digiroys.com"
   udp_port: 3478
   tls_port: 5349
+  external_tls: false
   cert_file: "/etc/livekit/turn_cert.pem"
   key_file: "/etc/livekit/turn_key.pem"
   relay_range_start: 50000
