@@ -45,7 +45,11 @@ services:
       - "LIVEKIT_KEYS=API9wcsxsAe5aBJ: 3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB"
     volumes:
       - ./server/livekit.yaml:/etc/livekit.yaml:ro
+      - /etc/coturn/turn_cert.pem:/etc/livekit/turn_cert.pem:ro
+      - /etc/coturn/turn_key.pem:/etc/livekit/turn_key.pem:ro
     ports:
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
       - "7881:7881/tcp"
       - "50000-50100:50000-50100/udp"
     networks:
