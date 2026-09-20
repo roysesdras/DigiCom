@@ -8,7 +8,11 @@ rtc:
   use_external_ip: true
   node_ip: "72.61.166.122"
   allow_tcp_fallback: true
+  stun_servers:
+    - "chat.digiroys.com:3478"
+    - "stun.l.google.com:19302"
 keys:
   API9wcsxsAe5aBJ: 3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB
 logging:
   level: info
+

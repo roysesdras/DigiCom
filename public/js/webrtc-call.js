@@ -244,6 +244,11 @@
       if (window.callAudioContext.state === 'suspended') {
         window.callAudioContext.resume().catch(() => {});
       }
+      const buffer = window.callAudioContext.createBuffer(1, 1, 22050);
+      const source = window.callAudioContext.createBufferSource();
+      source.buffer = buffer;
+      source.connect(window.callAudioContext.destination);
+      source.start(0);
     } catch (e) {}
   }
 
