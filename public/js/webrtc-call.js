@@ -30,17 +30,17 @@
       ]
     },
     {
-      urls: 'turn:chat.digiroys.com:3478?transport=udp',
+      urls: ['turn:chat.digiroys.com:3478?transport=udp'],
       username: 'digicom',
       credential: 'DigiComTurnKey2026'
     },
     {
-      urls: 'turn:chat.digiroys.com:3478?transport=tcp',
+      urls: ['turn:chat.digiroys.com:3478?transport=tcp'],
       username: 'digicom',
       credential: 'DigiComTurnKey2026'
     },
     {
-      urls: 'turns:chat.digiroys.com:5349?transport=tcp',
+      urls: ['turns:chat.digiroys.com:5349?transport=tcp'],
       username: 'digicom',
       credential: 'DigiComTurnKey2026'
     }
