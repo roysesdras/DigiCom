@@ -692,7 +692,9 @@
     if (currentCall && window.socket) {
       window.socket.emit('call_rejected', {
         targetUserId: currentCall.targetUserId,
-        reason: 'Refuse'
+        reason: 'Refusé',
+        isMissed: false,
+        callType: 'audio'
       });
     }
     cleanupCall();
@@ -702,12 +704,15 @@
     stopRingtone();
     if (currentCall && window.socket) {
       window.socket.emit('call_ended', {
-        targetUserId: currentCall.targetUserId
+        targetUserId: currentCall.targetUserId,
+        durationSeconds: callDurationSeconds,
+        isCaller: Boolean(currentCall.isCaller),
+        callType: 'audio'
       });
     }
     playHangupTone();
     const timerEl = document.getElementById('active-call-timer');
-    if (timerEl) timerEl.textContent = 'Appel termine';
+    if (timerEl) timerEl.textContent = 'Appel terminé';
     setTimeout(() => { cleanupCall(); }, 500);
   }
 
@@ -862,10 +867,18 @@
       speakerLabel.textContent = 'Écouteur';
       speakerLabel.style.color = '#94a3b8';
     }
+
+    // Effacement immediat de toute notification push d'appel restant sur l'ecran mobile
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'DISMISS_CALL_NOTIFICATIONS' });
+    }
   }
 
   function cleanupCall() {
     isCallConnecting = false;
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'DISMISS_CALL_NOTIFICATIONS' });
+    }
     if (callTimeoutTimer) {
       clearTimeout(callTimeoutTimer);
       callTimeoutTimer = null;

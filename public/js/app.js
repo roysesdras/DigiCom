@@ -7027,6 +7027,67 @@ function createMessageRowElement(msg, isSos = false) {
         </button>
       </div>
     `;
+  } else if (parsedContent && parsedContent.type === 'call_log') {
+    const myId = state.user ? String(state.user.id) : '';
+    const isCallerMe = String(parsedContent.callerId) === myId;
+    const isCompleted = parsedContent.status === 'completed';
+    const isMissed = parsedContent.status === 'missed';
+    const durationSec = Number(parsedContent.duration || 0);
+    const durationFormatted = durationSec > 0 ? formatDuration(durationSec) : '';
+
+    let iconBoxClass = 'call-success';
+    let titleText = 'Appel vocal';
+    let subText = durationFormatted ? `Durée : ${durationFormatted}` : 'Appel abouti';
+    let arrowSvg = '';
+
+    if (isCompleted) {
+      iconBoxClass = 'call-success';
+      titleText = 'Appel vocal';
+      arrowSvg = isCallerMe
+        ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`
+        : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"></line><polyline points="17 17 7 17 7 7"></polyline></svg>`;
+    } else if (isMissed) {
+      iconBoxClass = 'call-missed';
+      if (isCallerMe) {
+        titleText = 'Appel vocal sans réponse';
+        subText = 'Non répondu';
+        arrowSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`;
+      } else {
+        titleText = 'Appel vocal manqué';
+        subText = 'Appel manqué';
+        arrowSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"></line><polyline points="17 17 7 17 7 7"></polyline></svg>`;
+      }
+    } else {
+      iconBoxClass = 'call-rejected';
+      titleText = 'Appel vocal refusé';
+      subText = isCallerMe ? 'Correspondant indisponible' : 'Appel refusé';
+      arrowSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+    }
+
+    bodyHtml = `
+      <div class="chat-call-card ${isMissed ? 'missed' : ''}">
+        <div class="chat-call-left">
+          <div class="chat-call-icon-box ${iconBoxClass}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            </svg>
+          </div>
+          <div class="chat-call-info">
+            <div class="chat-call-title">${escapeHtml(titleText)}</div>
+            <div class="chat-call-subtitle">
+              ${arrowSvg}
+              <span>${escapeHtml(subText)}</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn-chat-callback" onclick="event.stopPropagation(); window.startAudioCall();" title="Rappeler" aria-label="Rappeler">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+          </svg>
+          <span>Rappeler</span>
+        </button>
+      </div>
+    `;
   } else if (parsedContent && parsedContent.type === 'direct_contract_card') {
     const ctrId = parsedContent.contractId || '';
     const ctrTitle = escapeHtml(parsedContent.title || 'Micro-Contrat');

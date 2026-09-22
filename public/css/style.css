@@ -2375,6 +2375,102 @@ body {
   background: rgba(0, 0, 0, 0.85);
 }
 
+/* WhatsApp-Style In-Chat Call Log Bubble */
+.chat-call-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.25rem 0.15rem;
+  min-width: 190px;
+  max-width: 280px;
+}
+
+.chat-call-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.chat-call-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.chat-call-icon-box.call-success {
+  background: rgba(16, 185, 129, 0.18);
+  color: #10b981;
+}
+
+.chat-call-icon-box.call-missed {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+}
+
+.chat-call-icon-box.call-rejected {
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+}
+
+.chat-call-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat-call-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-call-card.missed .chat-call-title {
+  color: #ef4444;
+}
+
+.chat-call-subtitle {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.65);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-chat-callback {
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 20px;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.btn-chat-callback:hover {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: #10b981;
+  color: #34d399;
+  transform: scale(1.04);
+}
+
 /* Chat Voice Notes (Audio Player) */
 .chat-voice-note {
   display: flex;

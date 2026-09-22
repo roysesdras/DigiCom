@@ -4593,29 +4593,65 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('call_rejected', (data) => {
+  socket.on('call_rejected', async (data) => {
     if (data && data.targetUserId) {
-      const callerId = currentUser ? currentUser.id : (socket.user ? socket.user.id : socket.userId);
-      const callerName = currentUser ? (currentUser.displayName || currentUser.username) : 'Membre';
+      const currentUserId = currentUser ? currentUser.id : (socket.user ? socket.user.id : socket.userId);
+      const userRecord = await db.getUserById(currentUserId);
+      const currentUserName = userRecord ? (userRecord.display_name || userRecord.username) : 'Membre';
 
-      console.log(`[-] WebRTC Call rejected by ${callerId} for user_${data.targetUserId} (reason: ${data.reason})`);
+      console.log(`[-] WebRTC Call rejected by ${currentUserId} for user_${data.targetUserId} (reason: ${data.reason})`);
       pendingCalls.delete(String(data.targetUserId));
-      if (callerId) pendingCalls.delete(String(callerId));
+      if (currentUserId) pendingCalls.delete(String(currentUserId));
 
       io.to(`user_${data.targetUserId}`).emit('call_rejected', {
         reason: data.reason || 'Appel refusé',
-        rejecterId: callerId
+        rejecterId: currentUserId
       });
 
-      // Send Missed Call Push Notification if call was missed/unanswered
+      // Push notification ONLY if call was missed / unanswered (never for normal answered calls)
       if (data.isMissed) {
         pushService.sendNotificationToUser(data.targetUserId, {
           title: 'Appel Manqué',
-          body: `Appel ${data.callType === 'video' ? 'vidéo' : 'vocal'} manqué de ${callerName}.`,
+          body: `Appel ${data.callType === 'video' ? 'vidéo' : 'vocal'} manqué de ${currentUserName}.`,
           icon: '/img/icon-192.webp',
           badge: '/img/badge-72.webp',
-          data: { url: `/?contact=${encodeURIComponent(callerId)}` }
+          data: { url: `/?contact=${encodeURIComponent(currentUserId)}` }
         }).catch(e => console.error('[-] Push error for missed call:', e));
+      }
+
+      // Generate in-chat call log bubble (WhatsApp style)
+      try {
+        const isMissed = Boolean(data.isMissed);
+        const callerId = isMissed ? currentUserId : data.targetUserId;
+        const receiverId = isMissed ? data.targetUserId : currentUserId;
+
+        const callLogData = {
+          type: 'call_log',
+          callType: data.callType || 'audio',
+          status: isMissed ? 'missed' : 'rejected',
+          duration: 0,
+          callerId: callerId,
+          receiverId: receiverId,
+          timestamp: new Date().toISOString()
+        };
+
+        const messageRecord = {
+          id: 'call_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+          channelType: 'private',
+          senderId: callerId,
+          senderName: currentUserName,
+          receiverId: receiverId,
+          content: JSON.stringify(callLogData),
+          contextData: null,
+          is_read: 0,
+          timestamp: new Date().toISOString()
+        };
+
+        await db.saveMessage(messageRecord);
+        io.to(`user_${data.targetUserId}`).emit('private_message', messageRecord);
+        io.to(`user_${currentUserId}`).emit('private_message', messageRecord);
+      } catch (err) {
+        console.error('[-] Error saving rejected/missed call log message:', err);
       }
     }
   });
@@ -4630,13 +4666,53 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('call_ended', (data) => {
+  socket.on('call_ended', async (data) => {
     if (data && data.targetUserId) {
+      const currentUserId = currentUser ? currentUser.id : socket.userId;
+      const userRecord = await db.getUserById(currentUserId);
+      const currentUserName = userRecord ? (userRecord.display_name || userRecord.username) : 'Membre';
+
       pendingCalls.delete(String(data.targetUserId));
       if (currentUser) pendingCalls.delete(String(currentUser.id));
+
       io.to(`user_${data.targetUserId}`).emit('call_ended', {
-        endedBy: currentUser ? currentUser.id : socket.userId
+        endedBy: currentUserId
       });
+
+      // Generate in-chat call log bubble for completed call
+      try {
+        const duration = Number(data.durationSeconds || 0);
+        const callerId = data.isCaller ? currentUserId : data.targetUserId;
+        const receiverId = data.isCaller ? data.targetUserId : currentUserId;
+
+        const callLogData = {
+          type: 'call_log',
+          callType: data.callType || 'audio',
+          status: duration > 0 ? 'completed' : 'missed',
+          duration: duration,
+          callerId: callerId,
+          receiverId: receiverId,
+          timestamp: new Date().toISOString()
+        };
+
+        const messageRecord = {
+          id: 'call_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+          channelType: 'private',
+          senderId: callerId,
+          senderName: currentUserName,
+          receiverId: receiverId,
+          content: JSON.stringify(callLogData),
+          contextData: null,
+          is_read: 0,
+          timestamp: new Date().toISOString()
+        };
+
+        await db.saveMessage(messageRecord);
+        io.to(`user_${data.targetUserId}`).emit('private_message', messageRecord);
+        io.to(`user_${currentUserId}`).emit('private_message', messageRecord);
+      } catch (err) {
+        console.error('[-] Error saving completed call log message:', err);
+      }
     }
   });
 

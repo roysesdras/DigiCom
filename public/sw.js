@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1304';
+const CACHE_NAME = 'digicom-pwa-v1305';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -737,5 +737,18 @@ self.addEventListener('message', (event) => {
       setTimeout(sweepNotifications, 300);
       setTimeout(sweepNotifications, 800);
     })());
+  } else if (event.data.type === 'DISMISS_CALL_NOTIFICATIONS') {
+    event.waitUntil(
+      self.registration.getNotifications().then((notifications) => {
+        if (!notifications || notifications.length === 0) return;
+        notifications.forEach((notif) => {
+          const tag = notif.tag || '';
+          const d = notif.data || {};
+          if (tag.includes('call') || d.type === 'call_incoming' || d.callerId) {
+            notif.close();
+          }
+        });
+      }).catch(() => {})
+    );
   }
 });
