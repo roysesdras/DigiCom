@@ -261,11 +261,11 @@
       try {
         remoteAudioEl.srcObject = stream;
         remoteAudioEl.muted = false;
-        remoteAudioEl.volume = 1.0;
+        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.75;
         const playPromise = remoteAudioEl.play();
         if (playPromise !== undefined) {
           playPromise.then(() => {
-            console.log('[+] Flux audio distant diffuse avec succes.');
+            console.log('[+] Flux audio distant diffuse avec succes sur element audio.');
           }).catch((e) => {
             console.warn('[-] Reprise audio tactile requise:', e);
             const resumeOnTouch = () => {
@@ -280,23 +280,6 @@
       } catch (err) {
         console.warn('[-] Erreur attachement element audio:', err);
       }
-    }
-
-    // Circuit de secours WebAudio
-    try {
-      if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
-        window.callAudioContext = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (window.callAudioContext.state === 'suspended') {
-        window.callAudioContext.resume().catch(() => {});
-      }
-      if (!window.callAudioSourceNode && stream) {
-        window.callAudioSourceNode = window.callAudioContext.createMediaStreamSource(stream);
-        window.callAudioSourceNode.connect(window.callAudioContext.destination);
-        console.log('[+] Flux audio distant ponte via WebAudio AudioContext.');
-      }
-    } catch (err) {
-      console.warn('[-] Remarque circuit secours WebAudio:', err);
     }
   }
 
@@ -449,10 +432,47 @@
     }
   };
 
-  // Demarrage d'un appel par l'appelant
-  async function initiateAudioCall(targetUser) {
+  // Helper: Contraintes audio WebRTC avec annulation d'echo agressive et gain automatique
+  function getAudioMediaConstraints() {
+    return {
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        googEchoCancellation: true,
+        googAutoGainControl: true,
+        googNoiseSuppression: true,
+        googHighpassFilter: true,
+        googAudioMirroring: false
+      },
+      video: false
+    };
+  }
+
+  window.startAudioCall = function () {
+    unlockMobileAudio();
+
     if (currentCall) {
-      alert('Un appel est deja en cours.');
+      if (currentCall.isCaller) {
+        alert('Un appel est déjà en cours.');
+      } else {
+        alert('Vous recevez déjà un appel. Touchez "Répondre" pour décrocher.');
+      }
+      return;
+    }
+
+    const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
+    if (!contact) {
+      alert('Veuillez sélectionner un contact pour passer un appel.');
+      return;
+    }
+
+    initiateOutgoingAudioCall(contact);
+  };
+
+  async function initiateOutgoingAudioCall(targetUser) {
+    if (currentCall) {
+      alert('Un appel est déjà en cours.');
       return;
     }
 
@@ -468,9 +488,9 @@
     const targetAvatar = targetUser.avatar_url || targetUser.avatarUrl || null;
 
     currentCall = {
-      targetUserId,
-      targetUserName,
-      targetAvatar,
+      targetUserId: targetUserId,
+      targetUserName: targetUserName,
+      targetAvatar: targetAvatar,
       isCaller: true,
       offer: null
     };
@@ -480,15 +500,8 @@
     playRingtone();
 
     try {
-      // Capture micro
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        video: false
-      });
+      // Capture micro avec annulation d'écho matérielle
+      localStream = await navigator.mediaDevices.getUserMedia(getAudioMediaConstraints());
       window.localStream = localStream;
 
       const pc = createPeerConnection(targetUserId);
@@ -580,15 +593,8 @@
     startStatsPoller();
 
     try {
-      // Capture micro destinataire
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        video: false
-      });
+      // Capture micro destinataire avec annulation d'echo materielle
+      localStream = await navigator.mediaDevices.getUserMedia(getAudioMediaConstraints());
       window.localStream = localStream;
 
       const pc = createPeerConnection(currentCall.targetUserId);
@@ -715,27 +721,67 @@
     const btn = document.getElementById('btn-toggle-mic');
     const iconOn = document.getElementById('icon-mic-on');
     const iconOff = document.getElementById('icon-mic-off');
+    const labelMic = document.getElementById('call-mic-label');
 
     if (btn) btn.classList.toggle('is-active-off', isMicMuted);
     if (iconOn) iconOn.style.display = isMicMuted ? 'none' : 'block';
     if (iconOff) iconOff.style.display = isMicMuted ? 'block' : 'none';
+    if (labelMic) {
+      labelMic.textContent = isMicMuted ? 'Coupé' : 'Micro';
+      labelMic.style.color = isMicMuted ? '#ef4444' : '#94a3b8';
+    }
   }
 
-  function toggleSpeaker() {
+  async function toggleSpeaker() {
     const remoteAudio = document.getElementById('remote-audio');
     isSpeakerOn = !isSpeakerOn;
 
     const btn = document.getElementById('btn-toggle-speaker');
-    if (btn) btn.classList.toggle('is-active-off', isSpeakerOn);
+    const iconOn = document.getElementById('icon-speaker-on');
+    const iconOff = document.getElementById('icon-speaker-off');
+    const labelSpeaker = document.getElementById('call-speaker-label');
 
-    if (remoteAudio && typeof remoteAudio.setSinkId === 'function') {
-      navigator.mediaDevices.enumerateDevices().then((devices) => {
-        const audioOutputs = devices.filter((d) => d.kind === 'audiooutput');
-        if (audioOutputs.length > 1) {
-          const targetDevice = isSpeakerOn ? audioOutputs[audioOutputs.length - 1] : audioOutputs[0];
-          remoteAudio.setSinkId(targetDevice.deviceId).catch(() => {});
+    if (btn) {
+      btn.classList.toggle('is-active-speaker', isSpeakerOn);
+      btn.setAttribute('title', isSpeakerOn ? 'Mode Mains-libres (Haut-parleur activé)' : 'Mode Écouteur standard');
+    }
+    if (iconOn) iconOn.style.display = isSpeakerOn ? 'block' : 'none';
+    if (iconOff) iconOff.style.display = isSpeakerOn ? 'none' : 'block';
+    if (labelSpeaker) {
+      labelSpeaker.textContent = isSpeakerOn ? 'Mains-libres' : 'Écouteur';
+      labelSpeaker.style.color = isSpeakerOn ? '#34d399' : '#94a3b8';
+    }
+
+    if (remoteAudio) {
+      // 1.0 (Plein volume haut-parleur) vs 0.45 (Volume doux standard pour écouteur à l'oreille)
+      remoteAudio.volume = isSpeakerOn ? 1.0 : 0.45;
+
+      if (typeof remoteAudio.setSinkId === 'function') {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const audioOutputs = devices.filter((d) => d.kind === 'audiooutput');
+          if (audioOutputs.length > 1) {
+            const targetDevice = isSpeakerOn ? audioOutputs[audioOutputs.length - 1] : audioOutputs[0];
+            await remoteAudio.setSinkId(targetDevice.deviceId);
+            console.log('[+] Sortie audio basculee vers:', targetDevice.label || targetDevice.deviceId);
+          }
+        } catch (e) {
+          console.warn('[-] Erreur setSinkId:', e);
         }
-      }).catch(() => {});
+      } else if (navigator.mediaDevices && typeof navigator.mediaDevices.selectAudioOutput === 'function') {
+        try {
+          const selected = await navigator.mediaDevices.selectAudioOutput();
+          if (selected && selected.deviceId) {
+            await remoteAudio.setSinkId(selected.deviceId);
+          }
+        } catch (e) {}
+      }
+    }
+
+    const audioEl = document.getElementById('diag-audio-status');
+    if (audioEl) {
+      audioEl.textContent = isSpeakerOn ? 'Mains-libres (Haut-parleur)' : 'Écouteur standard';
+      audioEl.style.color = isSpeakerOn ? '#34d399' : '#38bdf8';
     }
   }
 
@@ -789,14 +835,33 @@
     if (audioStage) audioStage.style.display = 'flex';
     if (videoStage) videoStage.style.display = 'none';
 
+    // Reinitialisation de l'etat des controles
     isMicMuted = false;
     isSpeakerOn = false;
+
     const micBtn = document.getElementById('btn-toggle-mic');
     if (micBtn) micBtn.classList.remove('is-active-off');
     const micOn = document.getElementById('icon-mic-on');
     const micOff = document.getElementById('icon-mic-off');
     if (micOn) micOn.style.display = 'block';
     if (micOff) micOff.style.display = 'none';
+    const micLabel = document.getElementById('call-mic-label');
+    if (micLabel) {
+      micLabel.textContent = 'Micro';
+      micLabel.style.color = '#94a3b8';
+    }
+
+    const speakerBtn = document.getElementById('btn-toggle-speaker');
+    if (speakerBtn) speakerBtn.classList.remove('is-active-speaker');
+    const speakerOn = document.getElementById('icon-speaker-on');
+    const speakerOff = document.getElementById('icon-speaker-off');
+    if (speakerOn) speakerOn.style.display = 'none';
+    if (speakerOff) speakerOff.style.display = 'block';
+    const speakerLabel = document.getElementById('call-speaker-label');
+    if (speakerLabel) {
+      speakerLabel.textContent = 'Écouteur';
+      speakerLabel.style.color = '#94a3b8';
+    }
   }
 
   function cleanupCall() {

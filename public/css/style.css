@@ -4544,6 +4544,22 @@ body {
   margin-bottom: 1.5rem;
 }
 
+.call-dock-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.call-dock-label {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #94a3b8;
+  letter-spacing: 0.02em;
+  user-select: none;
+  transition: color 0.2s ease;
+}
+
 .call-dock-btn {
   width: 52px;
   height: 52px;
@@ -4573,6 +4589,13 @@ body {
   background: rgba(239, 68, 68, 0.25);
   border-color: #ef4444;
   color: #ef4444;
+}
+
+.call-dock-btn.is-active-speaker {
+  background: rgba(16, 185, 129, 0.35) !important;
+  border-color: #10b981 !important;
+  color: #34d399 !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.45) !important;
 }
 
 .btn-call-hangup {
