@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1301';
+const CACHE_NAME = 'digicom-pwa-v1302';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -12,7 +12,6 @@ const ASSETS_TO_CACHE = [
   '/js/qrcode.min.js',
   '/js/idb-store.min.js',
   '/js/push-client.min.js',
-  '/js/livekit-client.umd.min.js',
   '/js/webrtc-call.min.js',
   '/js/guided-tour.min.js',
   '/js/app.min.js',

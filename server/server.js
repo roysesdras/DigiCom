@@ -4640,6 +4640,32 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Diagnostic Duo Room WebRTC test handlers
+  socket.on('duo_test_join', (data) => {
+    if (!data || !data.room) return;
+    const room = `diag_duo_${data.room}`;
+    socket.join(room);
+    const roomMembers = io.sockets.adapter.rooms.get(room);
+    if (roomMembers && roomMembers.size > 1) {
+      socket.to(room).emit('duo_test_ready');
+    }
+  });
+
+  socket.on('duo_test_offer', (data) => {
+    if (!data || !data.room || !data.offer) return;
+    socket.to(`diag_duo_${data.room}`).emit('duo_test_offer', data);
+  });
+
+  socket.on('duo_test_answer', (data) => {
+    if (!data || !data.room || !data.answer) return;
+    socket.to(`diag_duo_${data.room}`).emit('duo_test_answer', data);
+  });
+
+  socket.on('duo_test_ice', (data) => {
+    if (!data || !data.room || !data.candidate) return;
+    socket.to(`diag_duo_${data.room}`).emit('duo_test_ice', data);
+  });
+
   const cleanupSocket = (reason) => {
     const targetUserId = (currentUser && currentUser.id) || socket.userId;
 
