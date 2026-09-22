@@ -322,6 +322,9 @@
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true
+      },
+      rtcConfig: {
+        iceServers: rtcIceServers
       }
     });
 
@@ -388,7 +391,11 @@
     // Connexion au serveur SFU via l'URL actuelle du site (Traefik route /rtc vers LiveKit)
     const serverUrl = window.location.origin;
     console.log('[+] Connexion au serveur LiveKit SFU:', serverUrl, 'room:', roomName);
-    await livekitRoom.connect(serverUrl, token);
+    await livekitRoom.connect(serverUrl, token, {
+      rtcConfig: {
+        iceServers: rtcIceServers
+      }
+    });
     console.log('[+] Connecte avec succes au SFU LiveKit.');
 
     // Creation et publication du micro local

@@ -256,10 +256,13 @@
 
         const { Room, createLocalAudioTrack } = window.LivekitClient;
         sfuRoom = new Room({
-          peerConnectionTimeout: 30000
+          peerConnectionTimeout: 30000,
+          rtcConfig: { iceServers: rtcIceServers }
         });
 
-        await sfuRoom.connect(window.location.origin, data.token);
+        await sfuRoom.connect(window.location.origin, data.token, {
+          rtcConfig: { iceServers: rtcIceServers }
+        });
         logTo('sfu-log', 'Connecte au serveur LiveKit SFU ! Etat : ' + sfuRoom.state);
 
         badge.className = 'status-badge status-ok';
@@ -312,7 +315,8 @@
 
         const { Room, RoomEvent, Track, createLocalAudioTrack } = window.LivekitClient;
         duoRoom = new Room({
-          peerConnectionTimeout: 30000
+          peerConnectionTimeout: 30000,
+          rtcConfig: { iceServers: rtcIceServers }
         });
 
         duoRoom.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
@@ -333,7 +337,9 @@
           logTo('duo-log', 'Correspondant a quitte : ' + p.identity);
         });
 
-        await duoRoom.connect(window.location.origin, data.token);
+        await duoRoom.connect(window.location.origin, data.token, {
+          rtcConfig: { iceServers: rtcIceServers }
+        });
         logTo('duo-log', 'Vous etes connecte a la salle ' + roomName);
 
         duoMic = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true });

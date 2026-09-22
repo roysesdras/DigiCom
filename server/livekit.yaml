@@ -11,12 +11,8 @@ rtc:
   stun_servers:
     - "stun.l.google.com:19302"
 turn:
-  enabled: true
-  domain: chat.digiroys.com
-  udp_port: 3478
-  relay_range_start: 50051
-  relay_range_end: 50100
+  enabled: false
 keys:
   API9wcsxsAe5aBJ: 3vkQebCfvynf1aPJYaV5ubKAwiMnm7ujxEwjVLsytMxB
 logging:
-  level: info
+  level: debug
