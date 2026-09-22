@@ -7027,9 +7027,17 @@ function createMessageRowElement(msg, isSos = false) {
         </button>
       </div>
     `;
-  } else if (parsedContent && parsedContent.type === 'call_log') {
-    const myId = state.user ? String(state.user.id) : '';
-    const isCallerMe = String(parsedContent.callerId) === myId;
+  } else if (parsedContent && (parsedContent.type === 'call_log' || (parsedContent.text && typeof parsedContent.text === 'string' && parsedContent.text.includes('"type":"call_log"')))) {
+    if (parsedContent.type !== 'call_log' && typeof parsedContent.text === 'string') {
+      try {
+        const inner = JSON.parse(parsedContent.text);
+        parsedContent = { ...parsedContent, ...inner };
+      } catch (e) {}
+    }
+
+    const myIdClean = String((state.user && state.user.id) || '').replace(/^(user_|admin_)/, '');
+    const callerIdClean = String(parsedContent.callerId || '').replace(/^(user_|admin_)/, '');
+    const isCallerMe = Boolean(callerIdClean && myIdClean && callerIdClean === myIdClean);
     const isCompleted = parsedContent.status === 'completed';
     const isMissed = parsedContent.status === 'missed';
     const durationSec = Number(parsedContent.duration || 0);
@@ -7042,7 +7050,7 @@ function createMessageRowElement(msg, isSos = false) {
 
     if (isCompleted) {
       iconBoxClass = 'call-success';
-      titleText = 'Appel vocal';
+      titleText = isCallerMe ? 'Appel vocal sortant' : 'Appel vocal entrant';
       arrowSvg = isCallerMe
         ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`
         : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"></line><polyline points="17 17 7 17 7 7"></polyline></svg>`;
