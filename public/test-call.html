@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>DigiCom - Diagnostic et Test d'Appel WebRTC & SFU</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card-bg: #1e293b;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #38bdf8;
+      --success: #4ade80;
+      --error: #f87171;
+      --warning: #facc15;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 16px; min-height: 100vh; }
+    .container { max-width: 600px; margin: 0 auto; }
+    h1 { font-size: 20px; font-weight: 700; color: var(--primary); margin-bottom: 6px; }
+    p.subtitle { font-size: 13px; color: var(--text-muted); margin-bottom: 20px; }
+    .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .card h2 { font-size: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    button.btn {
+      width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
+      background: #0284c7; color: white; cursor: pointer; transition: all 0.2s; margin-top: 8px;
+    }
+    button.btn:active { transform: scale(0.98); background: #0369a1; }
+    button.btn-success { background: #16a34a; }
+    button.btn-danger { background: #dc2626; }
+    .status-badge { font-size: 12px; padding: 3px 8px; border-radius: 6px; font-weight: 600; }
+    .status-idle { background: #334155; color: #cbd5e1; }
+    .status-running { background: #854d0e; color: #fef08a; }
+    .status-ok { background: #14532d; color: #bbf7d0; }
+    .status-fail { background: #7f1d1d; color: #fecaca; }
+    .log-box {
+      background: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 10px;
+      font-family: monospace; font-size: 12px; color: #e2e8f0; max-height: 200px; overflow-y: auto;
+      margin-top: 10px; line-height: 1.5; white-space: pre-wrap; word-break: break-all;
+    }
+    .candidate-item {
+      padding: 6px 8px; border-radius: 4px; font-size: 11px; margin-bottom: 4px; background: #1e293b;
+      display: flex; justify-content: space-between; align-items: center; border-left: 3px solid var(--primary);
+    }
+    .candidate-host { border-left-color: #94a3b8; }
+    .candidate-srflx { border-left-color: var(--primary); }
+    .candidate-relay { border-left-color: var(--success); font-weight: bold; background: #064e3b; }
+    .meter-container { height: 10px; background: #334155; border-radius: 5px; overflow: hidden; margin-top: 10px; }
+    .meter-bar { height: 100%; width: 0%; background: var(--success); transition: width 0.1s; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Diagnostic Réseau WebRTC & TURN</h1>
+    <p class="subtitle">Test direct de connectivité pour appels 4G/LTE DigiCom</p>
+
+    <!-- CARD 1: ICE & TURN DIAGNOSTIC -->
+    <div class="card">
+      <h2>
+        <span>1. Test des Relais STUN & TURN</span>
+        <span id="ice-status-badge" class="status-badge status-idle">Inactif</span>
+      </h2>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px;">
+        Vérifie si votre opérateur 4G autorise les flux STUN et le relais TURN Coturn.
+      </p>
+      <button class="btn" id="btn-test-ice" onclick="runIceTest()">Lancer le test STUN / TURN</button>
+      <div id="candidates-container" style="margin-top: 12px; display: none;">
+        <div style="font-size: 12px; font-weight: 600; margin-bottom: 6px;">Candidats ICE Détectés :</div>
+        <div id="candidates-list"></div>
+      </div>
+      <div id="ice-log" class="log-box" style="display: none;"></div>
+    </div>
+
+    <!-- CARD 2: LIVEKIT SFU TEST -->
+    <div class="card">
+      <h2>
+        <span>2. Test Serveur SFU LiveKit</span>
+        <span id="sfu-status-badge" class="status-badge status-idle">Inactif</span>
+      </h2>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px;">
+        Vérifie la liaison WebSocket et la création de salle audio sur LiveKit.
+      </p>
+      <button class="btn" id="btn-test-sfu" onclick="runSfuTest()">Lancer le test LiveKit SFU</button>
+      <div id="sfu-meter-box" style="display: none; margin-top: 12px;">
+        <div style="font-size: 12px; color: var(--text-muted);">Niveau sonore microphone :</div>
+        <div class="meter-container">
+          <div class="meter-bar" id="audio-meter"></div>
+        </div>
+      </div>
+      <div id="sfu-log" class="log-box" style="display: none;"></div>
+    </div>
+
+    <!-- CARD 3: SALLE DE TEST EN DUO -->
+    <div class="card">
+      <h2>
+        <span>3. Test de Communication Directe (Duo)</span>
+      </h2>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px;">
+        Entrez le même nom de salle sur 2 téléphones pour tester la voix en direct.
+      </p>
+      <input type="text" id="duo-room-name" value="test-duo-1" style="width: 100%; padding: 10px; background: #0f172a; border: 1px solid var(--border); border-radius: 6px; color: white; font-size: 14px; margin-bottom: 8px;">
+      <button class="btn btn-success" id="btn-duo-join" onclick="joinDuoRoom()">Rejoindre la salle audio</button>
+      <button class="btn btn-danger" id="btn-duo-leave" onclick="leaveDuoRoom()" style="display: none;">Quitter la salle</button>
+      <div id="duo-log" class="log-box" style="display: none;"></div>
+      <audio id="duo-remote-audio" autoplay playsinline></audio>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/livekit-client.umd.min.js"></script>
+  <script>
+    const rtcIceServers = [
+      { urls: ['stun:chat.digiroys.com:3478', 'stun:stun.l.google.com:19302'] },
+      { urls: 'turn:chat.digiroys.com:3478?transport=udp', username: 'digicom', credential: 'DigiComTurnKey2026' },
+      { urls: 'turn:chat.digiroys.com:3478?transport=tcp', username: 'digicom', credential: 'DigiComTurnKey2026' },
+      { urls: 'turns:chat.digiroys.com:5349?transport=tcp', username: 'digicom', credential: 'DigiComTurnKey2026' }
+    ];
+
+    function logTo(boxId, msg) {
+      const box = document.getElementById(boxId);
+      if (box) {
+        box.style.display = 'block';
+        box.textContent += '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n';
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    // --- TEST 1: ICE CANDIDATES GATHERING ---
+    async function runIceTest() {
+      const badge = document.getElementById('ice-status-badge');
+      const list = document.getElementById('candidates-list');
+      const container = document.getElementById('candidates-container');
+      const logBox = document.getElementById('ice-log');
+
+      badge.className = 'status-badge status-running';
+      badge.textContent = 'Test en cours...';
+      list.innerHTML = '';
+      container.style.display = 'block';
+      logBox.textContent = '';
+      logTo('ice-log', 'Demarrage test ICE avec Coturn (3478 UDP/TCP, 5349 TLS)...');
+
+      let hasSrflx = false;
+      let hasRelay = false;
+
+      try {
+        const pc = new RTCPeerConnection({ iceServers: rtcIceServers, iceTransportPolicy: 'all' });
+        pc.createDataChannel('diagnostic-channel');
+
+        pc.onicecandidate = (event) => {
+          if (!event.candidate) {
+            logTo('ice-log', 'Fin de la collecte ICE (Gathering complete).');
+            if (hasRelay) {
+              badge.className = 'status-badge status-ok';
+              badge.textContent = 'TURN Relais OK';
+              logTo('ice-log', 'SUCCES : Le relais TURN fonctionne parfaitement sur votre reseau !');
+            } else if (hasSrflx) {
+              badge.className = 'status-badge status-ok';
+              badge.textContent = 'STUN Direct OK';
+              logTo('ice-log', 'STUN Direct actif (Candidats srflx recus).');
+            } else {
+              badge.className = 'status-badge status-fail';
+              badge.textContent = 'Echec ICE';
+              logTo('ice-log', 'ATTENTION : Aucun candidat public STUN/TURN n a pu etre collecte.');
+            }
+            pc.close();
+            return;
+          }
+
+          const c = event.candidate;
+          const type = c.type;
+          const proto = c.protocol ? c.protocol.toUpperCase() : 'UDP';
+          const ip = c.address || c.ip || 'Inconnu';
+          const port = c.port || 0;
+
+          logTo('ice-log', 'Candidat ' + type.toUpperCase() + ' (' + proto + ') : ' + ip + ':' + port);
+
+          const item = document.createElement('div');
+          item.className = 'candidate-item candidate-' + type;
+          item.innerHTML = '<span><b>' + type.toUpperCase() + '</b> (' + proto + ')</span> <span>' + ip + ':' + port + '</span>';
+          list.appendChild(item);
+
+          if (type === 'srflx') hasSrflx = true;
+          if (type === 'relay') hasRelay = true;
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+      } catch (err) {
+        badge.className = 'status-badge status-fail';
+        badge.textContent = 'Erreur';
+        logTo('ice-log', 'Erreur critique ICE : ' + err.message);
+      }
+    }
+
+    // --- TEST 2: SFU LIVEKIT & MICROPHONE ---
+    let sfuRoom = null;
+    let micTrack = null;
+    let audioCtx = null;
+    let meterTimer = null;
+
+    async function runSfuTest() {
+      const badge = document.getElementById('sfu-status-badge');
+      const meterBox = document.getElementById('sfu-meter-box');
+      const meterBar = document.getElementById('audio-meter');
+
+      badge.className = 'status-badge status-running';
+      badge.textContent = 'Connexion SFU...';
+      meterBox.style.display = 'block';
+      logTo('sfu-log', 'Requete jeton de test au serveur...');
+
+      try {
+        const res = await fetch('/api/test-token?room=diag_room_' + Math.floor(Math.random()*10000));
+        const data = await res.json();
+        if (!data.token) throw new Error('Impossible d obtenir le jeton de test.');
+
+        logTo('sfu-log', 'Jeton SFU valide. Connexion a wss://' + window.location.host + '/rtc ...');
+
+        const { Room, createLocalAudioTrack } = window.LivekitClient;
+        sfuRoom = new Room({
+          rtcConfig: { iceServers: rtcIceServers, iceTransportPolicy: 'all' }
+        });
+
+        await sfuRoom.connect(window.location.origin, data.token);
+        logTo('sfu-log', 'Connecte au serveur LiveKit SFU ! Etat : ' + sfuRoom.state);
+
+        badge.className = 'status-badge status-ok';
+        badge.textContent = 'SFU Connecte';
+
+        logTo('sfu-log', 'Capture du microphone local...');
+        micTrack = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true });
+        await sfuRoom.localParticipant.publishTrack(micTrack);
+        logTo('sfu-log', 'Microphone publie sur le SFU avec succes.');
+
+        // VU Meter
+        if (micTrack.mediaStreamTrack) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const stream = new MediaStream([micTrack.mediaStreamTrack]);
+          const src = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+          meterTimer = setInterval(() => {
+            analyser.getByteFrequencyData(dataArray);
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+            const avg = sum / dataArray.length;
+            const pct = Math.min(100, Math.round((avg / 128) * 100));
+            meterBar.style.width = pct + '%';
+          }, 80);
+        }
+      } catch (err) {
+        badge.className = 'status-badge status-fail';
+        badge.textContent = 'Erreur SFU';
+        logTo('sfu-log', 'Erreur LiveKit SFU : ' + err.message);
+      }
+    }
+
+    // --- TEST 3: SALLE DE TEST EN DUO ---
+    let duoRoom = null;
+    let duoMic = null;
+
+    async function joinDuoRoom() {
+      const roomName = document.getElementById('duo-room-name').value.trim() || 'test-duo-1';
+      const joinBtn = document.getElementById('btn-duo-join');
+      const leaveBtn = document.getElementById('btn-duo-leave');
+
+      logTo('duo-log', 'Demande de jeton pour la salle duo : ' + roomName);
+      try {
+        const res = await fetch('/api/test-token?room=' + encodeURIComponent(roomName));
+        const data = await res.json();
+
+        const { Room, RoomEvent, Track, createLocalAudioTrack } = window.LivekitClient;
+        duoRoom = new Room({
+          rtcConfig: { iceServers: rtcIceServers, iceTransportPolicy: 'all' }
+        });
+
+        duoRoom.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+          logTo('duo-log', 'Voix distante recue de : ' + participant.identity);
+          if (track.kind === Track.Kind.Audio) {
+            const audioEl = document.getElementById('duo-remote-audio');
+            track.attach(audioEl);
+            audioEl.play().catch(() => {});
+            logTo('duo-log', 'Audio distant diffuse sur le haut-parleur.');
+          }
+        });
+
+        duoRoom.on(RoomEvent.ParticipantConnected, (p) => {
+          logTo('duo-log', 'Correspondant entre dans la salle : ' + p.identity);
+        });
+
+        duoRoom.on(RoomEvent.ParticipantDisconnected, (p) => {
+          logTo('duo-log', 'Correspondant a quitte : ' + p.identity);
+        });
+
+        await duoRoom.connect(window.location.origin, data.token);
+        logTo('duo-log', 'Vous etes connecte a la salle ' + roomName);
+
+        duoMic = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true });
+        await duoRoom.localParticipant.publishTrack(duoMic);
+        logTo('duo-log', 'Votre micro est actif. Parlez pour tester.');
+
+        joinBtn.style.display = 'none';
+        leaveBtn.style.display = 'block';
+      } catch (err) {
+        logTo('duo-log', 'Erreur salle duo : ' + err.message);
+      }
+    }
+
+    function leaveDuoRoom() {
+      if (duoMic) { try { duoMic.stop(); } catch(e){} duoMic = null; }
+      if (duoRoom) { try { duoRoom.disconnect(); } catch(e){} duoRoom = null; }
+      document.getElementById('btn-duo-join').style.display = 'block';
+      document.getElementById('btn-duo-leave').style.display = 'none';
+      logTo('duo-log', 'Salle quittee.');
+    }
+  </script>
+</body>
+</html>

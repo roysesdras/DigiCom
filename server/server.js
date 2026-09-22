@@ -424,6 +424,18 @@ app.get('/api/status', async (req, res) => {
   }
 });
 
+// Diagnostic Test Token Generator for WebRTC & SFU Verification
+app.get('/api/test-token', async (req, res) => {
+  try {
+    const roomName = req.query.room || `test_room_${Date.now()}`;
+    const identity = req.query.identity || `diag_user_${Math.floor(Math.random() * 10000)}`;
+    const token = await generateLivekitToken(identity, identity, roomName);
+    res.json({ ok: true, roomName, identity, token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // System Log Viewer & Exporter Endpoint (Admin Only & Authenticated)
 app.get('/api/logs', authenticateToken, (req, res) => {
   if (req.user.role !== 'admin') {
