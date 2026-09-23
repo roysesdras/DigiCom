@@ -542,12 +542,26 @@ async function initAppInterface() {
     if (found) selectContact(found);
   }
 
-  // Trigger Guided Tour on first visit for new users only (Zero initial JS footprint for returning users)
-  if (localStorage.getItem('digicom_tour_done_v1') !== 'true') {
-    setTimeout(() => {
-      triggerGuidedTour(false);
-    }, 1500);
+  // Mobile Viewport Scroll Lock & Alignment Protector
+  function enforceViewportAlignment() {
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement && document.documentElement.scrollTop !== 0) {
+      document.documentElement.scrollTop = 0;
+    }
+    if (document.body && document.body.scrollTop !== 0) {
+      document.body.scrollTop = 0;
+    }
   }
+  window.addEventListener('resize', enforceViewportAlignment, { passive: true });
+  window.addEventListener('orientationchange', enforceViewportAlignment, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      enforceViewportAlignment();
+    }
+  });
+  enforceViewportAlignment();
 }
 
 function highlightAndScrollMessage(messageId) {
@@ -654,8 +668,7 @@ async function navigateToTarget(targetData) {
       setTimeout(() => {
         const inp = document.getElementById('message-input');
         if (inp) {
-          inp.focus();
-          inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          inp.focus({ preventScroll: true });
         }
       }, 300);
     }
@@ -683,8 +696,7 @@ async function navigateToTarget(targetData) {
       setTimeout(() => {
         const inp = document.getElementById('message-input');
         if (inp) {
-          inp.focus();
-          inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          inp.focus({ preventScroll: true });
         }
       }, 300);
     }
@@ -6537,8 +6549,7 @@ window.startReply = function(msgId, senderName, content) {
 
   const input = document.getElementById('message-input');
   if (input) {
-    input.focus();
-    input.scrollIntoView({ behavior: 'smooth' });
+    input.focus({ preventScroll: true });
   }
 };
 
@@ -6589,8 +6600,7 @@ window.startEdit = function(msgId, plainText) {
   const input = document.getElementById('message-input');
   if (input) {
     input.value = plainText;
-    input.focus();
-    input.scrollIntoView({ behavior: 'smooth' });
+    input.focus({ preventScroll: true });
   }
 };
 

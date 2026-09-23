@@ -212,8 +212,6 @@
 
     if (targetEl && targetEl.offsetParent !== null) {
       rect = targetEl.getBoundingClientRect();
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-      rect = targetEl.getBoundingClientRect();
     } else {
       rect = {
         top: window.innerHeight / 2 - 40,

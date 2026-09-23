@@ -56,14 +56,38 @@
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
+html {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overscroll-behavior: none;
+}
+
 body {
   background-color: var(--bg-deep);
   color: var(--text-main);
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   height: 100dvh;
+  margin: 0;
+  padding: 0;
   display: flex;
   overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   user-select: none;
+  overscroll-behavior: none;
   background-image:
     radial-gradient(circle at 15% 15%, rgba(0, 168, 132, 0.06) 0%, transparent 40%),
     radial-gradient(circle at 85% 85%, rgba(0, 168, 132, 0.04) 0%, transparent 40%);
@@ -104,10 +128,24 @@ body {
   display: flex;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   padding: 0;
   gap: 0;
   max-width: 100%;
   margin: 0;
+  overflow: hidden;
+}
+
+/* Contacts & Conversations Scrollable Feed */
+.contacts-feed {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Left Panel: Sidebar (Seamless WhatsApp) */
@@ -913,7 +951,8 @@ body {
 
 /* Messages Stream (Transparent over Wallpaper) */
 .messages-container {
-  flex: 1;
+  flex: 1 1 0%;
+  min-height: 0;
   overflow-y: auto;
   scroll-behavior: auto;
   overflow-anchor: none;
