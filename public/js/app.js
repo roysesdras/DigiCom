@@ -1024,8 +1024,13 @@ function initSocket() {
       const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
       unreadReceipts.forEach(el => {
         el.className = 'msg-read-receipt msg-status-eye read';
-        el.title = `Lu par ${safeName}`;
-        el.innerHTML = `<div class="msg-read-avatar">${avatarMarkup}</div>`;
+        el.title = `Message lu`;
+        el.innerHTML = `
+          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L11.5 2"/>
+            <path d="M5.5 6L8.5 9L15.5 2"/>
+          </svg>
+        `;
       });
 
       for (const k in state.directMessages) {
@@ -6926,7 +6931,7 @@ function createMessageRowElement(msg, isSos = false) {
   const msgId = msg.id || 'msg_' + Date.now();
   row.id = msgId;
   row.dataset.msgId = msgId;
-  const rawSender = msg.senderName || msg.sender_name || 'Contact';
+  const rawSender = isMe ? 'Vous' : (msg.senderName || msg.sender_name || 'Contact');
   row.dataset.sender = rawSender;
   row.dataset.timestamp = msg.timestamp || '';
   row._msgContent = msg.content;
@@ -7556,25 +7561,12 @@ function createMessageRowElement(msg, isSos = false) {
     }
   } else {
     if (isRead) {
-      let contact = state.activeContact;
-      if (!contact && Array.isArray(state.contacts)) {
-        const targetId = msg.receiver_id || msg.receiverId;
-        if (targetId) {
-          contact = state.contacts.find(c => String(c.id) === String(targetId) || String(c.id).replace(/^admin_/, '') === String(targetId).replace(/^admin_/, ''));
-        }
-      }
-      const avatarUrl = contact ? (contact.avatar_url || contact.avatarUrl || contact.avatar) : null;
-      const displayName = contact ? (contact.display_name || contact.displayName || contact.username || 'Destinataire') : 'Destinataire';
-      const initial = (displayName.charAt(0) || 'D').toUpperCase();
-      const safeName = typeof escapeHtml === 'function' ? escapeHtml(displayName) : displayName;
-
-      const avatarMarkup = avatarUrl
-        ? `<img src="${typeof escapeHtml === 'function' ? escapeHtml(avatarUrl) : avatarUrl}" class="msg-read-avatar-img" alt="${safeName}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
-        : `<span class="msg-read-avatar-initial">${initial}</span>`;
-
       readIndicatorHtml = `
-        <span class="msg-read-receipt msg-status-eye read" title="Lu par ${safeName}">
-          <div class="msg-read-avatar">${avatarMarkup}</div>
+        <span class="msg-read-receipt msg-status-eye read" title="Message lu">
+          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L11.5 2"/>
+            <path d="M5.5 6L8.5 9L15.5 2"/>
+          </svg>
         </span>
       `;
     } else {
