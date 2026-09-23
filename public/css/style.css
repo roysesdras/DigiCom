@@ -1086,40 +1086,24 @@ body {
   background: linear-gradient(145deg, #005c4b 0%, #004d3e 100%);
   color: #e9edef;
   border: none !important;
-  border-radius: 12px 12px 2px 12px;
+  border-radius: 18px 3px 18px 18px !important;
   position: relative;
 }
 
 .message-row.me .msg-bubble::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  right: -6px;
-  width: 8px;
-  height: 12px;
-  background-color: #004d3e;
-  clip-path: polygon(0 0, 0 100%, 100% 100%);
-  border-bottom-right-radius: 2px;
+  display: none !important;
 }
 
 .message-row.other .msg-bubble {
   background: linear-gradient(145deg, #202c33 0%, #182229 100%);
   color: #e9edef;
   border: none !important;
-  border-radius: 12px 12px 12px 2px;
+  border-radius: 18px 18px 18px 3px !important;
   position: relative;
 }
 
 .message-row.other .msg-bubble::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: -6px;
-  width: 8px;
-  height: 12px;
-  background-color: #182229;
-  clip-path: polygon(100% 0, 100% 100%, 0 100%);
-  border-bottom-left-radius: 2px;
+  display: none !important;
 }
 
 /* SOS Feed Message Styling: Clean Seamless SOS (Red SOS) vs Outgoing (Emerald Admin) */
@@ -1127,22 +1111,22 @@ body {
   background: linear-gradient(145deg, #3d1420 0%, #2a0b14 100%);
   border: none !important;
   color: #ffe4e6;
-  border-radius: 12px 12px 12px 2px;
+  border-radius: 18px 18px 18px 3px !important;
 }
 
 .message-row.sos.other .msg-bubble::after {
-  background-color: #2a0b14;
+  display: none !important;
 }
 
 .message-row.sos.me .msg-bubble {
   background: linear-gradient(135deg, #005c4b 0%, #00473a 100%);
   border: none !important;
   color: #e9edef;
-  border-radius: 12px 12px 2px 12px;
+  border-radius: 18px 3px 18px 18px !important;
 }
 
 .message-row.sos.me .msg-bubble::after {
-  background-color: #00473a;
+  display: none !important;
 }
 
 /* ---- Link Preview Card ---- */
