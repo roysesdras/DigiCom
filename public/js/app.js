@@ -474,8 +474,13 @@ async function initAppInterface() {
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     const pushBtn = document.getElementById('btn-push-toggle');
     if (pushBtn) pushBtn.classList.add('active');
-    if (state.pushClient) {
-      state.pushClient.autoSync(state.user.id).catch(() => {});
+    if (!state.pushClient && typeof DigiPushClient !== 'undefined') {
+      state.pushClient = new DigiPushClient();
+    }
+    if (state.pushClient && state.user) {
+      state.pushClient.autoSync(state.user.id).then((ok) => {
+        if (ok && pushBtn) pushBtn.classList.add('active');
+      }).catch(() => {});
     }
   }
 
