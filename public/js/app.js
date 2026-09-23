@@ -5421,18 +5421,38 @@ function getCleanMessageDisplayText(content) {
   }
 
   if (typeof parsed === 'object' && parsed !== null) {
+    if (parsed.type === 'call_log' || (parsed.text && typeof parsed.text === 'string' && parsed.text.includes('"type":"call_log"'))) {
+      if (parsed.type !== 'call_log' && typeof parsed.text === 'string') {
+        try { Object.assign(parsed, JSON.parse(parsed.text)); } catch (e) {}
+      }
+      const myIdClean = String((state.user && state.user.id) || '').replace(/^(user_|admin_)/, '');
+      const callerIdClean = String(parsed.callerId || '').replace(/^(user_|admin_)/, '');
+      const isCallerMe = Boolean(callerIdClean && myIdClean && callerIdClean === myIdClean);
+      const isMissed = parsed.status === 'missed';
+      const isCompleted = parsed.status === 'completed';
+      const durationSec = Number(parsed.duration || 0);
+      const durStr = durationSec > 0 ? ` (${formatDuration(durationSec)})` : '';
+
+      if (isCompleted) {
+        return isCallerMe ? `Appel vocal sortant${durStr}` : `Appel vocal entrant${durStr}`;
+      }
+      if (isMissed) {
+        return isCallerMe ? 'Appel vocal sans réponse' : 'Appel vocal manqué';
+      }
+      return isCallerMe ? 'Appel vocal sans réponse' : 'Appel vocal refusé';
+    }
     if (parsed.text) return parsed.text;
-    if (parsed.type === 'direct_contract_card') return `📜 [Micro-Contrat] ${parsed.title || ''}`;
-    if (parsed.type === 'direct_payment_card') return `💳 [Règlement] ${Number(parsed.amount || 0).toLocaleString('fr-FR')} ${parsed.currency || 'FCFA'}`;
-    if (parsed.type === 'decision_announcement' || parsed.isDecisionAnnouncement) return '📌 [Décision] ' + (parsed.title || '');
-    if (parsed.type === 'task_announcement' || parsed.isTaskAnnouncement) return '📌 [Tâche] ' + (parsed.title || '');
-    if (parsed.type === 'task_reminder') return '⏰ [Rappel Tâche] ' + (parsed.title || '');
-    if (parsed.type === 'poll' || parsed.pollId) return '📊 [Sondage] ' + (parsed.question || '');
-    if (parsed.type === 'meeting') return '📹 [Réunion] ' + (parsed.title || '');
-    if (parsed.type === 'image') return '📷 [Photo] ' + (parsed.caption || parsed.fileName || '');
-    if (parsed.type === 'video') return '🎥 [Vidéo] ' + (parsed.caption || parsed.fileName || '');
-    if (parsed.type === 'audio') return '🎙️ [Note vocale]';
-    if (parsed.type === 'file') return '📄 [Document] ' + (parsed.fileName || '');
+    if (parsed.type === 'direct_contract_card') return `[Micro-Contrat] ${parsed.title || ''}`;
+    if (parsed.type === 'direct_payment_card') return `[Règlement] ${Number(parsed.amount || 0).toLocaleString('fr-FR')} ${parsed.currency || 'FCFA'}`;
+    if (parsed.type === 'decision_announcement' || parsed.isDecisionAnnouncement) return '[Décision] ' + (parsed.title || '');
+    if (parsed.type === 'task_announcement' || parsed.isTaskAnnouncement) return '[Tâche] ' + (parsed.title || '');
+    if (parsed.type === 'task_reminder') return '[Rappel Tâche] ' + (parsed.title || '');
+    if (parsed.type === 'poll' || parsed.pollId) return '[Sondage] ' + (parsed.question || '');
+    if (parsed.type === 'meeting') return '[Réunion] ' + (parsed.title || '');
+    if (parsed.type === 'image') return '[Photo] ' + (parsed.caption || parsed.fileName || '');
+    if (parsed.type === 'video') return '[Vidéo] ' + (parsed.caption || parsed.fileName || '');
+    if (parsed.type === 'audio') return '[Note vocale]';
+    if (parsed.type === 'file') return '[Document] ' + (parsed.fileName || '');
     if (parsed.title) return parsed.title;
     return typeof content === 'string' ? content : '';
   }
@@ -10871,15 +10891,7 @@ window.openPinnedMessagesListModal = function() {
     `;
   } else {
     container.innerHTML = msgs.map((msg, idx) => {
-      let preview = msg.content || '';
-      try {
-        const parsed = JSON.parse(preview);
-        if (parsed.text) preview = parsed.text;
-        else if (parsed.fileName) preview = `📎 [Fichier] ${parsed.fileName}`;
-        else if (parsed.type === 'voice') preview = '🎤 [Note vocale]';
-        else if (parsed.type === 'image') preview = '🖼️ [Photo]';
-        else if (parsed.type === 'video') preview = '🎥 [Vidéo]';
-      } catch (e) {}
+      let preview = getCleanMessageDisplayText(msg.content);
 
       let dateStr = '';
       if (msg.timestamp) {
