@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1313';
+const CACHE_NAME = 'digicom-pwa-v1314';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -359,7 +359,6 @@ self.addEventListener('push', (event) => {
         { action: 'reject', title: 'Refuser' }
       ] : [
         { action: 'reply', title: 'Répondre', type: 'text', placeholder: 'Écrire une réponse...' },
-        { action: 'open', title: 'Ouvrir' },
         { action: 'mark_read', title: 'Marquer lu' }
       ]
     };

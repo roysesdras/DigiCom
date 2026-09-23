@@ -547,8 +547,10 @@ async function initAppInterface() {
     if (found) selectContact(found);
   }
 
-  // Mobile Viewport Scroll Lock & Alignment Protector
+  // Mobile Viewport Scroll Lock & Dynamic --vh Height Protector for Chrome Standalone PWA
   function enforceViewportAlignment() {
+    const vh = window.innerHeight * 0.01;
+    document.documentElement.style.setProperty('--vh', `${vh}px`);
     if (window.scrollY !== 0 || window.scrollX !== 0) {
       window.scrollTo(0, 0);
     }
@@ -560,13 +562,18 @@ async function initAppInterface() {
     }
   }
   window.addEventListener('resize', enforceViewportAlignment, { passive: true });
-  window.addEventListener('orientationchange', enforceViewportAlignment, { passive: true });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(enforceViewportAlignment, 100);
+  }, { passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       enforceViewportAlignment();
     }
   });
   enforceViewportAlignment();
+  setTimeout(enforceViewportAlignment, 100);
+  setTimeout(enforceViewportAlignment, 350);
+  setTimeout(enforceViewportAlignment, 800);
 }
 
 function highlightAndScrollMessage(messageId) {
