@@ -3832,6 +3832,16 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
     const origin = process.env.APP_URL || 'https://chat.digiroys.com';
     const absoluteSenderIcon = new URL(senderAvatar, origin).href + '?v=' + Date.now();
 
+    let pushBody = 'Nouveau message reçu';
+    if (typeof contentToSave === 'string') {
+      pushBody = contentToSave;
+    } else if (typeof contentToSave === 'object' && contentToSave !== null) {
+      if (contentToSave.text) pushBody = contentToSave.text;
+      else if (contentToSave.type === 'image') pushBody = 'Photo';
+      else if (contentToSave.type === 'audio') pushBody = 'Message vocal';
+      else if (contentToSave.type === 'file') pushBody = 'Fichier';
+    }
+
     pushService.sendNotificationToUser(receiverId, {
       title: senderName,
       body: pushBody,

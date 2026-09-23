@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1311';
+const CACHE_NAME = 'digicom-pwa-v1312';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -496,19 +496,21 @@ self.addEventListener('notificationclick', (event) => {
   let targetPath = '/';
   const msgParam = notifData.messageId ? `&msg=${encodeURIComponent(notifData.messageId)}` : '';
   const focusParam = (action === 'reply') ? '&focus=1' : '';
-  const callerContactId = notifData.callerId || notifData.contactId || notifData.senderId;
 
-  if (notifData.type === 'call_incoming' || notifData.callerId) {
-    targetPath = `/?contact=${encodeURIComponent(callerContactId)}&openCall=true&callerId=${encodeURIComponent(callerContactId)}&callerName=${encodeURIComponent(notifData.callerName || '')}&callType=${encodeURIComponent(notifData.callType || 'audio')}&action=${encodeURIComponent(action || '')}`;
+  const isIncomingCall = Boolean(notifData.type === 'call_incoming' || notifData.callerId);
+  const activeCallerId = isIncomingCall ? (notifData.callerId || notifData.contactId || notifData.senderId) : null;
+  const activeContactId = notifData.contactId || notifData.senderId || null;
+
+  if (isIncomingCall && activeCallerId) {
+    targetPath = `/?contact=${encodeURIComponent(activeCallerId)}&openCall=true&callerId=${encodeURIComponent(activeCallerId)}&callerName=${encodeURIComponent(notifData.callerName || '')}&callType=${encodeURIComponent(notifData.callType || 'audio')}&action=${encodeURIComponent(action || '')}`;
   } else if (notifData.openRequests || notifData.type === 'contact_request') {
     targetPath = '/?openRequests=true';
   } else if (notifData.salonId) {
     targetPath = `/?salon=${encodeURIComponent(notifData.salonId)}${msgParam}${focusParam}`;
   } else if ((notifData.channel === 'support' || notifData.channel === 'sos') && notifData.senderId) {
     targetPath = `/?channel=support&sender=${encodeURIComponent(notifData.senderId)}${msgParam}${focusParam}`;
-  } else if (notifData.contactId || notifData.senderId) {
-    const cid = notifData.contactId || notifData.senderId;
-    targetPath = `/?contact=${encodeURIComponent(cid)}${msgParam}${focusParam}`;
+  } else if (activeContactId) {
+    targetPath = `/?contact=${encodeURIComponent(activeContactId)}${msgParam}${focusParam}`;
   } else if (notifData.url && notifData.url !== '/') {
     targetPath = notifData.url.includes('?') ? `${notifData.url}${focusParam}` : `${notifData.url}?${focusParam.replace(/^&/, '')}`;
   } else {
@@ -535,15 +537,19 @@ self.addEventListener('notificationclick', (event) => {
     action: 'NAVIGATE_TO_SALON',
     type: 'NOTIFICATION_CLICK',
     salonId: notifData.salonId || null,
-    contactId: callerContactId || notifData.contactId || notifData.senderId || null,
-    senderId: notifData.senderId || callerContactId || null,
-    callerId: callerContactId || null,
-    callAction: action || null,
+    contactId: activeContactId,
+    senderId: notifData.senderId || activeContactId,
+    callerId: activeCallerId,
+    callAction: isIncomingCall ? (action || null) : null,
     messageId: notifData.messageId || null,
     channel: notifData.channel || null,
     focusInput: (action === 'reply'),
     url: targetUrl,
-    data: { ...notifData, contactId: callerContactId, callerId: callerContactId },
+    data: {
+      ...notifData,
+      contactId: activeContactId,
+      callerId: activeCallerId
+    },
     timestamp: Date.now()
   };
 
