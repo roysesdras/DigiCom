@@ -1059,7 +1059,7 @@ async function rejectContactRequest(requestId, receiverId) {
 async function getContactsForUser(currentUserId, currentUserRole = 'family') {
   const contacts = await all(
     `SELECT DISTINCT 
-       u.id, u.username, u.display_name, u.avatar_url, u.role, u.created_at,
+       u.id, u.username, u.display_name, u.avatar_url, u.role, u.created_at, u.last_active_at, COALESCE(u.privacy_last_seen, 'contacts') AS privacy_last_seen,
        m.content AS last_message,
        m.timestamp AS last_message_time,
        m.sender_id AS last_sender_id,
