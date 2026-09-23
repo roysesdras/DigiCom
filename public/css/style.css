@@ -9655,5 +9655,13 @@ mark.chat-search-match.current-active {
   background: #111b21;
 }
 
-
-
+/* Web Push Bell Active Glow */
+#btn-push-toggle.active {
+  color: #10b981 !important;
+  background: rgba(16, 185, 129, 0.18) !important;
+  border-radius: 50%;
+}
+#btn-push-toggle.active svg {
+  stroke: #10b981 !important;
+  fill: rgba(16, 185, 129, 0.3) !important;
+}

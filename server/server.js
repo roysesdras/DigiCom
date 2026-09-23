@@ -3820,23 +3820,6 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   io.to(`user_${receiverId}`).emit('private_message', messageRecord);
   io.to(`user_${senderId}`).emit('private_message', messageRecord);
 
-  // Push notification if not actively viewing
-  if (!isRecipientActiveInChat) {
-    let pushBody = 'Nouveau message';
-    if (typeof data.content === 'string') {
-      pushBody = data.content;
-    } else if (data.content && data.content.text) {
-      pushBody = data.content.text;
-    } else if (data.content && data.content.type === 'audio') {
-      pushBody = 'Note vocale';
-    } else if (data.content && data.content.type === 'image') {
-      pushBody = 'Photo';
-    } else if (data.content && data.content.type === 'video') {
-      pushBody = 'Vidéo';
-    } else if (data.content && data.content.type === 'file') {
-      pushBody = `Fichier: ${data.content.fileName || 'Document'}`;
-    }
-
     const senderUser = await db.getUserById(senderId);
     let senderAvatar = (senderUser && senderUser.avatar_url) ? senderUser.avatar_url : '/img/icon-192.webp';
     if (senderAvatar.endsWith('.webp')) {
@@ -3864,9 +3847,6 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
         messageId: messageRecord.id
       }
     }).catch(err => console.error('[-] Push error for private message:', err));
-  } else {
-    console.log(`[*] Suppressed push notification to user ${receiverId}: actively viewing chat with ${senderId}`);
-  }
 
   return { success: true, messageRecord };
 }
@@ -4559,6 +4539,7 @@ io.on('connection', (socket) => {
         io.to(`user_${raw}`).to(`user_${clean}`).to(`admin_${clean}`).to(raw).emit(event, payload);
       }
 
+      socket.activeCallTarget = String(data.targetUserId);
       console.log(`[*] WebRTC Call initiated by ${callerId} (${resolvedCallerName}) to user_${data.targetUserId}`);
       sendToTarget(data.targetUserId, 'call_incoming', callData);
 
@@ -4594,6 +4575,7 @@ io.on('connection', (socket) => {
 
   socket.on('call_accepted', (data) => {
     if (data && data.targetUserId) {
+      socket.activeCallTarget = String(data.targetUserId);
       console.log(`[+] WebRTC Call accepted by ${currentUser ? currentUser.id : socket.userId} for user_${data.targetUserId}`);
       pendingCalls.delete(String(data.targetUserId));
       if (currentUser) pendingCalls.delete(String(currentUser.id));
@@ -4608,6 +4590,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('call_rejected', async (data) => {
+    socket.activeCallTarget = null;
     if (data && data.targetUserId) {
       const currentUserId = currentUser ? currentUser.id : (socket.user ? socket.user.id : socket.userId);
       const userRecord = await db.getUserById(currentUserId);
@@ -4685,6 +4668,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('call_ended', async (data) => {
+    socket.activeCallTarget = null;
     if (data && data.targetUserId) {
       const currentUserId = currentUser ? currentUser.id : socket.userId;
       const userRecord = await db.getUserById(currentUserId);
@@ -4793,7 +4777,12 @@ io.on('connection', (socket) => {
     }
 
     if (socket.activeCallTarget) {
-      io.to(`user_${socket.activeCallTarget}`).emit('call_ended', { reason: 'peer_disconnected' });
+      const rawTarget = String(socket.activeCallTarget);
+      const cleanTarget = rawTarget.replace(/^(user_|admin_)/, '');
+      io.to(`user_${rawTarget}`).to(`user_${cleanTarget}`).to(`admin_${cleanTarget}`).to(rawTarget).emit('call_ended', {
+        endedBy: currentUser ? currentUser.id : socket.userId,
+        reason: 'Correspondant déconnecté'
+      });
       socket.activeCallTarget = null;
     }
 

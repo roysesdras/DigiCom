@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1309';
+const CACHE_NAME = 'digicom-pwa-v1310';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -283,32 +283,20 @@ self.addEventListener('push', (event) => {
   } catch (e) {}
 
   event.waitUntil((async () => {
-    // Check if the user is ALREADY actively viewing this chat in an open visible window
+    // Only suppress push if user is ACTIVELY FOCUSED in the exact same chat right now
     if (!isCall) {
       const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const targetContactId = payloadData.contactId || payloadData.senderId || data.contactId;
       const targetSalonId = payloadData.salonId || data.salonId;
 
       for (const client of windowClients) {
-        if (client.visibilityState === 'visible') {
-          // If active chat state in SW matches this conversation
+        // Must be both visible AND focused (user is actively looking at screen, not screen off / background)
+        if (client.visibilityState === 'visible' && client.focused) {
           if (self.currentActiveChat && self.currentActiveChat.isVisible) {
             const isMatchingContact = targetContactId && String(self.currentActiveChat.contactId) === String(targetContactId);
             const isMatchingSalon = targetSalonId && String(self.currentActiveChat.salonId) === String(targetSalonId);
             if (isMatchingContact || isMatchingSalon) {
-              console.log('[SW_PUSH] Suppressed push notification: user is actively viewing this chat.');
-              return;
-            }
-          }
-
-          // Fallback check on client URL
-          if (client.url) {
-            if (targetContactId && client.url.includes(`contact=${encodeURIComponent(targetContactId)}`)) {
-              console.log('[SW_PUSH] Suppressed push notification via client URL match.');
-              return;
-            }
-            if (targetSalonId && client.url.includes(`salon=${encodeURIComponent(targetSalonId)}`)) {
-              console.log('[SW_PUSH] Suppressed push notification via client URL salon match.');
+              console.log('[SW_PUSH] Suppressed push notification: user is actively focused on this chat.');
               return;
             }
           }
@@ -348,7 +336,7 @@ self.addEventListener('push', (event) => {
       badge: new URL(data.badge || '/img/badge-72.webp', self.location.origin).href,
       vibrate: isCall
         ? [1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000]
-        : (isAnnouncement ? [300, 150, 300] : [100, 50, 100]), // Continuous ringing pattern on mobile lockscreen
+        : (isAnnouncement ? [300, 150, 300] : [200, 100, 200]),
       data: {
         url: payloadData.url || data.url || '/',
         salonId: payloadData.salonId || data.salonId || null,
@@ -369,7 +357,7 @@ self.addEventListener('push', (event) => {
         { action: 'answer', title: 'Décrocher' },
         { action: 'reject', title: 'Refuser' }
       ] : [
-        { action: 'reply', title: 'Répondre', type: 'text', placeholder: 'Écrire une réponse...' },
+        { action: 'open', title: 'Ouvrir' },
         { action: 'mark_read', title: 'Marquer lu' }
       ]
     };

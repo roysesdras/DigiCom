@@ -363,10 +363,19 @@
           startCallTimer();
         }
       } else if (peerConnection.iceConnectionState === 'failed') {
-        console.warn('[-] Echec ICE, tentative de redemarrage ICE...');
-        try { peerConnection.restartIce(); } catch (e) {}
+        console.warn('[-] Echec ICE. Fin de l\'appel.');
+        const timerEl = document.getElementById('active-call-timer');
+        if (timerEl) timerEl.textContent = 'Connexion perdue';
+        playHangupTone();
+        setTimeout(() => { cleanupCall(); }, 800);
       } else if (peerConnection.iceConnectionState === 'disconnected') {
         if (timerEl) timerEl.textContent = 'Reconnexion...';
+        setTimeout(() => {
+          if (peerConnection && (peerConnection.iceConnectionState === 'disconnected' || peerConnection.iceConnectionState === 'failed')) {
+            console.log('[*] Delai reconnexion ICE depasse. Fermeture de l\'appel.');
+            cleanupCall();
+          }
+        }, 3500);
       }
     };
 
@@ -382,9 +391,11 @@
           startCallTimer();
         }
       } else if (peerConnection.connectionState === 'disconnected' || peerConnection.connectionState === 'failed' || peerConnection.connectionState === 'closed') {
-        if (peerConnection.connectionState === 'closed') {
-          cleanupCall();
-        }
+        console.log('[*] Session WebRTC terminee (' + peerConnection.connectionState + '). Fermeture automatique.');
+        const timerEl = document.getElementById('active-call-timer');
+        if (timerEl) timerEl.textContent = 'Appel terminé';
+        playHangupTone();
+        setTimeout(() => { cleanupCall(); }, 800);
       }
     };
 
@@ -706,7 +717,13 @@
     const timerEl = document.getElementById('active-call-timer');
     if (timerEl) timerEl.textContent = reason;
 
-    setTimeout(() => { cleanupCall(); }, 1800);
+    const incomingStatus = document.getElementById('incoming-call-type');
+    if (incomingStatus) incomingStatus.textContent = reason;
+
+    const incomingModal = document.getElementById('call-incoming-modal');
+    if (incomingModal) incomingModal.style.display = 'none';
+
+    setTimeout(() => { cleanupCall(); }, 1200);
   }
 
   function handleRemoteCallEnded() {
@@ -715,9 +732,15 @@
     playHangupTone();
 
     const timerEl = document.getElementById('active-call-timer');
-    if (timerEl) timerEl.textContent = 'Appel termine';
+    if (timerEl) timerEl.textContent = 'Appel terminé';
 
-    setTimeout(() => { cleanupCall(); }, 1200);
+    const incomingStatus = document.getElementById('incoming-call-type');
+    if (incomingStatus) incomingStatus.textContent = 'Appel terminé';
+
+    const incomingModal = document.getElementById('call-incoming-modal');
+    if (incomingModal) incomingModal.style.display = 'none';
+
+    setTimeout(() => { cleanupCall(); }, 800);
   }
 
   function rejectCall() {

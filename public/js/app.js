@@ -975,6 +975,7 @@ function initSocket() {
 
       // Append incoming message in active conversation and auto-scroll to bottom
       appendMessageToFeed(msg, false, true);
+      playNotificationSound();
       scrollToBottom(false);
       requestAnimationFrame(() => scrollToBottom(false));
       setTimeout(() => scrollToBottom(true), 80);
@@ -1839,11 +1840,43 @@ function initSocket() {
 }
 
 function playNotificationSound() {
-  // Discreet haptic feedback if app is open in foreground and user has interacted
+  // WebAudio synthesis of pleasant WhatsApp/Telegram style two-tone notification chime
   try {
-    const hasUserActivated = !navigator.userActivation || navigator.userActivation.hasBeenActive;
-    if (navigator.vibrate && !document.hidden && hasUserActivated) {
-      navigator.vibrate(40);
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      // Note 1: 587.33 Hz (D5)
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(587.33, now);
+      gain1.gain.setValueAtTime(0.20, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc1.connect(gain1);
+      gain1.connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.12);
+
+      // Note 2: 880.00 Hz (A5)
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(880.00, now + 0.08);
+      gain2.gain.setValueAtTime(0.25, now + 0.08);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc2.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc2.start(now + 0.08);
+      osc2.stop(now + 0.28);
+    }
+  } catch (e) {}
+
+  // Discreet haptic feedback if supported
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate([80, 50, 80]);
     }
   } catch (e) {}
 }
@@ -2751,15 +2784,23 @@ function setupEventListeners() {
   const btnPushToggle = document.getElementById('btn-push-toggle');
   if (btnPushToggle) {
     btnPushToggle.addEventListener('click', async () => {
-      const ok = await state.pushClient.subscribeUser(state.user ? state.user.id : null);
-      if (ok) {
-        btnPushToggle.classList.add('active');
-        playNotificationSound();
-        showLocalNotification('DigiCom', 'Notifications activées avec succès !');
-        // Trigger background test push from server
-        fetch('/api/test-notification', { method: 'POST' }).catch(() => {});
-      } else {
-        alert('Veuillez autoriser les notifications dans votre navigateur pour recevoir les alertes.');
+      btnPushToggle.style.pointerEvents = 'none';
+      try {
+        const ok = await state.pushClient.subscribeUser(state.user ? state.user.id : null);
+        if (ok) {
+          btnPushToggle.classList.add('active');
+          playNotificationSound();
+          showLocalNotification('DigiCom', 'Notifications activées avec succès !');
+          if (typeof window.showToast === 'function') {
+            window.showToast('Notifications Web Push activées !', 'success');
+          }
+          // Trigger background test push from server
+          fetch('/api/test-notification', { method: 'POST' }).catch(() => {});
+        } else {
+          alert('Veuillez autoriser les notifications dans votre navigateur pour recevoir les alertes.');
+        }
+      } finally {
+        btnPushToggle.style.pointerEvents = 'auto';
       }
     });
   }
