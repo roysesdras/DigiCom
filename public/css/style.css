@@ -655,7 +655,7 @@ body {
 
 .contact-name-text, .salon-title {
   font-weight: 600;
-  font-size: 1.04rem;
+  font-size: 0.98rem;
   color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
@@ -1071,7 +1071,7 @@ body {
   width: fit-content;
   max-width: 100%;
   padding: 0.38rem 0.65rem 0.32rem 0.65rem;
-  font-size: 1.05rem;
+  font-size: 1.03125rem;
   line-height: 1.38;
   word-break: break-word;
   user-select: text;
