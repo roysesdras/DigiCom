@@ -1086,7 +1086,7 @@ body {
   background: linear-gradient(145deg, #005c4b 0%, #004d3e 100%);
   color: #e9edef;
   border: none !important;
-  border-radius: 18px 3px 18px 18px !important;
+  border-radius: 15px 1px 15px 15px !important;
   position: relative;
 }
 
@@ -1098,7 +1098,7 @@ body {
   background: linear-gradient(145deg, #202c33 0%, #182229 100%);
   color: #e9edef;
   border: none !important;
-  border-radius: 18px 18px 18px 3px !important;
+  border-radius: 15px 15px 15px 1px !important;
   position: relative;
 }
 
@@ -1111,7 +1111,7 @@ body {
   background: linear-gradient(145deg, #3d1420 0%, #2a0b14 100%);
   border: none !important;
   color: #ffe4e6;
-  border-radius: 18px 18px 18px 3px !important;
+  border-radius: 15px 15px 15px 1px !important;
 }
 
 .message-row.sos.other .msg-bubble::after {
@@ -1122,7 +1122,7 @@ body {
   background: linear-gradient(135deg, #005c4b 0%, #00473a 100%);
   border: none !important;
   color: #e9edef;
-  border-radius: 18px 3px 18px 18px !important;
+  border-radius: 15px 1px 15px 15px !important;
 }
 
 .message-row.sos.me .msg-bubble::after {
