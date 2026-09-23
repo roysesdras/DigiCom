@@ -27,8 +27,7 @@
       {
         urls: [
           'stun:chat.digiroys.com:3478',
-          'stun:stun.l.google.com:19302',
-          'stun:stun1.l.google.com:19302'
+          'stun:stun.l.google.com:19302'
         ]
       },
       {
@@ -48,7 +47,7 @@
       }
     ],
     iceTransportPolicy: 'all',
-    iceCandidatePoolSize: 6
+    iceCandidatePoolSize: 4
   };
 
   // Synthetiseur Audio Web (Tonalite telecom WhatsApp)
@@ -261,7 +260,7 @@
       try {
         remoteAudioEl.srcObject = stream;
         remoteAudioEl.muted = false;
-        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.75;
+        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.85;
         const playPromise = remoteAudioEl.play();
         if (playPromise !== undefined) {
           playPromise.then(() => {
@@ -281,6 +280,37 @@
         console.warn('[-] Erreur attachement element audio:', err);
       }
     }
+
+    // Double pontage WebAudio garanti pour haut-parleur et haut volume sur smartphone
+    try {
+      if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) window.callAudioContext = new AudioCtx();
+      }
+      if (window.callAudioContext) {
+        if (window.callAudioContext.state === 'suspended') {
+          window.callAudioContext.resume().catch(() => {});
+        }
+        if (window.callAudioSourceNode) {
+          try { window.callAudioSourceNode.disconnect(); } catch (e) {}
+          window.callAudioSourceNode = null;
+        }
+        if (window.callAudioGainNode) {
+          try { window.callAudioGainNode.disconnect(); } catch (e) {}
+          window.callAudioGainNode = null;
+        }
+        const source = window.callAudioContext.createMediaStreamSource(stream);
+        const gainNode = window.callAudioContext.createGain();
+        gainNode.gain.value = isSpeakerOn ? 1.0 : 0.85;
+        source.connect(gainNode);
+        gainNode.connect(window.callAudioContext.destination);
+        window.callAudioSourceNode = source;
+        window.callAudioGainNode = gainNode;
+        console.log('[+] Flux audio ponte sur WebAudio avec gain:', gainNode.gain.value);
+      }
+    } catch (err) {
+      console.warn('[-] Remarque WebAudio circuit de secours:', err);
+    }
   }
 
   function createPeerConnection(targetUserId) {
@@ -289,7 +319,6 @@
       peerConnection = null;
     }
 
-    queuedIceCandidates = [];
     peerConnection = new RTCPeerConnection(rtcConfiguration);
 
     peerConnection.onicecandidate = (event) => {
@@ -303,12 +332,14 @@
 
     peerConnection.ontrack = (event) => {
       console.log('[+] Piste WebRTC distante recue:', event.track.kind);
-      if (event.streams && event.streams[0]) {
-        attachRemoteStream(event.streams[0]);
-      } else {
-        const inboundStream = new MediaStream([event.track]);
+      const inboundStream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
+      attachRemoteStream(inboundStream);
+
+      event.track.onunmute = () => {
+        console.log('[+] Piste audio demutee par le reseau RTP distant.');
         attachRemoteStream(inboundStream);
-      }
+      };
+
       stopRingtone();
       if (callTimeoutTimer) {
         clearTimeout(callTimeoutTimer);
@@ -369,8 +400,9 @@
 
   async function drainQueuedIceCandidates() {
     if (!peerConnection || !peerConnection.remoteDescription) return;
-    while (queuedIceCandidates.length > 0) {
-      const candidate = queuedIceCandidates.shift();
+    const candidates = [...queuedIceCandidates];
+    queuedIceCandidates = [];
+    for (const candidate of candidates) {
       try {
         await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
       } catch (e) {
@@ -432,18 +464,13 @@
     }
   };
 
-  // Helper: Contraintes audio WebRTC avec annulation d'echo agressive et gain automatique
+  // Helper: Contraintes audio WebRTC standard W3C (compatibilite mobile totale)
   function getAudioMediaConstraints() {
     return {
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
-        autoGainControl: true,
-        googEchoCancellation: true,
-        googAutoGainControl: true,
-        googNoiseSuppression: true,
-        googHighpassFilter: true,
-        googAudioMirroring: false
+        autoGainControl: true
       },
       video: false
     };
@@ -503,6 +530,9 @@
       // Capture micro avec annulation d'écho matérielle
       localStream = await navigator.mediaDevices.getUserMedia(getAudioMediaConstraints());
       window.localStream = localStream;
+      localStream.getAudioTracks().forEach((track) => {
+        track.enabled = true;
+      });
 
       const pc = createPeerConnection(targetUserId);
       const offer = await pc.createOffer({
@@ -596,6 +626,9 @@
       // Capture micro destinataire avec annulation d'echo materielle
       localStream = await navigator.mediaDevices.getUserMedia(getAudioMediaConstraints());
       window.localStream = localStream;
+      localStream.getAudioTracks().forEach((track) => {
+        track.enabled = true;
+      });
 
       const pc = createPeerConnection(currentCall.targetUserId);
 
@@ -757,9 +790,9 @@
       labelSpeaker.style.color = isSpeakerOn ? '#34d399' : '#94a3b8';
     }
 
+    const targetVol = isSpeakerOn ? 1.0 : 0.65;
     if (remoteAudio) {
-      // 1.0 (Plein volume haut-parleur) vs 0.45 (Volume doux standard pour écouteur à l'oreille)
-      remoteAudio.volume = isSpeakerOn ? 1.0 : 0.45;
+      remoteAudio.volume = targetVol;
 
       if (typeof remoteAudio.setSinkId === 'function') {
         try {
@@ -781,6 +814,10 @@
           }
         } catch (e) {}
       }
+    }
+
+    if (window.callAudioGainNode) {
+      window.callAudioGainNode.gain.value = targetVol;
     }
 
     const audioEl = document.getElementById('diag-audio-status');
@@ -920,6 +957,10 @@
     if (window.callAudioSourceNode) {
       try { window.callAudioSourceNode.disconnect(); } catch (e) {}
       window.callAudioSourceNode = null;
+    }
+    if (window.callAudioGainNode) {
+      try { window.callAudioGainNode.disconnect(); } catch (e) {}
+      window.callAudioGainNode = null;
     }
     if (window.callAudioContext) {
       try { window.callAudioContext.close(); } catch (e) {}

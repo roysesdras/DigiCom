@@ -4052,7 +4052,12 @@ io.on('connection', (socket) => {
     }
     onlineUsers.get(verifiedUser.id).add(socket.id);
 
-    socket.join(`user_${verifiedUser.id}`);
+    const rawUid = String(verifiedUser.id);
+    const cleanUid = rawUid.replace(/^(user_|admin_)/, '');
+    socket.join(`user_${rawUid}`);
+    socket.join(`user_${cleanUid}`);
+    socket.join(`admin_${cleanUid}`);
+    socket.join(rawUid);
     socket.join(`support_${verifiedUser.id}`);
     if (verifiedUser.role === 'admin') {
       socket.join('admin_room');
@@ -4547,8 +4552,15 @@ io.on('connection', (socket) => {
         }
       }, 42000);
 
-      console.log(`[*] LiveKit SFU Call initiated by ${callerId} (${resolvedCallerName}) to user_${data.targetUserId} [Room: ${roomName}]`);
-      io.to(`user_${data.targetUserId}`).emit('call_incoming', callData);
+      function sendToTarget(targetId, event, payload) {
+        if (!targetId) return;
+        const raw = String(targetId);
+        const clean = raw.replace(/^(user_|admin_)/, '');
+        io.to(`user_${raw}`).to(`user_${clean}`).to(`admin_${clean}`).to(raw).emit(event, payload);
+      }
+
+      console.log(`[*] WebRTC Call initiated by ${callerId} (${resolvedCallerName}) to user_${data.targetUserId}`);
+      sendToTarget(data.targetUserId, 'call_incoming', callData);
 
       // Send high-priority Web Push Notification for background/lockscreen call alert
       pushService.sendNotificationToUser(data.targetUserId, {
@@ -4582,11 +4594,13 @@ io.on('connection', (socket) => {
 
   socket.on('call_accepted', (data) => {
     if (data && data.targetUserId) {
-      console.log(`[+] LiveKit SFU Call accepted by ${currentUser ? currentUser.id : socket.userId} for user_${data.targetUserId}`);
+      console.log(`[+] WebRTC Call accepted by ${currentUser ? currentUser.id : socket.userId} for user_${data.targetUserId}`);
       pendingCalls.delete(String(data.targetUserId));
       if (currentUser) pendingCalls.delete(String(currentUser.id));
-      io.to(`user_${data.targetUserId}`).emit('call_accepted', {
-        roomName: data.roomName,
+
+      const raw = String(data.targetUserId);
+      const clean = raw.replace(/^(user_|admin_)/, '');
+      io.to(`user_${raw}`).to(`user_${clean}`).to(`admin_${clean}`).to(raw).emit('call_accepted', {
         answer: data.answer || null,
         accepterId: currentUser ? currentUser.id : socket.userId
       });
@@ -4603,7 +4617,9 @@ io.on('connection', (socket) => {
       pendingCalls.delete(String(data.targetUserId));
       if (currentUserId) pendingCalls.delete(String(currentUserId));
 
-      io.to(`user_${data.targetUserId}`).emit('call_rejected', {
+      const raw = String(data.targetUserId);
+      const clean = raw.replace(/^(user_|admin_)/, '');
+      io.to(`user_${raw}`).to(`user_${clean}`).to(`admin_${clean}`).to(raw).emit('call_rejected', {
         reason: data.reason || 'Appel refusé',
         rejecterId: currentUserId
       });
@@ -4659,7 +4675,9 @@ io.on('connection', (socket) => {
   socket.on('ice_candidate', (data) => {
     if (data && data.targetUserId && data.candidate) {
       console.log(`[*] Relaying ICE candidate from ${currentUser ? currentUser.id : socket.userId} to user_${data.targetUserId}`);
-      io.to(`user_${data.targetUserId}`).emit('ice_candidate', {
+      const raw = String(data.targetUserId);
+      const clean = raw.replace(/^(user_|admin_)/, '');
+      io.to(`user_${raw}`).to(`user_${clean}`).to(`admin_${clean}`).to(raw).emit('ice_candidate', {
         candidate: data.candidate,
         senderId: currentUser ? currentUser.id : socket.userId
       });
@@ -4675,7 +4693,9 @@ io.on('connection', (socket) => {
       pendingCalls.delete(String(data.targetUserId));
       if (currentUser) pendingCalls.delete(String(currentUser.id));
 
-      io.to(`user_${data.targetUserId}`).emit('call_ended', {
+      const raw = String(data.targetUserId);
+      const clean = raw.replace(/^(user_|admin_)/, '');
+      io.to(`user_${raw}`).to(`user_${clean}`).to(`admin_${clean}`).to(raw).emit('call_ended', {
         endedBy: currentUserId
       });
 
