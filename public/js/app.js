@@ -880,6 +880,17 @@ function initSocket() {
       }
     } else if (data.status === 'offline') {
       state.onlineUserIds = state.onlineUserIds.filter(id => String(id) !== String(data.userId));
+      if (state.activeContact && (String(state.activeContact.id) === String(data.userId) || String(state.activeContact.id).replace(/^admin_/, '') === String(data.userId).replace(/^admin_/, ''))) {
+        if (data.lastActive) state.activeContact.last_active_at = data.lastActive;
+        if (data.privacyLastSeen) state.activeContact.privacy_last_seen = data.privacyLastSeen;
+      }
+      if (Array.isArray(state.contacts)) {
+        const targetC = state.contacts.find(c => String(c.id) === String(data.userId) || String(c.id).replace(/^admin_/, '') === String(data.userId).replace(/^admin_/, ''));
+        if (targetC) {
+          if (data.lastActive) targetC.last_active_at = data.lastActive;
+          if (data.privacyLastSeen) targetC.privacy_last_seen = data.privacyLastSeen;
+        }
+      }
     }
     updateActiveContactStatus();
     updateOnlineIndicatorsInLists(data.userId, data.status === 'online');
@@ -6340,6 +6351,45 @@ function selectContact(contact) {
   loadPinnedMessageForActiveChat();
 }
 
+function formatLastActiveText(rawTimestamp, privacySetting = 'contacts', contactId = null) {
+  if (!rawTimestamp || privacySetting === 'nobody') return '';
+
+  if (privacySetting === 'contacts' && contactId) {
+    const targetClean = String(contactId).replace(/^admin_/, '');
+    const isContact = Array.isArray(state.contacts) && state.contacts.some(c => {
+      const cClean = String(c.id || '').replace(/^admin_/, '');
+      return cClean === targetClean;
+    });
+    if (!isContact) return '';
+  }
+
+  const d = safeParseDate(rawTimestamp);
+  if (!d || isNaN(d.getTime())) return '';
+
+  const now = new Date();
+  const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const isToday = d.getDate() === now.getDate() &&
+                  d.getMonth() === now.getMonth() &&
+                  d.getFullYear() === now.getFullYear();
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday = d.getDate() === yesterday.getDate() &&
+                      d.getMonth() === yesterday.getMonth() &&
+                      d.getFullYear() === yesterday.getFullYear();
+
+  if (isToday) {
+    return `En ligne aujourd'hui à ${timeStr}`;
+  } else if (isYesterday) {
+    return `En ligne hier à ${timeStr}`;
+  } else {
+    const dayStr = String(d.getDate()).padStart(2, '0');
+    const monthStr = String(d.getMonth() + 1).padStart(2, '0');
+    return `En ligne le ${dayStr}/${monthStr} à ${timeStr}`;
+  }
+}
+
 function updateActiveContactStatus() {
   const dotEl = document.getElementById('active-contact-status-dot');
   const statusEl = document.getElementById('active-contact-status');
@@ -6350,6 +6400,7 @@ function updateActiveContactStatus() {
     if (statusEl) {
       statusEl.textContent = '';
       statusEl.style.display = 'none';
+      statusEl.className = '';
     }
     return;
   }
@@ -6357,9 +6408,27 @@ function updateActiveContactStatus() {
   const isOnline = Boolean(state.onlineUserIds && state.onlineUserIds.includes(state.activeContact.id));
   dotEl.className = `status-dot-overlay ${isOnline ? 'online' : 'offline'}`;
   dotEl.removeAttribute('title');
+
   if (statusEl && state.activeContact && !statusEl.dataset.isTyping) {
-    statusEl.textContent = '';
-    statusEl.style.display = 'none';
+    if (isOnline) {
+      statusEl.textContent = 'En ligne';
+      statusEl.style.display = 'inline-flex';
+      statusEl.className = 'active-contact-online-status';
+    } else {
+      const lastActiveRaw = state.activeContact.last_active_at || state.activeContact.lastActive;
+      const privacy = state.activeContact.privacy_last_seen || state.activeContact.privacyLastSeen || 'contacts';
+
+      const formatted = formatLastActiveText(lastActiveRaw, privacy, state.activeContact.id);
+      if (formatted) {
+        statusEl.textContent = formatted;
+        statusEl.style.display = 'inline-flex';
+        statusEl.className = 'active-contact-lastseen-status';
+      } else {
+        statusEl.textContent = '';
+        statusEl.style.display = 'none';
+        statusEl.className = '';
+      }
+    }
   }
 }
 
@@ -13465,6 +13534,11 @@ window.openUserProfileModal = function() {
   const nameInput = document.getElementById('input-profile-displayname');
   if (nameInput) nameInput.value = displayName;
 
+  const privacySelect = document.getElementById('select-profile-privacy-last-seen');
+  if (privacySelect) {
+    privacySelect.value = state.user.privacyLastSeen || state.user.privacy_last_seen || 'contacts';
+  }
+
   const usernameEl = document.getElementById('profile-display-username');
   if (usernameEl) usernameEl.textContent = `@${username}`;
 
@@ -13631,12 +13705,15 @@ window.saveUserProfile = async function() {
       }
     }
 
-    // 2. Update display name if changed
-    if (newName !== (state.user.displayName || state.user.username)) {
+    const privacySelect = document.getElementById('select-profile-privacy-last-seen');
+    const newPrivacy = privacySelect ? privacySelect.value : 'contacts';
+
+    // 2. Update display name or privacy if changed
+    if (newName !== (state.user.displayName || state.user.username) || newPrivacy !== (state.user.privacyLastSeen || state.user.privacy_last_seen || 'contacts')) {
       const profRes = await authFetch('/api/user/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: newName })
+        body: JSON.stringify({ displayName: newName, privacyLastSeen: newPrivacy })
       });
       if (!profRes.ok) {
         const err = await profRes.json().catch(() => ({}));
@@ -13646,6 +13723,8 @@ window.saveUserProfile = async function() {
 
     // 3. Update local state
     state.user.displayName = newName;
+    state.user.privacyLastSeen = newPrivacy;
+    state.user.privacy_last_seen = newPrivacy;
     state.user.avatarUrl = updatedAvatarUrl;
     state.user.avatar_url = updatedAvatarUrl;
     localStorage.setItem('digicom_user', JSON.stringify(state.user));

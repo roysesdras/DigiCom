@@ -141,6 +141,12 @@ async function initTables() {
   try {
     await run(`ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT NULL`);
   } catch (e) {}
+  try {
+    await run(`ALTER TABLE users ADD COLUMN last_active_at DATETIME DEFAULT NULL`);
+  } catch (e) {}
+  try {
+    await run(`ALTER TABLE users ADD COLUMN privacy_last_seen TEXT DEFAULT 'contacts'`);
+  } catch (e) {}
   await run(`
     CREATE TABLE IF NOT EXISTS password_reset_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -428,11 +434,11 @@ async function getUserByUsername(username) {
 }
 
 async function getUserById(id) {
-  return await get(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, COALESCE(hide_push_content, 0) as hide_push_content, created_at FROM users WHERE id = ?`, [id]);
+  return await get(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, COALESCE(hide_push_content, 0) as hide_push_content, last_active_at, COALESCE(privacy_last_seen, 'contacts') as privacy_last_seen, created_at FROM users WHERE id = ?`, [id]);
 }
 
 async function getAllUsers() {
-  return await all(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, COALESCE(hide_push_content, 0) as hide_push_content, created_at FROM users ORDER BY created_at ASC`);
+  return await all(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, COALESCE(hide_push_content, 0) as hide_push_content, last_active_at, COALESCE(privacy_last_seen, 'contacts') as privacy_last_seen, created_at FROM users ORDER BY created_at ASC`);
 }
 
 async function updateUserAvatar(id, avatarUrl) {
@@ -440,11 +446,20 @@ async function updateUserAvatar(id, avatarUrl) {
   return await getUserById(id);
 }
 
-async function updateUserProfile(id, { displayName }) {
+async function updateUserProfile(id, { displayName, privacyLastSeen }) {
   if (displayName !== undefined && displayName !== null) {
     await run(`UPDATE users SET display_name = ? WHERE id = ?`, [String(displayName).trim(), id]);
   }
+  if (privacyLastSeen !== undefined && privacyLastSeen !== null) {
+    const valid = ['contacts', 'everyone', 'nobody'].includes(privacyLastSeen) ? privacyLastSeen : 'contacts';
+    await run(`UPDATE users SET privacy_last_seen = ? WHERE id = ?`, [valid, id]);
+  }
   return await getUserById(id);
+}
+
+async function updateUserLastActive(id) {
+  if (!id) return;
+  await run(`UPDATE users SET last_active_at = CURRENT_TIMESTAMP WHERE id = ?`, [id]);
 }
 
 async function updateUser(id, { username, displayName, passwordHash, role }) {
@@ -1963,6 +1978,7 @@ module.exports = {
   getMessageContext,
   updateUserAvatar,
   updateUserProfile,
+  updateUserLastActive,
   updateSalonAvatar,
   initTables
 };

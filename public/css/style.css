@@ -914,6 +914,11 @@ body {
   line-height: 1.2;
 }
 
+#active-contact-status.active-contact-lastseen-status {
+  color: #8696a0;
+  font-weight: 500;
+}
+
 /* Support SOS Context Header Bar (Option A) */
 .chat-support-context-bar {
   display: flex;

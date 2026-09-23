@@ -2966,6 +2966,18 @@
             </div>
           </div>
 
+          <div class="profile-form-group" style="margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid rgba(255,255,255,0.08);">
+            <label for="select-profile-privacy-last-seen" style="font-weight: 600;">Visibilité de ma présence ("En ligne le...")</label>
+            <div class="profile-input-wrapper" style="margin-top: 0.35rem;">
+              <select id="select-profile-privacy-last-seen" class="form-input-clean" style="cursor: pointer; width: 100%; background: #111b21; color: #f8fafc; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.88rem;">
+                <option value="contacts" selected>Mes contacts uniquement (Par défaut)</option>
+                <option value="everyone">Tout le monde</option>
+                <option value="nobody">Personne (Mode Anonyme)</option>
+              </select>
+            </div>
+            <small class="profile-field-hint" style="display: block; margin-top: 0.35rem; color: #8696a0; font-size: 0.78rem;">Définit qui peut voir votre heure de dernière connexion lorsqu'elle s'affiche sous votre nom.</small>
+          </div>
+
           <div class="profile-footer-actions">
             <button type="button" class="btn-cancel" onclick="window.closeUserProfileModal()">Fermer</button>
             <button type="button" class="btn-submit" id="btn-save-profile" onclick="window.saveUserProfile()">

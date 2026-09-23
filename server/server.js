@@ -3732,15 +3732,19 @@ app.delete('/api/salons/:id/avatar', authenticateToken, async (req, res) => {
 
 app.put('/api/user/profile', authenticateToken, async (req, res) => {
   try {
-    const { displayName } = req.body || {};
+    const { displayName, privacyLastSeen } = req.body || {};
     if (!displayName || !displayName.trim()) {
       return res.status(400).json({ error: 'Le nom d\'affichage ne peut pas être vide.' });
     }
-    const updatedUser = await db.updateUserProfile(req.user.id, { displayName: displayName.trim().substring(0, 50) });
+    const updatedUser = await db.updateUserProfile(req.user.id, {
+      displayName: displayName.trim().substring(0, 50),
+      privacyLastSeen
+    });
     io.emit('user_updated', {
       userId: req.user.id,
       displayName: updatedUser.display_name,
-      avatarUrl: updatedUser.avatar_url
+      avatarUrl: updatedUser.avatar_url,
+      privacyLastSeen: updatedUser.privacy_last_seen
     });
     res.json({ success: true, user: updatedUser });
   } catch (err) {
@@ -4041,6 +4045,7 @@ io.on('connection', (socket) => {
       onlineUsers.set(verifiedUser.id, new Set());
     }
     onlineUsers.get(verifiedUser.id).add(socket.id);
+    db.updateUserLastActive(verifiedUser.id).catch(() => {});
 
     const rawUid = String(verifiedUser.id);
     const cleanUid = rawUid.replace(/^(user_|admin_)/, '');
@@ -4764,14 +4769,25 @@ io.on('connection', (socket) => {
       userSockets.delete(socket.id);
       if (userSockets.size === 0) {
         onlineUsers.delete(targetUserId);
-        io.emit('presence_delta', {
-          userId: targetUserId,
-          status: 'offline'
-        });
-        io.emit('presence_update', {
-          userId: targetUserId,
-          status: 'offline',
-          onlineUserIds: Array.from(onlineUsers.keys())
+        db.updateUserLastActive(targetUserId).then(async () => {
+          const userObj = await db.getUserById(targetUserId);
+          const nowIso = new Date().toISOString();
+          const lastActive = userObj ? (userObj.last_active_at || nowIso) : nowIso;
+          const privacy = userObj ? (userObj.privacy_last_seen || 'contacts') : 'contacts';
+
+          io.emit('presence_delta', {
+            userId: targetUserId,
+            status: 'offline',
+            lastActive: lastActive,
+            privacyLastSeen: privacy
+          });
+          io.emit('presence_update', {
+            userId: targetUserId,
+            status: 'offline',
+            onlineUserIds: Array.from(onlineUsers.keys())
+          });
+        }).catch(() => {
+          io.emit('presence_delta', { userId: targetUserId, status: 'offline' });
         });
       }
     } else {
