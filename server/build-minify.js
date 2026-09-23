@@ -135,13 +135,6 @@ async function buildMinifiedAssets() {
     console.log(`  [DEBUGGER] eruda.min.js pre-compressed (${erudaCode.length} bytes)`);
   }
 
-  // 3.3 Pre-compress public/js/livekit-client.umd.min.js
-  const livekitClientPath = path.join(PUBLIC_DIR, 'js/livekit-client.umd.min.js');
-  if (fs.existsSync(livekitClientPath)) {
-    const livekitClientCode = fs.readFileSync(livekitClientPath);
-    precompressFile(livekitClientPath, livekitClientCode);
-    console.log(`  [LIVEKIT] livekit-client.umd.min.js pre-compressed (${livekitClientCode.length} bytes)`);
-  }
 
   // 4. WebP Image Optimization
   if (fs.existsSync(IMG_DIR)) {
