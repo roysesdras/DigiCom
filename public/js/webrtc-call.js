@@ -253,14 +253,30 @@
     } catch (e) {}
   }
 
+  function formatOpusSdp(sdp) {
+    if (!sdp) return sdp;
+    return sdp.replace(/a=fmtp:(\d+)\s+(.+)/g, (match, payloadType, params) => {
+      if (sdp.includes(`a=rtpmap:${payloadType} opus/48000`)) {
+        let newParams = params;
+        if (!newParams.includes('useinbandfec=')) newParams += ';useinbandfec=1';
+        if (!newParams.includes('usedtx=')) newParams += ';usedtx=1';
+        if (!newParams.includes('minptime=')) newParams += ';minptime=10';
+        return `a=fmtp:${payloadType} ${newParams}`;
+      }
+      return match;
+    });
+  }
+
   function attachRemoteStream(stream) {
     remoteStream = stream;
     const remoteAudioEl = document.getElementById('remote-audio');
     if (remoteAudioEl) {
       try {
-        remoteAudioEl.srcObject = stream;
+        if (remoteAudioEl.srcObject !== stream) {
+          remoteAudioEl.srcObject = stream;
+        }
         remoteAudioEl.muted = false;
-        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.85;
+        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.65;
         const playPromise = remoteAudioEl.play();
         if (playPromise !== undefined) {
           playPromise.then(() => {
@@ -268,6 +284,9 @@
           }).catch((e) => {
             console.warn('[-] Reprise audio tactile requise:', e);
             const resumeOnTouch = () => {
+              if (window.callAudioContext && window.callAudioContext.state === 'suspended') {
+                window.callAudioContext.resume().catch(() => {});
+              }
               remoteAudioEl.play().catch(() => {});
               document.removeEventListener('touchstart', resumeOnTouch);
               document.removeEventListener('click', resumeOnTouch);
@@ -281,7 +300,7 @@
       }
     }
 
-    // Double pontage WebAudio garanti pour haut-parleur et haut volume sur smartphone
+    // WebAudio Gain Boost to ensure mobile speaker output & volume control
     try {
       if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -301,7 +320,7 @@
         }
         const source = window.callAudioContext.createMediaStreamSource(stream);
         const gainNode = window.callAudioContext.createGain();
-        gainNode.gain.value = isSpeakerOn ? 1.0 : 0.85;
+        gainNode.gain.value = isSpeakerOn ? 2.2 : 1.0;
         source.connect(gainNode);
         gainNode.connect(window.callAudioContext.destination);
         window.callAudioSourceNode = source;
@@ -369,13 +388,17 @@
         playHangupTone();
         setTimeout(() => { cleanupCall(); }, 800);
       } else if (peerConnection.iceConnectionState === 'disconnected') {
-        if (timerEl) timerEl.textContent = 'Reconnexion...';
+        if (timerEl) timerEl.textContent = 'Reconnexion (4G)...';
+        console.log('[*] Tendance déconnexion ICE. Tentative de relance ICE Restart...');
+        if (peerConnection && typeof peerConnection.restartIce === 'function') {
+          try { peerConnection.restartIce(); } catch (e) {}
+        }
         setTimeout(() => {
           if (peerConnection && (peerConnection.iceConnectionState === 'disconnected' || peerConnection.iceConnectionState === 'failed')) {
             console.log('[*] Delai reconnexion ICE depasse. Fermeture de l\'appel.');
             cleanupCall();
           }
-        }, 3500);
+        }, 5000);
       }
     };
 
@@ -550,6 +573,9 @@
         offerToReceiveAudio: true,
         offerToReceiveVideo: false
       });
+      if (offer && offer.sdp) {
+        offer.sdp = formatOpusSdp(offer.sdp);
+      }
       await pc.setLocalDescription(offer);
       currentCall.offer = offer;
 
@@ -649,6 +675,9 @@
       }
 
       const answer = await pc.createAnswer();
+      if (answer && answer.sdp) {
+        answer.sdp = formatOpusSdp(answer.sdp);
+      }
       await pc.setLocalDescription(answer);
 
       // Envoi de la reponse SDP a l'appelant
@@ -813,7 +842,7 @@
       labelSpeaker.style.color = isSpeakerOn ? '#34d399' : '#94a3b8';
     }
 
-    const targetVol = isSpeakerOn ? 1.0 : 0.65;
+    const targetVol = isSpeakerOn ? 1.0 : 0.45;
     if (remoteAudio) {
       remoteAudio.volume = targetVol;
 
@@ -829,23 +858,12 @@
         } catch (e) {
           console.warn('[-] Erreur setSinkId:', e);
         }
-      } else if (navigator.mediaDevices && typeof navigator.mediaDevices.selectAudioOutput === 'function') {
-        try {
-          const selected = await navigator.mediaDevices.selectAudioOutput();
-          if (selected && selected.deviceId) {
-            await remoteAudio.setSinkId(selected.deviceId);
-          }
-        } catch (e) {}
       }
-    }
-
-    if (window.callAudioGainNode) {
-      window.callAudioGainNode.gain.value = targetVol;
     }
 
     const audioEl = document.getElementById('diag-audio-status');
     if (audioEl) {
-      audioEl.textContent = isSpeakerOn ? 'Mains-libres (Haut-parleur)' : 'Écouteur standard';
+      audioEl.textContent = isSpeakerOn ? 'Mains-libres (Haut-parleur)' : 'Écouteur d\'oreille';
       audioEl.style.color = isSpeakerOn ? '#34d399' : '#38bdf8';
     }
   }
@@ -1038,6 +1056,22 @@
     document.addEventListener('DOMContentLoaded', setupUIListeners);
   } else {
     setupUIListeners();
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+    navigator.mediaDevices.addEventListener('devicechange', async () => {
+      console.log('[*] Changement de périphérique audio détecté (Bluetooth / Casque).');
+      const remoteAudio = document.getElementById('remote-audio');
+      if (remoteAudio && typeof remoteAudio.setSinkId === 'function') {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const audioOutputs = devices.filter((d) => d.kind === 'audiooutput');
+          if (audioOutputs.length > 1) {
+            await remoteAudio.setSinkId(audioOutputs[audioOutputs.length - 1].deviceId);
+          }
+        } catch (e) {}
+      }
+    });
   }
 
   window.cleanupWebRTCCall = cleanupCall;

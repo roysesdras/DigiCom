@@ -130,6 +130,9 @@ async function initTables() {
     await run(`ALTER TABLE messages ADD COLUMN is_edited INTEGER DEFAULT 0`);
   } catch (e) {}
   try {
+    await run(`ALTER TABLE messages ADD COLUMN reactions TEXT DEFAULT NULL`);
+  } catch (e) {}
+  try {
     await run(`ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0`);
   } catch (e) {}
   try {
@@ -690,6 +693,38 @@ async function editMessage(messageId, senderId, newContent) {
     [newContent, messageId]
   );
   return await get('SELECT * FROM messages WHERE id = ?', [messageId]);
+}
+
+async function toggleMessageReaction(messageId, userId, userName, emoji) {
+  const msg = await get('SELECT * FROM messages WHERE id = ?', [messageId]);
+  if (!msg) throw new Error('Message non trouvé');
+
+  let reactionsObj = {};
+  if (msg.reactions) {
+    try {
+      reactionsObj = JSON.parse(msg.reactions);
+    } catch (e) {
+      reactionsObj = {};
+    }
+  }
+
+  // If user already reacted with the exact same emoji, remove it (toggle off)
+  if (reactionsObj[userId] && reactionsObj[userId].emoji === emoji) {
+    delete reactionsObj[userId];
+  } else {
+    // Add/Update user's reaction
+    reactionsObj[userId] = { emoji, userName, timestamp: new Date().toISOString() };
+  }
+
+  const updatedReactionsJson = Object.keys(reactionsObj).length > 0 ? JSON.stringify(reactionsObj) : null;
+  await run(`UPDATE messages SET reactions = ? WHERE id = ?`, [updatedReactionsJson, messageId]);
+
+  return {
+    messageId,
+    reactions: reactionsObj,
+    reactionsJson: updatedReactionsJson,
+    msg
+  };
 }
 
 async function getDirectMessages(userA, userB, userRole = 'family', limit = 20, before = null) {
@@ -1884,6 +1919,7 @@ module.exports = {
   softDeleteMessage,
   hardDeleteMessage,
   editMessage,
+  toggleMessageReaction,
   getSupportConversations,
   markSupportMessagesAsRead,
   clearSupportMessages,

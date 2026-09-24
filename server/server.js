@@ -1669,8 +1669,9 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
           pushService.sendNotificationToUser(m.id, {
             title: isAssigned ? `Tâche assignée dans #${salonName}` : `Nouvelle Tâche dans #${salonName}`,
             body: isAssigned ? `${creatorName} vous a assigné la tâche : "${title.trim()}"` : `${creatorName} a créé la tâche : "${title.trim()}" (Assignée à: ${assignedName})`,
-            icon: '/img/icon-192.png',
-            data: { url: `/?salon=${id}`, channel: 'salon', salonId: id }
+            icon: '/img/icon-192.webp',
+            tag: `salon-${id}-task-${taskId}`,
+            data: { url: `/?salon=${id}`, channel: 'salon', salonId: id, taskId: taskId }
           }).catch(e => console.error('[-] Push error for task:', e));
         }
       });
@@ -1732,8 +1733,9 @@ app.put('/api/salons/:id/tasks/:taskId', authenticateToken, requireSalonMember, 
           pushService.sendNotificationToUser(m.id, {
             title: `Tâche mise à jour dans #${salonName}`,
             body: `${changerName} a passé "${task.title}" à ${statusLabels[status] || status}`,
-            icon: '/img/icon-192.png',
-            data: { url: `/?salon=${id}`, channel: 'salon', salonId: id }
+            icon: '/img/icon-192.webp',
+            tag: `salon-${id}-task-${taskId}`,
+            data: { url: `/?salon=${id}`, channel: 'salon', salonId: id, taskId: taskId }
           }).catch(e => console.error('[-] Push error for task status update:', e));
         }
       });
@@ -3205,6 +3207,7 @@ app.post('/api/subscribe', authenticateToken, async (req, res) => {
       p256dh: subscription.keys.p256dh,
       auth: subscription.keys.auth
     });
+    pushService.invalidateUserCache(subUserId);
 
     res.json({ success: true });
   } catch (err) {
@@ -3218,6 +3221,7 @@ app.post('/api/unsubscribe', async (req, res) => {
     const { endpoint } = req.body || {};
     if (endpoint) {
       await db.deleteSubscriptionByEndpoint(endpoint);
+      pushService.invalidateAllPushCache();
     }
     res.json({ success: true });
   } catch (err) {
@@ -4480,6 +4484,92 @@ io.on('connection', (socket) => {
       }
     } catch (e) {
       console.error('[-] Error handling edit_message socket event:', e);
+    }
+  });
+
+  // Message Emoji Reaction via Realtime Socket
+  socket.on('message_reaction', async (data) => {
+    try {
+      const { messageId, emoji } = data || {};
+      if (!messageId || !emoji) return;
+
+      const userId = currentUser ? currentUser.id : socket.userId;
+      const userName = currentUser ? (currentUser.displayName || currentUser.username) : 'Membre';
+      if (!userId) return;
+
+      const result = await db.toggleMessageReaction(messageId, userId, userName, emoji);
+      const { msg, reactions } = result;
+
+      const payload = {
+        messageId,
+        id: messageId,
+        reactions,
+        reactionsJson: result.reactionsJson,
+        reactedBy: userId,
+        emoji
+      };
+
+      // Broadcast reaction update in real time
+      if (msg.channel_type === 'salon') {
+        io.to(`salon_${msg.receiver_id}`).emit('message_reaction_updated', payload);
+      } else {
+        io.to(`user_${msg.sender_id}`).emit('message_reaction_updated', payload);
+        if (msg.receiver_id) {
+          io.to(`user_${msg.receiver_id}`).emit('message_reaction_updated', payload);
+        }
+      }
+
+      // ---------------- PUSH NOTIFICATION DISPATCH ----------------
+      let snippet = 'message';
+      if (typeof msg.content === 'string') {
+        try {
+          const parsed = JSON.parse(msg.content);
+          snippet = parsed.text || msg.content;
+        } catch (e) {
+          snippet = msg.content;
+        }
+      }
+      snippet = snippet.substring(0, 40);
+
+      if (msg.channel_type === 'salon') {
+        // In Salon: Notify the author of the message if the reactor is not the author
+        const authorId = msg.sender_id;
+        if (authorId && String(authorId) !== String(userId) && pushService && typeof pushService.sendNotificationToUser === 'function') {
+          const salonObj = await db.getSalonById(msg.receiver_id);
+          const salonName = salonObj ? salonObj.name : 'Salon';
+          pushService.sendNotificationToUser(authorId, {
+            title: `${userName} a réagi ${emoji} dans ${salonName}`,
+            body: `Réaction ${emoji} sur : "${snippet}"`,
+            url: `/?salon=${encodeURIComponent(msg.receiver_id)}&msg=${encodeURIComponent(messageId)}`,
+            icon: '/img/pwa-icon-192.png',
+            tag: `reaction-${messageId}`,
+            data: {
+              salonId: msg.receiver_id,
+              messageId: messageId,
+              senderId: userId
+            }
+          }).catch(err => console.error('[-] Push error on salon reaction:', err));
+        }
+      } else {
+        // Private Direct Chat: Notify the recipient
+        const targetUserId = (String(msg.sender_id) === String(userId)) ? msg.receiver_id : msg.sender_id;
+        if (targetUserId && String(targetUserId) !== String(userId) && pushService && typeof pushService.sendNotificationToUser === 'function') {
+          pushService.sendNotificationToUser(targetUserId, {
+            title: `${userName} a réagi ${emoji}`,
+            body: `Réaction ${emoji} sur : "${snippet}"`,
+            url: `/?contact=${encodeURIComponent(userId)}&msg=${encodeURIComponent(messageId)}`,
+            icon: '/img/pwa-icon-192.png',
+            tag: `reaction-${messageId}`,
+            data: {
+              contactId: userId,
+              senderId: userId,
+              messageId: messageId
+            }
+          }).catch(err => console.error('[-] Push error on direct reaction:', err));
+        }
+      }
+    } catch (e) {
+      console.error('[-] Error handling message_reaction socket event:', e);
     }
   });
 

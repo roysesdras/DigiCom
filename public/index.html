@@ -32,8 +32,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="dns-prefetch" href="https://meet.digiroys.com">
     <link rel="preconnect" href="https://meet.digiroys.com" crossorigin>
-    <link rel="preload" href="/css/style.min.css?v=1320" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1320">
+    <link rel="preload" href="/css/style.min.css?v=1360" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1360">
   </head>
 
   <body>
@@ -867,51 +867,73 @@
 
     </div>
 
-    <!-- MODAL: WhatsApp-style Message Action Sheet (Long-press / click) -->
+    <!-- MODAL: WhatsApp/iOS Glassmorphism Action Sheet (Long-press / click) -->
     <div class="msg-context-modal" id="msg-context-modal" style="display: none;">
       <div class="msg-context-sheet">
-        <div class="msg-context-item" id="ctx-action-reply">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 17 4 12 9 7"></polyline>
-            <path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>
-          </svg>
-          <span>Répondre</span>
+        <div class="sheet-grab-handle"></div>
+
+        <!-- Quick Emoji Reactions Bar -->
+        <div class="ctx-reaction-bar" id="ctx-reaction-bar">
+          <button type="button" class="ctx-emoji-btn" data-emoji="👍">👍</button>
+          <button type="button" class="ctx-emoji-btn" data-emoji="❤️">❤️</button>
+          <button type="button" class="ctx-emoji-btn" data-emoji="😂">😂</button>
+          <button type="button" class="ctx-emoji-btn" data-emoji="😮">😮</button>
+          <button type="button" class="ctx-emoji-btn" data-emoji="😢">😢</button>
+          <button type="button" class="ctx-emoji-btn" data-emoji="🙏">🙏</button>
+          <button type="button" class="ctx-emoji-btn" data-emoji="🔥">🔥</button>
         </div>
-        <div class="msg-context-item" id="ctx-action-copy">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-          </svg>
-          <span>Copier</span>
+
+        <!-- Message Preview Snippet Header -->
+        <div class="ctx-msg-preview-card" id="ctx-msg-preview-card">
+          <div class="ctx-msg-sender" id="ctx-msg-sender">Contact</div>
+          <div class="ctx-msg-text" id="ctx-msg-text">Aperçu du message...</div>
         </div>
-        <div class="msg-context-item" id="ctx-action-edit" style="display: none;">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-          </svg>
-          <span>Modifier</span>
+
+        <!-- Actions List -->
+        <div class="ctx-actions-list">
+          <div class="msg-context-item copy" id="ctx-action-copy">
+            <div class="ctx-icon-badge copy">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </div>
+            <span>Copier</span>
+          </div>
+
+          <div class="msg-context-item edit" id="ctx-action-edit" style="display: none;">
+            <div class="ctx-icon-badge edit">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+              </svg>
+            </div>
+            <span>Modifier</span>
+          </div>
+
+          <div class="msg-context-item pin" id="ctx-action-pin" style="display: none;">
+            <div class="ctx-icon-badge pin">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="17" x2="12" y2="22"></line>
+                <path d="M5 17h14l-1.5-6H6.5L5 17z"></path>
+                <path d="M9 11V4a3 3 0 0 1 6 0v7"></path>
+              </svg>
+            </div>
+            <span>Épingler le message</span>
+          </div>
+
+          <div class="msg-context-item delete" id="ctx-action-delete" style="display: none;">
+            <div class="ctx-icon-badge delete">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              </svg>
+            </div>
+            <span>Supprimer</span>
+          </div>
         </div>
-        <div class="msg-context-item" id="ctx-action-pin" style="display: none;">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" y1="17" x2="12" y2="22"></line>
-            <path d="M5 17h14l-1.5-6H6.5L5 17z"></path>
-            <path d="M9 11V4a3 3 0 0 1 6 0v7"></path>
-          </svg>
-          <span>Épingler le message</span>
-        </div>
-        <div class="msg-context-item delete" id="ctx-action-delete" style="display: none;">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-          </svg>
-          <span>Supprimer</span>
-        </div>
-        <div class="msg-context-cancel" id="ctx-action-cancel">Annuler</div>
+
+        <button type="button" class="msg-context-cancel" id="ctx-action-cancel">Annuler</button>
       </div>
     </div>
 
@@ -2061,7 +2083,7 @@
     <!-- MODAL: Active Direct Call Screen (100% Pure WebRTC Native WhatsApp Engine) -->
     <div class="modal-backdrop modal-call-backdrop" id="active-call-modal" style="display: none;">
       <div class="active-call-container whatsapp-call-screen" id="active-call-container">
-        <audio id="remote-audio" autoplay playsinline style="width: 1px; height: 1px; opacity: 0.01; pointer-events: none;"></audio>
+        <audio id="remote-audio" autoplay playsinline style="display: none;"></audio>
 
         <!-- Top Status Bar -->
         <div class="call-screen-topbar">
@@ -3121,11 +3143,11 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1320" defer></script>
-    <script src="/js/idb-store.min.js?v=1320" defer></script>
-    <script src="/js/push-client.min.js?v=1320" defer></script>
-    <script src="/js/webrtc-call.min.js?v=1320" defer></script>
-    <script src="/js/app.min.js?v=1320" defer></script>
+    <script src="/socket.io/socket.io.js?v=1360" defer></script>
+    <script src="/js/idb-store.min.js?v=1360" defer></script>
+    <script src="/js/push-client.min.js?v=1360" defer></script>
+    <script src="/js/webrtc-call.min.js?v=1360" defer></script>
+    <script src="/js/app.min.js?v=1360" defer></script>
   </body>
 
 </html>

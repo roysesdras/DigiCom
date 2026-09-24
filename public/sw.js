@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1320';
+const CACHE_NAME = 'digicom-pwa-v1360';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -258,8 +258,11 @@ self.addEventListener('push', (event) => {
   const isCall = payloadData.type === 'call_incoming' || payloadData.callerId;
   const isAnnouncement = payloadData.type === 'admin_announcement';
 
-  if (isCall) {
-    notifTag = 'digicom-call-incoming';
+  if (data.tag) {
+    notifTag = data.tag;
+  } else if (isCall) {
+    const callerKey = payloadData.callerId || payloadData.contactId || payloadData.senderId || 'call';
+    notifTag = 'digicom-call-' + callerKey;
   } else if (isAnnouncement) {
     notifTag = 'digicom-announcement-' + (payloadData.announcementId || Date.now());
   } else if (payloadData.salonId || data.salonId) {
@@ -268,19 +271,21 @@ self.addEventListener('push', (event) => {
     notifTag = 'contact-' + (payloadData.contactId || payloadData.senderId || data.contactId);
   }
 
-  // Log incoming push notification to server
-  try {
-    fetch('/api/client-log', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        level: 'info',
-        tag: 'SW_PUSH',
-        message: `Push received: ${data.title || 'DigiCom'} -> ${data.body || ''}`,
-        data: payloadData
-      })
-    }).catch(() => {});
-  } catch (e) {}
+  // Log incoming push notification to server (detached background execution for zero latency)
+  setTimeout(() => {
+    try {
+      fetch('/api/client-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          level: 'info',
+          tag: 'SW_PUSH',
+          message: `Push received: ${data.title || 'DigiCom'} -> ${data.body || ''}`,
+          data: payloadData
+        })
+      }).catch(() => {});
+    } catch (e) {}
+  }, 0);
 
   event.waitUntil((async () => {
     // Only suppress push if user is ACTIVELY FOCUSED in the exact same chat right now
@@ -576,16 +581,13 @@ self.addEventListener('notificationclick', (event) => {
           } catch (e) {}
         }
 
-        // 3. Focus and Navigate existing client to the target conversation
+        // 3. Focus existing client tab directly (no background reload)
         const targetClient = matchingClients.find(c => c.focused) || matchingClients[0];
-        if (targetClient) {
-          if ('navigate' in targetClient) {
-            try {
-              await targetClient.navigate(targetUrl);
-            } catch (e) {}
-          }
-          if ('focus' in targetClient) {
-            return targetClient.focus();
+        if (targetClient && 'focus' in targetClient) {
+          try {
+            await targetClient.focus();
+          } catch (e) {
+            console.warn('[-] SW focus client error:', e);
           }
         }
         return;

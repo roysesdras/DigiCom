@@ -579,7 +579,7 @@ async function initAppInterface() {
 function highlightAndScrollMessage(messageId) {
   if (!messageId) return;
   let attempts = 0;
-  const maxAttempts = 15;
+  const maxAttempts = 25;
 
   const checkAndScroll = () => {
     const el = document.getElementById(messageId) || 
@@ -588,13 +588,14 @@ function highlightAndScrollMessage(messageId) {
                document.querySelector(`[data-msg-id="${messageId}"]`);
 
     if (el) {
+      const bubble = el.querySelector('.msg-bubble') || el;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.classList.remove('highlight-message');
-      void el.offsetWidth; // Force CSS reflow
-      el.classList.add('highlight-message');
+      bubble.classList.remove('highlight-message');
+      void bubble.offsetWidth; // Force CSS reflow
+      bubble.classList.add('highlight-message');
       setTimeout(() => {
-        el.classList.remove('highlight-message');
-      }, 3000);
+        bubble.classList.remove('highlight-message');
+      }, 3500);
     } else if (attempts < maxAttempts) {
       attempts++;
       setTimeout(checkAndScroll, 200);
@@ -1810,6 +1811,12 @@ function initSocket() {
     window.applyMessageEditLocally(messageId, newContent, data.is_edited || data.isEdited || 1, data.edited_at || data.editedAt);
   });
 
+  // Realtime Message Reaction Handler
+  state.socket.on('message_reaction_updated', (data) => {
+    if (!data || !data.messageId) return;
+    window.updateMessageReactionsUI(data.messageId, data.reactions);
+  });
+
   // Admin Audit Notification on Recall
   state.socket.on('message_audit_update', (data) => {
     const msgId = data && data.messageId;
@@ -2255,6 +2262,25 @@ function setupEventListeners() {
     });
   }
 
+  // Quick Emoji Reaction Buttons Handler (WhatsApp/Telegram direct reaction)
+  const reactionBtns = document.querySelectorAll('.ctx-emoji-btn');
+  reactionBtns.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const emoji = btn.dataset.emoji;
+      if (window.currentActiveCtxMessage && window.socket) {
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (err) {}
+        }
+        window.socket.emit('message_reaction', {
+          messageId: window.currentActiveCtxMessage.id,
+          emoji: emoji
+        });
+      }
+      closeMessageContextMenu();
+    });
+  });
+
   if (btnCtxCancel) {
     btnCtxCancel.addEventListener('click', closeMessageContextMenu);
   }
@@ -2400,7 +2426,9 @@ function setupEventListeners() {
       isGestureSwiping = false;
       gestureDirLocked = null;
       hasGestureVibrated = false;
-      activeGestureBubble.style.transition = 'none';
+
+      // Add pressing visual effect immediately
+      activeGestureBubble.classList.add('is-pressing');
 
       gestureIndicatorEl = activeGestureRow.querySelector('.swipe-reply-indicator');
       if (!gestureIndicatorEl) {
@@ -2417,7 +2445,10 @@ function setupEventListeners() {
       gestureLongPressTimer = setTimeout(() => {
         if (activeGestureRow && !isGestureSwiping) {
           if (navigator.vibrate) {
-            try { navigator.vibrate(40); } catch (err) {}
+            try { navigator.vibrate(25); } catch (err) {}
+          }
+          if (activeGestureBubble) {
+            activeGestureBubble.classList.remove('is-pressing');
           }
           openMessageContextMenu(
             activeGestureRow.dataset.msgId || activeGestureRow.id,
@@ -2429,7 +2460,7 @@ function setupEventListeners() {
           activeGestureRow = null;
           activeGestureBubble = null;
         }
-      }, 520);
+      }, 280);
     };
 
     const onGlobalGestureMove = (clientX, clientY) => {
@@ -2439,6 +2470,9 @@ function setupEventListeners() {
 
       if (Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6) {
         clearTimeout(gestureLongPressTimer);
+        if (activeGestureBubble && !isGestureSwiping) {
+          activeGestureBubble.classList.remove('is-pressing');
+        }
       }
 
       if (gestureDirLocked === null) {
@@ -2448,6 +2482,9 @@ function setupEventListeners() {
           clearTimeout(gestureLongPressTimer);
           gestureDirLocked = false;
           isGestureSwiping = true;
+          if (activeGestureBubble) {
+            activeGestureBubble.classList.remove('is-pressing');
+          }
         }
       }
 
@@ -2505,6 +2542,10 @@ function setupEventListeners() {
       const msgId = currentRow.dataset.msgId || currentRow.id;
       const sender = currentRow.dataset.sender;
       const content = currentRow._msgContent;
+
+      if (currentBubble) {
+        currentBubble.classList.remove('is-pressing');
+      }
 
       if (isGestureSwiping) {
         currentBubble.style.transition = 'transform 0.28s cubic-bezier(0.18, 0.89, 0.32, 1.28)';
@@ -6709,6 +6750,24 @@ window.openMessageContextMenu = function(msgId, senderName, content, canDelete, 
   const editBtn = document.getElementById('ctx-action-edit');
   const pinBtn = document.getElementById('ctx-action-pin');
   
+  const senderEl = document.getElementById('ctx-msg-sender');
+  const textEl = document.getElementById('ctx-msg-text');
+
+  let plainText = '';
+  if (typeof content === 'string') {
+    try {
+      const parsed = JSON.parse(content);
+      plainText = parsed.text || content;
+    } catch (e) {
+      plainText = content;
+    }
+  } else if (typeof content === 'object' && content !== null) {
+    plainText = content.text || '';
+  }
+
+  if (senderEl) senderEl.textContent = senderName || 'Contact';
+  if (textEl) textEl.textContent = plainText || 'Message...';
+
   const row = document.getElementById(msgId);
   const isMe = row && row.classList.contains('me');
 
@@ -6736,6 +6795,73 @@ window.closeMessageContextMenu = function() {
   window.currentActiveCtxMessage = null;
   const modal = document.getElementById('msg-context-modal');
   if (modal) modal.style.display = 'none';
+};
+
+window.renderReactionsBadgeHtml = function(reactionsData, msgId) {
+  if (!reactionsData) return '';
+  let reactionsObj = {};
+  if (typeof reactionsData === 'string') {
+    try {
+      reactionsObj = JSON.parse(reactionsData);
+    } catch (e) {
+      reactionsObj = {};
+    }
+  } else if (typeof reactionsData === 'object' && reactionsData !== null) {
+    reactionsObj = reactionsData;
+  }
+
+  const keys = Object.keys(reactionsObj);
+  if (keys.length === 0) return '';
+
+  const emojiCounts = {};
+  keys.forEach(uId => {
+    const r = reactionsObj[uId];
+    if (r && r.emoji) {
+      emojiCounts[r.emoji] = (emojiCounts[r.emoji] || 0) + 1;
+    }
+  });
+
+  const emojiEntries = Object.entries(emojiCounts);
+  if (emojiEntries.length === 0) return '';
+
+  const badgesHtml = emojiEntries.map(([emoji, count]) => {
+    return `<span class="reaction-item">${emoji}${count > 1 ? `<span class="reaction-count">${count}</span>` : ''}</span>`;
+  }).join('');
+
+  return `<div class="msg-reaction-badge" data-msg-id="${escapeHtml(msgId)}" onclick="window.onReactionBadgeClick(event, '${escapeHtml(msgId)}')">${badgesHtml}</div>`;
+};
+
+window.onReactionBadgeClick = function(event, msgId) {
+  if (event) event.stopPropagation();
+  const row = document.getElementById(msgId);
+  if (!row) return;
+  openMessageContextMenu(
+    row.dataset.msgId || row.id,
+    row.dataset.sender || 'Contact',
+    row._msgContent,
+    row.dataset.canDelete === 'true',
+    row.dataset.timestamp
+  );
+};
+
+window.updateMessageReactionsUI = function(msgId, reactionsData) {
+  const row = document.getElementById(msgId);
+  if (!row) return;
+  const bubble = row.querySelector('.msg-bubble');
+  if (!bubble) return;
+
+  let existingBadge = bubble.querySelector('.msg-reaction-badge');
+  const newBadgeHtml = window.renderReactionsBadgeHtml(reactionsData, msgId);
+
+  if (newBadgeHtml) {
+    if (existingBadge) {
+      existingBadge.outerHTML = newBadgeHtml;
+    } else {
+      bubble.insertAdjacentHTML('beforeend', newBadgeHtml);
+    }
+  } else if (existingBadge) {
+    existingBadge.remove();
+  }
 };
 
 function scrollToBottom(smooth = false) {
@@ -7673,6 +7799,7 @@ function createMessageRowElement(msg, isSos = false) {
   }
 
   const bubbleTypeClass = isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass;
+  const reactionsBadgeHtml = typeof window.renderReactionsBadgeHtml === 'function' ? window.renderReactionsBadgeHtml(msg.reactions, msg.id) : '';
 
   row.innerHTML = `
     <span class="msg-sender">${escapeHtml(rawSender)}</span>
@@ -7683,6 +7810,7 @@ function createMessageRowElement(msg, isSos = false) {
         ${quotedReplyHtml}
         ${bodyHtml}
         ${metaHtml}
+        ${reactionsBadgeHtml}
       </div>
     </div>
   `;
@@ -8465,14 +8593,14 @@ async function syncActiveChatToServiceWorker({ contactId = null, salonId = null,
         swTarget = reg ? reg.active : null;
       }
       if (swTarget && typeof swTarget.postMessage === 'function') {
-        if (clear) {
+        if (clear || isVisible === false) {
           swTarget.postMessage({ type: 'CLEAR_ACTIVE_CHAT' });
         } else {
           swTarget.postMessage({
             type: 'SET_ACTIVE_CHAT',
             contactId: contactId ? String(contactId) : null,
             salonId: salonId ? String(salonId) : null,
-            isVisible: isVisible !== false
+            isVisible: true
           });
         }
       }

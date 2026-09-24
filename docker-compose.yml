@@ -23,6 +23,7 @@ services:
       - ./server/server.js:/app/server/server.js
       - ./server/database.js:/app/server/database.js
       - ./server/build-minify.js:/app/server/build-minify.js
+      - ./server/push-service.js:/app/server/push-service.js
       - ./public:/app/public
       - ./widget:/app/widget
       - /root/.ssh/id_ed25519_digicom:/root/.ssh/id_ed25519_digicom:ro

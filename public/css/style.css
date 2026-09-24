@@ -1086,12 +1086,70 @@ body {
   font-size: 1.03125rem;
   line-height: 1.38;
   word-break: break-word;
-  user-select: text;
-  -webkit-user-select: text;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   box-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.4);
   position: relative;
   z-index: 2;
   will-change: transform;
+  transition: transform 0.12s cubic-bezier(0.2, 0, 0, 1), filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.msg-bubble.is-pressing {
+  transform: scale(0.96) !important;
+  filter: brightness(0.9) contrast(1.05);
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* WhatsApp / Telegram Miniature Message Reaction Pill Badge */
+.msg-reaction-badge {
+  position: absolute;
+  bottom: -11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(30, 41, 52, 0.95);
+  border: 1.5px solid #111b21;
+  border-radius: 12px;
+  padding: 1px 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  font-size: 0.82rem;
+  line-height: 1.2;
+  cursor: pointer;
+  z-index: 5;
+  transition: transform 0.15s ease, background 0.15s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.message-row.me .msg-reaction-badge {
+  left: 6px;
+}
+
+.message-row.other .msg-reaction-badge {
+  right: 6px;
+}
+
+.msg-reaction-badge:hover,
+.msg-reaction-badge:active {
+  transform: scale(1.18);
+  background: rgba(40, 54, 68, 0.98);
+}
+
+.reaction-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.reaction-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #8696a0;
+  margin-left: 1px;
 }
 
 .message-row.me .msg-bubble {
@@ -1584,91 +1642,177 @@ body {
 .msg-context-modal {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.82) !important;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(0, 0, 0, 0.75) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   display: none;
   align-items: flex-end;
   justify-content: center;
   z-index: 10000;
-  animation: fadeInModal 0.15s ease;
+  animation: fadeInModal 0.18s ease-out;
 }
 
 .msg-context-sheet {
-  background: #0b141a !important;
-  border: none !important;
-  border-radius: 22px 22px 0 0 !important;
+  background: rgba(15, 23, 30, 0.96) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-bottom: none !important;
+  border-radius: 24px 24px 0 0 !important;
   width: 100%;
   max-width: 480px;
-  padding: 1.25rem 1.25rem 2rem;
-  box-shadow: 0 -10px 50px rgba(0, 0, 0, 0.85) !important;
-  animation: slideUpSheet 0.2s ease forwards;
+  padding: 0.85rem 1.15rem 1.85rem;
+  box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.9) !important;
+  animation: slideUpSheet 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 @keyframes slideUpSheet {
   from {
     transform: translateY(100%);
   }
-
   to {
     transform: translateY(0);
   }
 }
 
+.sheet-grab-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.25);
+  margin: 0.15rem auto 0.2rem;
+}
+
+/* Quick Reaction Bar */
+.ctx-reaction-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  padding: 0.4rem 0.5rem;
+}
+
+.ctx-emoji-btn {
+  background: transparent;
+  border: none;
+  font-size: 1.55rem;
+  line-height: 1;
+  padding: 0.25rem 0.4rem;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.18, 0.89, 0.32, 1.28), background 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ctx-emoji-btn:hover,
+.ctx-emoji-btn:active {
+  transform: scale(1.35);
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* Message Preview Card */
+.ctx-msg-preview-card {
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid #00a884;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ctx-msg-sender {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #00a884;
+}
+
+.ctx-msg-text {
+  font-size: 0.88rem;
+  color: #d1d7db;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Actions List */
+.ctx-actions-list {
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
 .msg-context-item {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  padding: 0.85rem 1rem;
-  border-radius: 12px;
+  gap: 0.9rem;
+  padding: 0.75rem 1rem;
   color: #e9edef !important;
-  font-size: 0.95rem;
+  font-size: 0.96rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
-  border: none !important;
+  transition: background 0.15s ease;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.msg-context-item:last-child {
+  border-bottom: none;
 }
 
 .msg-context-item:hover,
 .msg-context-item:active {
-  background: rgba(255, 255, 255, 0.07) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
 }
 
-.msg-context-item svg {
-  color: #00a884 !important;
+.ctx-icon-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.msg-context-item.delete {
+.ctx-icon-badge.reply { background: rgba(0, 168, 132, 0.18); color: #00a884; }
+.ctx-icon-badge.copy { background: rgba(59, 130, 246, 0.18); color: #3b82f6; }
+.ctx-icon-badge.edit { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
+.ctx-icon-badge.pin { background: rgba(168, 85, 247, 0.18); color: #a855f7; }
+.ctx-icon-badge.delete { background: rgba(239, 68, 68, 0.18); color: #ef4444; }
+
+.msg-context-item.delete span {
   color: #f87171 !important;
-}
-
-.msg-context-item.delete svg {
-  color: #f87171 !important;
-}
-
-.msg-context-item.delete:hover,
-.msg-context-item.delete:active {
-  background: rgba(239, 68, 68, 0.15) !important;
 }
 
 .msg-context-cancel {
-  margin-top: 0.75rem;
-  text-align: center;
-  padding: 0.85rem;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: #8696a0 !important;
+  width: 100%;
+  padding: 0.8rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07) !important;
+  border: none !important;
+  color: #e9edef !important;
+  font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease;
-  border: none !important;
-  font-size: 0.9rem;
+  text-align: center;
+  transition: background 0.15s ease, transform 0.1s ease;
 }
 
-.msg-context-cancel:hover,
 .msg-context-cancel:active {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12) !important;
+  transform: scale(0.98);
+}  color: #ffffff;
 }
 
 /* WhatsApp-style Composer Reply Bar */

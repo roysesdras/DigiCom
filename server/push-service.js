@@ -5,6 +5,109 @@ const db = require('./database');
 
 const keysFile = path.join(__dirname, 'data', 'vapid.json');
 
+// In-Memory RAM Caches for ultrafast <1ms push dispatch
+const subCache = new Map(); // userId -> { data, expiresAt }
+const privacyCache = new Map(); // userId -> { data, expiresAt }
+const CACHE_TTL_MS = 60000; // 60s cache TTL
+
+function invalidateUserCache(userId) {
+  if (userId) {
+    subCache.delete(String(userId));
+    privacyCache.delete(String(userId));
+  }
+}
+
+function invalidateAllPushCache() {
+  subCache.clear();
+  privacyCache.clear();
+}
+
+async function getCachedSubscriptions(userId) {
+  const key = String(userId);
+  const now = Date.now();
+  const cached = subCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+  const subscriptions = await db.getSubscriptionsByUserId(userId);
+  const list = subscriptions || [];
+  subCache.set(key, { data: list, expiresAt: now + CACHE_TTL_MS });
+  return list;
+}
+
+async function getCachedUserPushPrivacy(userId) {
+  const key = String(userId);
+  const now = Date.now();
+  const cached = privacyCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+  const hideContent = await db.getUserPushPrivacy(userId);
+  const val = Boolean(hideContent);
+  privacyCache.set(key, { data: val, expiresAt: now + CACHE_TTL_MS });
+  return val;
+}
+
+function getAbsoluteUrl(pathStr) {
+  if (!pathStr) return '/img/icon-192.webp';
+  if (pathStr.startsWith('http://') || pathStr.startsWith('https://')) {
+    return pathStr;
+  }
+  const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+  const cleanPath = pathStr.startsWith('/') ? pathStr : '/' + pathStr;
+  const webpPath = cleanPath.replace(/\.png$/i, '.webp');
+  try {
+    return new URL(webpPath, origin).href;
+  } catch (e) {
+    return origin + webpPath;
+  }
+}
+
+function getPrivacyPayload(payload) {
+  const payloadObj = typeof payload === 'string' ? JSON.parse(payload) : { ...payload };
+  const data = payloadObj.data || {};
+  const type = data.type || '';
+  const titleLower = (payloadObj.title || '').toLowerCase();
+
+  if (type === 'call_incoming' || data.callerId || titleLower.includes('appel')) {
+    return payloadObj; // Do not hide call notifications
+  }
+
+  let body = 'Nouveau message confidentiel reçu';
+  let title = 'DigiCom';
+
+  if (type === 'contact_request') {
+    body = 'Nouvelle demande de contact confidentielle';
+  } else if (type === 'admin_announcement') {
+    body = 'Nouvelle annonce officielle';
+  } else if (data.openDeadlines || titleLower.includes('échéance') || titleLower.includes('contrat')) {
+    body = 'Mise à jour de contrat confidentielle';
+  } else if (titleLower.includes('paiement') || titleLower.includes('versement')) {
+    body = 'Notification de paiement confidentielle';
+  } else if (titleLower.includes('tâche')) {
+    body = 'Mise à jour de tâche confidentielle';
+  }
+
+  return {
+    ...payloadObj,
+    title,
+    body
+  };
+}
+
+async function sendBatchNotifications(subscriptions, payload, batchSize = 15) {
+  if (!subscriptions || subscriptions.length === 0) return 0;
+  let successCount = 0;
+  for (let i = 0; i < subscriptions.length; i += batchSize) {
+    const chunk = subscriptions.slice(i, i + batchSize);
+    const results = await Promise.all(
+      chunk.map(sub => sendNotificationToSubscription(sub, payload))
+    );
+    successCount += results.filter(Boolean).length;
+  }
+  return successCount;
+}
+
 let vapidKeys = {
   publicKey: process.env.VAPID_PUBLIC_KEY,
   privateKey: process.env.VAPID_PRIVATE_KEY,
@@ -67,10 +170,10 @@ async function sendNotificationToSubscription(subscription, payload) {
       }
     };
 
-    let payloadObj = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    let payloadObj = typeof payload === 'string' ? JSON.parse(payload) : { ...payload };
     if (typeof payloadObj === 'object' && payloadObj !== null) {
-      if (!payloadObj.icon) payloadObj.icon = '/img/icon-192.webp';
-      if (!payloadObj.badge) payloadObj.badge = '/img/badge-72.webp';
+      payloadObj.icon = getAbsoluteUrl(payloadObj.icon || '/img/icon-192.webp');
+      payloadObj.badge = getAbsoluteUrl(payloadObj.badge || '/img/badge-72.webp');
 
       payloadObj.data = payloadObj.data || {};
 
@@ -105,7 +208,12 @@ async function sendNotificationToSubscription(subscription, payload) {
       TTL: isCall ? 45 : 2419200,
       urgency: 'high',
       topic: isCall ? 'call' : undefined,
-      headers: isCall ? { Urgency: 'high', Topic: 'call' } : { Urgency: 'high' }
+      headers: {
+        Urgency: 'high',
+        'apns-priority': '10',
+        'apns-push-type': isCall ? 'voip' : 'alert',
+        ...(isCall ? { Topic: 'call' } : {})
+      }
     };
 
     await webpush.sendNotification(pushSubscription, payloadString, pushOptions);
@@ -115,6 +223,11 @@ async function sendNotificationToSubscription(subscription, payload) {
     if (err.statusCode === 410 || err.statusCode === 404 || err.statusCode === 400) {
       console.log('[*] Invalid/expired subscription removed from DB:', subscription.endpoint.substring(0, 40));
       await db.deleteSubscriptionByEndpoint(subscription.endpoint);
+      if (subscription.user_id || subscription.userId) {
+        invalidateUserCache(subscription.user_id || subscription.userId);
+      } else {
+        invalidateAllPushCache();
+      }
     }
     return false;
   }
@@ -123,7 +236,7 @@ async function sendNotificationToSubscription(subscription, payload) {
 const logger = require('./logger');
 
 async function sendNotificationToUser(userId, payload) {
-  const subscriptions = await db.getSubscriptionsByUserId(userId);
+  const subscriptions = await getCachedSubscriptions(userId);
   if (!subscriptions || subscriptions.length === 0) {
     logger.info('PUSH', `No subscriptions found for user: ${userId}`);
     return { success: false, sentCount: 0, reason: 'No subscriptions found' };
@@ -131,29 +244,18 @@ async function sendNotificationToUser(userId, payload) {
 
   let finalPayload = payload;
   try {
-    const hideContent = await db.getUserPushPrivacy(userId);
+    const hideContent = await getCachedUserPushPrivacy(userId);
     if (hideContent) {
-      const payloadObj = typeof payload === 'string' ? JSON.parse(payload) : { ...payload };
-      const isCall = (payloadObj && payloadObj.data && (payloadObj.data.type === 'call_incoming' || payloadObj.data.callerId)) ||
-                     (payloadObj && payloadObj.title && payloadObj.title.toLowerCase().includes('appel'));
-
-      if (!isCall) {
-        finalPayload = {
-          ...payloadObj,
-          title: 'DigiCom',
-          body: 'Nouveau message confidentiel reçu'
-        };
-      }
+      finalPayload = getPrivacyPayload(payload);
     }
   } catch (err) {
     console.error('[-] Error applying push privacy filter:', err.message);
   }
 
-  const results = await Promise.all(
-    subscriptions.map(sub => sendNotificationToSubscription(sub, finalPayload))
-  );
-  const sentCount = results.filter(Boolean).length;
-  logger.info('PUSH', `Sent push notification to user: ${userId} (${sentCount}/${subscriptions.length} succeeded)`, { title: finalPayload.title, body: finalPayload.body });
+  const sentCount = await sendBatchNotifications(subscriptions, finalPayload, 15);
+  const logTitle = typeof finalPayload === 'string' ? 'Push' : finalPayload.title;
+  const logBody = typeof finalPayload === 'string' ? '' : finalPayload.body;
+  logger.info('PUSH', `Sent push notification to user: ${userId} (${sentCount}/${subscriptions.length} succeeded)`, { title: logTitle, body: logBody });
   return { success: true, sentCount, total: subscriptions.length };
 }
 
@@ -163,10 +265,7 @@ async function sendNotificationToAdmin(payload) {
     return { success: false, sentCount: 0, reason: 'No admin subscriptions found' };
   }
 
-  const results = await Promise.all(
-    adminSubscriptions.map(sub => sendNotificationToSubscription(sub, payload))
-  );
-  const sentCount = results.filter(Boolean).length;
+  const sentCount = await sendBatchNotifications(adminSubscriptions, payload, 15);
   return { success: true, sentCount, total: adminSubscriptions.length };
 }
 
@@ -177,11 +276,10 @@ async function sendNotificationToAll(payload) {
     return { success: false, sentCount: 0, reason: 'No subscriptions found' };
   }
 
-  const results = await Promise.all(
-    allSubscriptions.map(sub => sendNotificationToSubscription(sub, payload))
-  );
-  const sentCount = results.filter(Boolean).length;
-  logger.info('PUSH', `Sent broadcast push notification (${sentCount}/${allSubscriptions.length} succeeded)`, { title: payload.title, body: payload.body });
+  const sentCount = await sendBatchNotifications(allSubscriptions, payload, 15);
+  const logTitle = typeof payload === 'string' ? 'Push Broadcast' : payload.title;
+  const logBody = typeof payload === 'string' ? '' : payload.body;
+  logger.info('PUSH', `Sent broadcast push notification (${sentCount}/${allSubscriptions.length} succeeded)`, { title: logTitle, body: logBody });
   return { success: true, sentCount, total: allSubscriptions.length };
 }
 
@@ -190,8 +288,12 @@ initVapid();
 module.exports = {
   getPublicKey,
   generateAndSaveVapidKeys,
+  getAbsoluteUrl,
   sendNotificationToSubscription,
   sendNotificationToUser,
   sendNotificationToAdmin,
-  sendNotificationToAll
+  sendNotificationToAll,
+  invalidateUserCache,
+  invalidateAllPushCache
 };
+
