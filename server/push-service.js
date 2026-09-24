@@ -235,7 +235,46 @@ async function sendNotificationToSubscription(subscription, payload) {
 
 const logger = require('./logger');
 
-async function sendNotificationToUser(userId, payload) {
+let activeChatCheckerFn = null;
+const lastPushTimestamps = new Map(); // userId -> timestamp
+const PUSH_THROTTLE_MS = 2500; // 2.5s minimum gap between pushes per user for regular messages
+
+function setActiveChatChecker(fn) {
+  activeChatCheckerFn = fn;
+}
+
+function isUserActiveInChat(userId, senderOrSalonId) {
+  if (typeof activeChatCheckerFn === 'function') {
+    return Boolean(activeChatCheckerFn(userId, senderOrSalonId));
+  }
+  return false;
+}
+
+async function sendNotificationToUser(userId, payload, options = {}) {
+  const isCall = payload && payload.data && (payload.data.type === 'call_incoming' || payload.data.callerId);
+  const isAnnouncement = payload && payload.data && payload.data.type === 'admin_announcement';
+
+  const payloadData = payload && payload.data ? payload.data : {};
+  const senderOrSalonId = payloadData.contactId || payloadData.senderId || payloadData.salonId || options.senderId || options.salonId;
+
+  // Rule 1 Optimization: Suppress Push ONLY IF user is actively focused on this exact chat room right now
+  if (options.suppressIfActiveInChat && senderOrSalonId && isUserActiveInChat(userId, senderOrSalonId) && !isCall && !isAnnouncement) {
+    logger.info('PUSH', `Suppressed push notification to user: ${userId} (User is currently active in chat with ${senderOrSalonId})`);
+    return { success: true, sentCount: 0, reason: 'User active in chat' };
+  }
+
+  // Anti-Spam Rate-Limiting: Throttle rapid push notifications to same user within 2.5s window
+  if (!isCall && !isAnnouncement) {
+    const key = String(userId);
+    const now = Date.now();
+    const lastTime = lastPushTimestamps.get(key) || 0;
+    if (now - lastTime < PUSH_THROTTLE_MS) {
+      logger.info('PUSH', `Throttled rapid push notification to user: ${userId} (${now - lastTime}ms since last push)`);
+      return { success: true, sentCount: 0, reason: 'Throttled (Anti-spam rate limit)' };
+    }
+    lastPushTimestamps.set(key, now);
+  }
+
   const subscriptions = await getCachedSubscriptions(userId);
   if (!subscriptions || subscriptions.length === 0) {
     logger.info('PUSH', `No subscriptions found for user: ${userId}`);
@@ -286,6 +325,7 @@ async function sendNotificationToAll(payload) {
 initVapid();
 
 module.exports = {
+  setActiveChatChecker,
   getPublicKey,
   generateAndSaveVapidKeys,
   getAbsoluteUrl,

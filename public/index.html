@@ -32,8 +32,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="dns-prefetch" href="https://meet.digiroys.com">
     <link rel="preconnect" href="https://meet.digiroys.com" crossorigin>
-    <link rel="preload" href="/css/style.min.css?v=1360" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1360">
+    <link rel="preload" href="/css/style.min.css?v=1377" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1377">
   </head>
 
   <body>
@@ -203,7 +203,7 @@
               </svg>
             </button>
             <button type="button" class="action-btn btn-admin-dashboard" id="btn-superadmin-dashboard"
-              title="SuperAdmin Control Center" style="display: none;" aria-label="SuperAdmin Dashboard">
+              title="Panneau d'administration" style="display: none;" aria-label="Panneau d'administration">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
@@ -265,7 +265,17 @@
                     stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                   </svg>
-                  <span>SuperAdmin Dashboard</span>
+                  <span>Panneau d'administration</span>
+                </button>
+
+                <button type="button" class="dropdown-item" id="sidebar-menu-item-wallpaper" onclick="window.openWallpaperModal();">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                  </svg>
+                  <span>Fond d'écran du chat</span>
                 </button>
 
                 <button type="button" class="dropdown-item" id="sidebar-menu-item-push-privacy">
@@ -420,7 +430,7 @@
                     stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                   </svg>
-                  <span>SuperAdmin Control Center</span>
+                  <span>Panneau d'administration</span>
                 </button>
 
                 <button type="button" class="dropdown-item" id="menu-item-refresh"
@@ -1429,6 +1439,88 @@
           </div>
           <button type="submit" class="btn-submit" id="btn-submit-set-pin">Enregistrer mon Code PIN</button>
         </form>
+      </div>
+    </div>
+
+    <!-- MODAL: Fond d'écran du chat -->
+    <div class="modal-backdrop" id="chat-wallpaper-modal" style="display: none;">
+      <div class="glass-modal modal-wallpaper-card">
+        <div class="modal-top">
+          <div class="modal-title-with-icon">
+            <div class="modal-icon-badge" style="background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+            </div>
+            <div>
+              <h3>Fond d'écran du chat</h3>
+              <p class="modal-subtitle">Personnalisez l'arrière-plan de vos discussions</p>
+            </div>
+          </div>
+          <button type="button" class="btn-close-modal" onclick="window.closeModal('chat-wallpaper-modal')" title="Fermer">✕</button>
+        </div>
+
+        <div class="modal-body" style="padding: 1.1rem 1.25rem;">
+          <!-- Presets -->
+          <label class="modal-section-label" style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Thèmes prédéfinis</label>
+          <div class="wallpaper-presets-grid" id="wallpaper-presets-container">
+            <div class="wallpaper-preset-item active" data-preset="doodle-default" onclick="window.selectWallpaperPreset('doodle-default')">
+              <div class="wallpaper-preset-preview doodle-default-preview"></div>
+              <span>Doodle Officiel</span>
+            </div>
+            <div class="wallpaper-preset-item" data-preset="dark-pure" onclick="window.selectWallpaperPreset('dark-pure')">
+              <div class="wallpaper-preset-preview dark-pure-preview"></div>
+              <span>Sombre Épuré</span>
+            </div>
+            <div class="wallpaper-preset-item" data-preset="night-gradient" onclick="window.selectWallpaperPreset('night-gradient')">
+              <div class="wallpaper-preset-preview night-gradient-preview"></div>
+              <span>Nuit Dégradé</span>
+            </div>
+            <div class="wallpaper-preset-item" data-preset="emerald-doodle" onclick="window.selectWallpaperPreset('emerald-doodle')">
+              <div class="wallpaper-preset-preview emerald-doodle-preview"></div>
+              <span>Doodle Émeraude</span>
+            </div>
+          </div>
+
+          <!-- Custom Image Upload -->
+          <div style="margin-top: 1.1rem;">
+            <label class="modal-section-label" style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Photo / Image Personnalisée</label>
+            <div class="wallpaper-upload-zone" id="wallpaper-drop-zone" onclick="document.getElementById('input-custom-wallpaper-file').click();">
+              <input type="file" id="input-custom-wallpaper-file" accept="image/*" style="display: none;" onchange="window.handleCustomWallpaperUpload(event)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span style="font-weight: 600; margin-top: 4px; font-size: 0.82rem;">Importer une image depuis votre appareil</span>
+              <span style="font-size: 0.7rem; color: var(--text-dim); margin-top: 2px;">Compressée automatiquement (WebP ~120 Ko) - Stockée localement</span>
+            </div>
+            <div id="wallpaper-custom-preview-row" style="display: none; align-items: center; justify-content: space-between; margin-top: 0.6rem; background: var(--bg-tertiary, #222e35); padding: 0.5rem 0.75rem; border-radius: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <img id="wallpaper-custom-preview-img" style="width: 38px; height: 38px; object-fit: cover; border-radius: 6px;" alt="Aperçu">
+                <span style="font-size: 0.8rem; color: var(--text-main); font-weight: 500;">Image personnelle active</span>
+              </div>
+              <button type="button" class="btn-danger-outline" style="font-size: 0.72rem; padding: 4px 8px;" onclick="window.removeCustomWallpaper();">Supprimer</button>
+            </div>
+          </div>
+
+          <!-- Dim Slider -->
+          <div style="margin-top: 1.1rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
+              <label class="modal-section-label" style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; margin: 0;">Assombrissement du fond</label>
+              <span id="wallpaper-opacity-val" style="font-size: 0.8rem; color: #10b981; font-weight: 700;">82%</span>
+            </div>
+            <input type="range" id="wallpaper-dim-slider" min="0" max="95" value="82" style="width: 100%; accent-color: #10b981; cursor: pointer;" oninput="window.updateWallpaperDimOpacity(this.value)">
+            <span style="font-size: 0.7rem; color: var(--text-dim); display: block; margin-top: 2px;">Ajustez l'assombrissement pour garantir une lisibilité optimale du texte.</span>
+          </div>
+        </div>
+
+        <div class="modal-actions-row" style="padding: 0.85rem 1.25rem; border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));">
+          <button type="button" class="btn-secondary" style="font-size: 0.82rem; padding: 6px 12px;" onclick="window.resetWallpaperToDefault()">Réinitialiser</button>
+          <button type="button" class="btn-primary" style="font-size: 0.82rem; padding: 6px 16px;" onclick="window.closeModal('chat-wallpaper-modal')">Terminé</button>
+        </div>
       </div>
     </div>
 
@@ -3001,14 +3093,14 @@
           </div>
 
           <div class="profile-footer-actions">
-            <button type="button" class="btn-cancel" onclick="window.closeUserProfileModal()">Fermer</button>
+            <button type="button" class="btn-secondary" onclick="window.closeUserProfileModal()">Fermer</button>
             <button type="button" class="btn-submit" id="btn-save-profile" onclick="window.saveUserProfile()">
               <span>Enregistrer</span>
             </button>
           </div>
 
           <div class="profile-diagnostic-section"
-            style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); text-align: center;">
+            style="display: none; margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); text-align: center;">
             <button type="button" id="btn-toggle-debug-profile" class="btn-clean" onclick="window.toggleDebugMode()"
               style="background: none; border: none; color: #64748b; font-size: 0.78rem; cursor: pointer; text-decoration: underline; padding: 4px 8px;">
               🛠️ Activer la console de diagnostic
@@ -3143,11 +3235,11 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1360" defer></script>
-    <script src="/js/idb-store.min.js?v=1360" defer></script>
-    <script src="/js/push-client.min.js?v=1360" defer></script>
-    <script src="/js/webrtc-call.min.js?v=1360" defer></script>
-    <script src="/js/app.min.js?v=1360" defer></script>
+    <script src="/socket.io/socket.io.js?v=1377" defer></script>
+    <script src="/js/idb-store.min.js?v=1377" defer></script>
+    <script src="/js/push-client.min.js?v=1377" defer></script>
+    <script src="/js/webrtc-call.min.js?v=1377" defer></script>
+    <script src="/js/app.min.js?v=1377" defer></script>
   </body>
 
 </html>

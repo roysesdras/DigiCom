@@ -3762,6 +3762,25 @@ app.put('/api/user/profile', authenticateToken, async (req, res) => {
 const onlineUsers = new Map(); // userId -> Set of socketIds
 const pendingCalls = new Map(); // targetUserId -> active call metadata (offer, caller info)
 
+// Configure Push Service Active Chat Suppression (Suppress Push ONLY IF user is actively viewing this exact chat)
+pushService.setActiveChatChecker((userId, senderOrSalonId) => {
+  if (!userId || !senderOrSalonId) return false;
+  const userSockets = onlineUsers.get(String(userId));
+  if (!userSockets || userSockets.size === 0) return false;
+
+  const targetClean = String(senderOrSalonId).replace(/^admin_/, '');
+  for (const sockId of userSockets) {
+    const s = io.sockets.sockets.get(sockId);
+    if (s && s.activeChatPartner) {
+      const activePartnerClean = String(s.activeChatPartner).replace(/^admin_/, '');
+      if (activePartnerClean === targetClean) {
+        return true;
+      }
+    }
+  }
+  return false;
+});
+
 async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   const msgId = data.id || 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
   const receiverId = data.receiverId;
@@ -3864,7 +3883,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
         senderName: senderName,
         messageId: messageRecord.id
       }
-    }).catch(err => console.error('[-] Push error for private message:', err));
+    }, { suppressIfActiveInChat: true, senderId: senderId }).catch(err => console.error('[-] Push error for private message:', err));
 
   return { success: true, messageRecord };
 }
@@ -3997,7 +4016,7 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
           senderName: senderName,
           messageId: messageRecord.id
         }
-      }).catch(err => console.error('[-] Push error for salon message:', err));
+      }, { suppressIfActiveInChat: true, salonId: salonId }).catch(err => console.error('[-] Push error for salon message:', err));
     }
   }
 
@@ -5014,6 +5033,9 @@ setTimeout(checkDailyTaskReminders, 10000);
 setInterval(checkDailyTaskReminders, 30 * 60 * 1000);
 setTimeout(checkDirectDeadlinesReminders, 15000);
 setInterval(checkDirectDeadlinesReminders, 15 * 60 * 1000);
+
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`====================================================`);

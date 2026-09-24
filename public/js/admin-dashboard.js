@@ -48,8 +48,9 @@
       .admin-modal-overlay {
         position: fixed;
         top: 0; left: 0; right: 0; bottom: 0;
-        background: rgba(11, 20, 26, 0.85);
-        backdrop-filter: blur(8px);
+        background: rgba(11, 20, 26, 0.88);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
         z-index: 99999;
         display: flex;
         align-items: center;
@@ -76,7 +77,7 @@
         font-family: inherit;
       }
       .admin-header {
-        padding: 1.25rem 1.5rem;
+        padding: 1rem 1.25rem;
         background: #202c33;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         display: flex;
@@ -89,7 +90,7 @@
         gap: 0.65rem;
       }
       .admin-title-box h2 {
-        font-size: 1.15rem;
+        font-size: 1.1rem;
         font-weight: 700;
         margin: 0;
         color: #f1f5f9;
@@ -109,22 +110,30 @@
       .admin-nav-tabs {
         display: flex;
         background: #111b21;
-        padding: 0.5rem 1.5rem 0 1.5rem;
+        padding: 0.35rem 1rem 0 1rem;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        gap: 0.5rem;
+        gap: 0.35rem;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+      .admin-nav-tabs::-webkit-scrollbar {
+        display: none;
       }
       .admin-tab-btn {
         background: transparent;
         border: none;
         color: #94a3b8;
-        padding: 0.65rem 1.1rem;
-        font-size: 0.88rem;
+        padding: 0.65rem 0.85rem;
+        font-size: 0.84rem;
         font-weight: 600;
         cursor: pointer;
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: 0.4rem;
         border-bottom: 2px solid transparent;
+        white-space: nowrap;
+        flex-shrink: 0;
         transition: all 0.15s ease;
       }
       .admin-tab-btn:hover {
@@ -135,46 +144,49 @@
         border-bottom-color: #00a884;
       }
       .admin-content {
-        padding: 1.5rem;
+        padding: 1.15rem;
         overflow-y: auto;
         flex: 1;
+        -webkit-overflow-scrolling: touch;
       }
       .admin-grid-metrics {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 1rem;
-        margin-bottom: 1.5rem;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 0.85rem;
+        margin-bottom: 1.25rem;
       }
       .metric-card {
         background: #1f2c34;
         border: 1px solid rgba(255, 255, 255, 0.06);
         border-radius: 12px;
-        padding: 1.1rem;
+        padding: 0.95rem;
         display: flex;
         flex-direction: column;
-        gap: 0.35rem;
+        gap: 0.3rem;
       }
       .metric-label {
-        font-size: 0.78rem;
+        font-size: 0.75rem;
         color: #94a3b8;
         font-weight: 500;
         text-transform: uppercase;
         letter-spacing: 0.03em;
       }
       .metric-val {
-        font-size: 1.6rem;
+        font-size: 1.45rem;
         font-weight: 700;
         color: #f8fafc;
       }
       .metric-sub {
-        font-size: 0.75rem;
+        font-size: 0.72rem;
         color: #10b981;
+        line-height: 1.3;
       }
       .admin-table-wrapper {
         background: #1f2c34;
         border: 1px solid rgba(255, 255, 255, 0.06);
         border-radius: 12px;
-        overflow: hidden;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
       .admin-table {
         width: 100%;
@@ -184,16 +196,17 @@
       }
       .admin-table th {
         background: #111b21;
-        padding: 0.85rem 1rem;
+        padding: 0.75rem 0.85rem;
         color: #94a3b8;
         font-weight: 600;
         text-transform: uppercase;
         font-size: 0.72rem;
         letter-spacing: 0.04em;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        white-space: nowrap;
       }
       .admin-table td {
-        padding: 0.85rem 1rem;
+        padding: 0.75rem 0.85rem;
         border-bottom: 1px solid rgba(255, 255, 255, 0.04);
         color: #e2e8f0;
       }
@@ -210,6 +223,7 @@
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
+        white-space: nowrap;
         transition: background 0.15s ease, opacity 0.15s ease;
       }
       .btn-ban {
@@ -242,6 +256,7 @@
         border-radius: 99px;
         font-size: 0.72rem;
         font-weight: 600;
+        white-space: nowrap;
       }
       .status-pill.online {
         background: rgba(16, 185, 129, 0.15);
@@ -309,6 +324,48 @@
       }
       .btn-send-broadcast:hover {
         background: #029474;
+      }
+
+      @media (max-width: 768px) {
+        .admin-modal-overlay {
+          padding: 0.4rem;
+        }
+        .admin-modal-card {
+          max-height: 95vh;
+          border-radius: 14px;
+        }
+        .admin-header {
+          padding: 0.85rem 1rem;
+        }
+        .admin-title-box h2 {
+          font-size: 0.98rem;
+        }
+        .admin-badge-role {
+          font-size: 0.65rem;
+          padding: 0.15rem 0.45rem;
+        }
+        .admin-content {
+          padding: 0.85rem;
+        }
+        .admin-grid-metrics {
+          grid-template-columns: repeat(2, 1fr);
+          gap: 0.6rem;
+        }
+        .metric-card {
+          padding: 0.75rem;
+        }
+        .metric-val {
+          font-size: 1.3rem;
+        }
+        .broadcast-form button {
+          width: 100%;
+        }
+      }
+
+      @media (max-width: 480px) {
+        .admin-grid-metrics {
+          grid-template-columns: 1fr;
+        }
       }
     `;
     document.head.appendChild(style);
@@ -661,8 +718,8 @@
           <div class="admin-header">
             <div class="admin-title-box">
               ${icons.shield}
-              <h2>SuperAdmin Control Center</h2>
-              <span class="admin-badge-role">SuperAdmin</span>
+              <h2>Administration</h2>
+              <span class="admin-badge-role">Admin</span>
             </div>
             <button type="button" id="btn-admin-close" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;padding:4px;">
               ${icons.close}

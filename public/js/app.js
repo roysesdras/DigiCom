@@ -879,6 +879,19 @@ function initSocket() {
       if (!state.onlineUserIds.includes(data.userId)) {
         state.onlineUserIds.push(data.userId);
       }
+      if (state.activeContact && (String(state.activeContact.id) === String(data.userId) || String(state.activeContact.id).replace(/^admin_/, '') === String(data.userId).replace(/^admin_/, ''))) {
+        const sentReceipts = document.querySelectorAll('.msg-read-receipt.sent');
+        sentReceipts.forEach(el => {
+          el.className = 'msg-read-receipt msg-status-eye delivered';
+          el.title = 'Message distribué (destinataire en ligne)';
+          el.innerHTML = `
+            <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1.5 6L4.5 9L11.5 2"/>
+              <path d="M5.5 6L8.5 9L15.5 2"/>
+            </svg>
+          `;
+        });
+      }
     } else if (data.status === 'offline') {
       state.onlineUserIds = state.onlineUserIds.filter(id => String(id) !== String(data.userId));
       if (state.activeContact && (String(state.activeContact.id) === String(data.userId) || String(state.activeContact.id).replace(/^admin_/, '') === String(data.userId).replace(/^admin_/, ''))) {
@@ -1033,12 +1046,12 @@ function initSocket() {
         ? `<img src="${typeof escapeHtml === 'function' ? escapeHtml(avatarUrl) : avatarUrl}" class="msg-read-avatar-img" alt="${safeName}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
         : `<span class="msg-read-avatar-initial">${initial}</span>`;
 
-      const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
+      const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-read-receipt.delivered, .msg-read-receipt.sent, .msg-status-eye.unread');
       unreadReceipts.forEach(el => {
         el.className = 'msg-read-receipt msg-status-eye read';
         el.title = `Message lu`;
         el.innerHTML = `
-          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#34b7f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L11.5 2"/>
             <path d="M5.5 6L8.5 9L15.5 2"/>
           </svg>
@@ -1055,6 +1068,7 @@ function initSocket() {
           });
         }
       }
+      renderCurrentActiveTabFeed();
     }
   });
 
@@ -2765,7 +2779,7 @@ function setupEventListeners() {
   let activeRoomSyncTimeout = null;
 
   function syncActiveChatPresence() {
-    const isVisible = !document.hidden && document.visibilityState === 'visible';
+    const isVisible = !document.hidden && document.visibilityState === 'visible' && (typeof document.hasFocus === 'function' ? document.hasFocus() : true);
 
     if (!isVisible) {
       // 1. Immediately cancel any pending enter room timeout
@@ -2774,11 +2788,14 @@ function setupEventListeners() {
         activeRoomSyncTimeout = null;
       }
       // 2. Synchronous immediate leave emission over websocket
-      if (state.socket && state.socket.connected && currentActiveRoomId) {
-        state.socket.emit('leave_active_chat', { partnerId: currentActiveRoomId });
+      if (state.socket && state.socket.connected) {
+        const leaveId = currentActiveRoomId || (state.activeContact ? state.activeContact.id : (state.activeSalon ? state.activeSalon.id : null));
+        if (leaveId) {
+          state.socket.emit('leave_active_chat', { partnerId: leaveId });
+        }
         currentActiveRoomId = null;
       }
-      // 3. Inform Service Worker immediately
+      // 3. Inform Service Worker immediately that app is hidden/blurred
       if (typeof syncActiveChatToServiceWorker === 'function') {
         syncActiveChatToServiceWorker({ isVisible: false });
       }
@@ -5501,11 +5518,11 @@ function formatConversationTime(timestamp) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function renderEyeStatusHtml(isRead, isPending) {
+function renderEyeStatusHtml(isRead, isPending, isRecipientOnline = false, isSalon = false) {
   if (isPending) {
     return `
-      <span class="preview-status-eye pending" title="En attente">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8696a0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <span class="preview-status-eye pending" title="En attente d'envoi">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#eab308" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"></circle>
           <polyline points="12 6 12 12 16 14"></polyline>
         </svg>
@@ -5515,7 +5532,27 @@ function renderEyeStatusHtml(isRead, isPending) {
   if (isRead) {
     return `
       <span class="preview-status-eye read" title="Message lu">
-        <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#34b7f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1.5 6L4.5 9L11.5 2"/>
+          <path d="M5.5 6L8.5 9L15.5 2"/>
+        </svg>
+      </span>
+    `;
+  }
+  if (isSalon) {
+    return `
+      <span class="preview-status-eye delivered" title="Message distribué (Salon)">
+        <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1.5 6L4.5 9L11.5 2"/>
+          <path d="M5.5 6L8.5 9L15.5 2"/>
+        </svg>
+      </span>
+    `;
+  }
+  if (isRecipientOnline) {
+    return `
+      <span class="preview-status-eye delivered" title="Message distribué (destinataire en ligne)">
+        <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M1.5 6L4.5 9L11.5 2"/>
           <path d="M5.5 6L8.5 9L15.5 2"/>
         </svg>
@@ -5523,10 +5560,9 @@ function renderEyeStatusHtml(isRead, isPending) {
     `;
   }
   return `
-    <span class="preview-status-eye unread" title="Message distribué">
-      <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M1.5 6L4.5 9L11.5 2"/>
-        <path d="M5.5 6L8.5 9L15.5 2"/>
+    <span class="preview-status-eye sent" title="Message envoyé (destinataire hors-ligne)">
+      <svg width="12" height="11" viewBox="0 0 12 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1.5 6L4.5 9L10.5 2"/>
       </svg>
     </span>
   `;
@@ -5638,13 +5674,18 @@ function getLastMessageInfo(type, id, item) {
   const snippet = text.length > 32 ? text.substring(0, 32) + '...' : text;
   const timeStr = formatConversationTime(timestamp);
 
+  const isRecipientOnline = (type === 'contact' || type === 'support') ? isUserOnline(id) : false;
+  const isSalon = type === 'salon';
+
   return {
     snippet,
     timestamp: timestamp ? new Date(timestamp).getTime() : 0,
     timeStr,
     isMe,
     isRead,
-    isPending
+    isPending,
+    isRecipientOnline,
+    isSalon
   };
 }
 
@@ -5661,7 +5702,7 @@ function sortConversationsWithPin(items) {
 }
 
 function renderConversationCardHtml({ type, id, title, avatarInitial, avatarUrl, isOnline, isActive, unreadCount, categoryTag, categoryClass, lastInfo }) {
-  const eyeHtml = lastInfo.isMe ? renderEyeStatusHtml(lastInfo.isRead, lastInfo.isPending) : '';
+  const eyeHtml = lastInfo.isMe ? renderEyeStatusHtml(lastInfo.isRead, lastInfo.isPending, lastInfo.isRecipientOnline, lastInfo.isSalon) : '';
   const isUnreadMsg = !lastInfo.isMe && unreadCount > 0;
   const timeClass = unreadCount > 0 ? 'contact-time-text has-unread' : 'contact-time-text';
   const previewClass = isUnreadMsg ? 'contact-preview-box unread-text' : 'contact-preview-box';
@@ -7755,21 +7796,36 @@ function createMessageRowElement(msg, isSos = false) {
       `;
     }
   } else {
+    // 1-to-1 Direct Messaging 4-State Read Receipt System
+    const activeContactId = state.activeContact ? state.activeContact.id : msg.receiver_id;
+    const isRecipientOnline = isUserOnline(activeContactId);
+
     if (isRead) {
+      // 4. Lu (Read) -> Double coche BLEUE (#34b7f1)
       readIndicatorHtml = `
         <span class="msg-read-receipt msg-status-eye read" title="Message lu">
-          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#34b7f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L11.5 2"/>
+            <path d="M5.5 6L8.5 9L15.5 2"/>
+          </svg>
+        </span>
+      `;
+    } else if (isRecipientOnline) {
+      // 3. Connecté mais pas encore lu (Delivered & Online) -> Double coche GRISE (#8696a0)
+      readIndicatorHtml = `
+        <span class="msg-read-receipt msg-status-eye delivered" title="Message distribué (destinataire en ligne)">
+          <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L11.5 2"/>
             <path d="M5.5 6L8.5 9L15.5 2"/>
           </svg>
         </span>
       `;
     } else {
+      // 2. Envoyé au serveur mais destinataire hors-ligne -> Simple coche GRISE (#8696a0)
       readIndicatorHtml = `
-        <span class="msg-read-receipt msg-status-eye unread" title="Message distribué (non lu)">
-          <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M1.5 6L4.5 9L11.5 2"/>
-            <path d="M5.5 6L8.5 9L15.5 2"/>
+        <span class="msg-read-receipt msg-status-eye sent" title="Message envoyé (destinataire hors-ligne)">
+          <svg width="12" height="11" viewBox="0 0 12 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.5 6L4.5 9L10.5 2"/>
           </svg>
         </span>
       `;
@@ -14015,3 +14071,211 @@ window.loadErudaDebugger = loadErudaDebugger;
     }
   } catch (e) {}
 })();
+
+// ====================================================
+// Custom Wallpaper & Background Customization System
+// ====================================================
+
+window.openWallpaperModal = function() {
+  if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+  const modal = document.getElementById('chat-wallpaper-modal');
+  if (!modal) return;
+
+  const currentPreset = localStorage.getItem('digicom_wallpaper_preset') || 'doodle-default';
+  const customImg = localStorage.getItem('digicom_wallpaper_custom_img');
+  const opacityVal = localStorage.getItem('digicom_wallpaper_opacity') || '82';
+
+  // Highlight active preset
+  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+  presetItems.forEach(item => {
+    if (item.dataset.preset === currentPreset) item.classList.add('active');
+    else item.classList.remove('active');
+  });
+
+  // Custom preview row
+  const previewRow = document.getElementById('wallpaper-custom-preview-row');
+  const previewImg = document.getElementById('wallpaper-custom-preview-img');
+  if (customImg && previewRow && previewImg) {
+    previewImg.src = customImg;
+    previewRow.style.display = 'flex';
+  } else if (previewRow) {
+    previewRow.style.display = 'none';
+  }
+
+  // Slider val
+  const slider = document.getElementById('wallpaper-dim-slider');
+  const opacityValEl = document.getElementById('wallpaper-opacity-val');
+  if (slider) slider.value = opacityVal;
+  if (opacityValEl) opacityValEl.textContent = opacityVal + '%';
+
+  if (typeof showModal === 'function') showModal('chat-wallpaper-modal');
+  else modal.style.display = 'flex';
+};
+
+window.selectWallpaperPreset = function(presetKey) {
+  localStorage.setItem('digicom_wallpaper_preset', presetKey);
+  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+  presetItems.forEach(item => {
+    if (item.dataset.preset === presetKey) item.classList.add('active');
+    else item.classList.remove('active');
+  });
+  window.applyWallpaperSettings();
+};
+
+window.handleCustomWallpaperUpload = function(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  if (!file.type.startsWith('image/')) {
+    if (typeof showToast === 'function') showToast('Veuillez sélectionner un fichier image valide.', 'error');
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      // Compress using HTML5 Canvas to WebP (max 1920x1080)
+      const canvas = document.createElement('canvas');
+      let width = img.width;
+      let height = img.height;
+      const maxDim = 1920;
+
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+
+      let compressedDataUrl = '';
+      try {
+        compressedDataUrl = canvas.toDataURL('image/webp', 0.80);
+      } catch (err) {
+        compressedDataUrl = canvas.toDataURL('image/jpeg', 0.80);
+      }
+
+      try {
+        localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
+        localStorage.setItem('digicom_wallpaper_preset', 'custom');
+      } catch (err) {
+        console.warn('[-] Storage quota exceeded for custom wallpaper:', err);
+        if (typeof showToast === 'function') showToast('Image trop volumineuse pour la mémoire locale.', 'error');
+        return;
+      }
+
+      const previewRow = document.getElementById('wallpaper-custom-preview-row');
+      const previewImg = document.getElementById('wallpaper-custom-preview-img');
+      if (previewRow && previewImg) {
+        previewImg.src = compressedDataUrl;
+        previewRow.style.display = 'flex';
+      }
+
+      const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+      presetItems.forEach(item => item.classList.remove('active'));
+
+      window.applyWallpaperSettings();
+      if (typeof showToast === 'function') showToast('Fond d\'écran personnalisé appliqué avec succès !', 'success');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+window.removeCustomWallpaper = function() {
+  localStorage.removeItem('digicom_wallpaper_custom_img');
+  localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
+  const previewRow = document.getElementById('wallpaper-custom-preview-row');
+  if (previewRow) previewRow.style.display = 'none';
+
+  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+  presetItems.forEach(item => {
+    if (item.dataset.preset === 'doodle-default') item.classList.add('active');
+    else item.classList.remove('active');
+  });
+
+  window.applyWallpaperSettings();
+  if (typeof showToast === 'function') showToast('Image personnalisée supprimée.', 'info');
+};
+
+window.updateWallpaperDimOpacity = function(val) {
+  localStorage.setItem('digicom_wallpaper_opacity', val);
+  const opacityValEl = document.getElementById('wallpaper-opacity-val');
+  if (opacityValEl) opacityValEl.textContent = val + '%';
+  window.applyWallpaperSettings();
+};
+
+window.resetWallpaperToDefault = function() {
+  localStorage.removeItem('digicom_wallpaper_custom_img');
+  localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
+  localStorage.setItem('digicom_wallpaper_opacity', '82');
+
+  const previewRow = document.getElementById('wallpaper-custom-preview-row');
+  if (previewRow) previewRow.style.display = 'none';
+
+  const slider = document.getElementById('wallpaper-dim-slider');
+  const opacityValEl = document.getElementById('wallpaper-opacity-val');
+  if (slider) slider.value = 82;
+  if (opacityValEl) opacityValEl.textContent = '82%';
+
+  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+  presetItems.forEach(item => {
+    if (item.dataset.preset === 'doodle-default') item.classList.add('active');
+    else item.classList.remove('active');
+  });
+
+  window.applyWallpaperSettings();
+  if (typeof showToast === 'function') showToast('Fond d\'écran réinitialisé.', 'info');
+};
+
+window.applyWallpaperSettings = function() {
+  const bentoChat = document.querySelector('.bento-chat');
+  if (!bentoChat) return;
+
+  const preset = localStorage.getItem('digicom_wallpaper_preset') || 'doodle-default';
+  const customImg = localStorage.getItem('digicom_wallpaper_custom_img');
+  const dimVal = parseInt(localStorage.getItem('digicom_wallpaper_opacity') || '82', 10);
+  const opacityRatio = (dimVal / 100).toFixed(2);
+  const secondaryRatio = Math.min(1, (dimVal / 100 + 0.08)).toFixed(2);
+
+  if (preset === 'custom' && customImg) {
+    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(11, 20, 26, ${opacityRatio}) 0%, rgba(11, 20, 26, ${secondaryRatio}) 100%), url("${customImg}")`;
+    bentoChat.style.backgroundRepeat = 'no-repeat';
+    bentoChat.style.backgroundSize = 'cover';
+    bentoChat.style.backgroundColor = '#0b141a';
+  } else if (preset === 'dark-pure') {
+    bentoChat.style.backgroundImage = 'none';
+    bentoChat.style.backgroundColor = '#0b141a';
+  } else if (preset === 'night-gradient') {
+    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(15, 23, 42, ${opacityRatio}) 0%, rgba(2, 6, 23, ${secondaryRatio}) 100%)`;
+    bentoChat.style.backgroundColor = '#020617';
+  } else if (preset === 'emerald-doodle') {
+    bentoChat.style.backgroundColor = '#022c22';
+    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(2, 44, 34, ${opacityRatio}) 0%, rgba(2, 44, 34, ${secondaryRatio}) 100%), url('/img/bubble.webp')`;
+    bentoChat.style.backgroundRepeat = 'repeat';
+    bentoChat.style.backgroundSize = (window.innerWidth <= 768) ? '380px' : '400px';
+  } else {
+    // Default: Doodle Officiel
+    bentoChat.style.backgroundColor = '#0b141a';
+    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(11, 20, 26, ${opacityRatio}) 0%, rgba(11, 20, 26, ${secondaryRatio}) 100%), url('/img/bubble.webp')`;
+    bentoChat.style.backgroundRepeat = 'repeat';
+    bentoChat.style.backgroundSize = (window.innerWidth <= 768) ? '380px' : '400px';
+  }
+};
+
+// Auto-apply saved wallpaper on load
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(window.applyWallpaperSettings, 100);
+  });
+} else {
+  setTimeout(window.applyWallpaperSettings, 100);
+}
