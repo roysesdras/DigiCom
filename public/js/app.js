@@ -2374,7 +2374,7 @@ function setupEventListeners() {
       });
     }
 
-    // 1. Single click delegation for Reply and Delete buttons
+    // 1. Single click delegation for Reply, Forward, and Delete buttons
     feed.addEventListener('click', (e) => {
       const replyBtn = e.target.closest('.msg-btn-reply');
       if (replyBtn) {
@@ -2382,6 +2382,15 @@ function setupEventListeners() {
         const row = replyBtn.closest('.message-row');
         if (row) {
           startReply(row.dataset.msgId || row.id, row.dataset.sender, row._msgContent);
+        }
+        return;
+      }
+      const fwdBtn = e.target.closest('.msg-btn-forward');
+      if (fwdBtn) {
+        e.stopPropagation();
+        const row = fwdBtn.closest('.message-row');
+        if (row) {
+          window.openForwardMessageModal(row.dataset.msgId || row.id, row._msgContent);
         }
         return;
       }
@@ -6783,56 +6792,194 @@ window.cancelEdit = function() {
 };
 
 window.currentActiveCtxMessage = null;
+window.selectedMessageState = null;
 
-window.openMessageContextMenu = function(msgId, senderName, content, canDelete, msgTimestamp) {
-  window.currentActiveCtxMessage = { id: msgId, senderName, content, timestamp: msgTimestamp };
-  const modal = document.getElementById('msg-context-modal');
-  const delBtn = document.getElementById('ctx-action-delete');
-  const editBtn = document.getElementById('ctx-action-edit');
-  const pinBtn = document.getElementById('ctx-action-pin');
-  
-  const senderEl = document.getElementById('ctx-msg-sender');
-  const textEl = document.getElementById('ctx-msg-text');
+window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+  window.exitMessageSelection();
 
-  let plainText = '';
-  if (typeof content === 'string') {
-    try {
-      const parsed = JSON.parse(content);
-      plainText = parsed.text || content;
-    } catch (e) {
-      plainText = content;
-    }
-  } else if (typeof content === 'object' && content !== null) {
-    plainText = content.text || '';
-  }
-
-  if (senderEl) senderEl.textContent = senderName || 'Contact';
-  if (textEl) textEl.textContent = plainText || 'Message...';
+  window.selectedMessageState = {
+    id: msgId,
+    senderName: senderName || 'Contact',
+    content: content,
+    canDelete: Boolean(canDelete),
+    timestamp: msgTimestamp
+  };
 
   const row = document.getElementById(msgId);
-  const isMe = row && row.classList.contains('me');
-
-  // 15-minute edit window check (900,000 ms)
-  let isWithin15Min = true;
-  if (msgTimestamp) {
-    const msgTime = new Date(msgTimestamp).getTime();
-    if (!isNaN(msgTime)) {
-      isWithin15Min = (Date.now() - msgTime <= 15 * 60 * 1000);
-    }
+  if (row) {
+    row.classList.add('msg-selected');
   }
-  const canEdit = isMe && isWithin15Min;
 
-  if (delBtn) delBtn.style.display = canDelete ? 'flex' : 'none';
-  if (editBtn) editBtn.style.display = canEdit ? 'flex' : 'none';
-  if (pinBtn) pinBtn.style.display = 'flex';
+  const selectionHeader = document.getElementById('chat-selection-header');
+  const normalHeaderUser = document.getElementById('active-contact-info');
+  const normalHeaderActions = document.getElementById('chat-header-actions');
 
-  if (modal) modal.style.display = 'flex';
+  if (selectionHeader) selectionHeader.style.display = 'flex';
+  if (normalHeaderUser) normalHeaderUser.style.display = 'none';
+  if (normalHeaderActions) normalHeaderActions.style.display = 'none';
+
+  const btnDel = document.getElementById('btn-selection-delete');
+  if (btnDel) {
+    btnDel.style.display = (canDelete === true || canDelete === 'true') ? 'inline-flex' : 'none';
+  }
+
   if (navigator.vibrate) {
     try { navigator.vibrate(35); } catch (e) {}
   }
 };
 
+window.exitMessageSelection = function() {
+  if (window.selectedMessageState && window.selectedMessageState.id) {
+    const row = document.getElementById(window.selectedMessageState.id);
+    if (row) row.classList.remove('msg-selected');
+  }
+  window.selectedMessageState = null;
+
+  const selectionHeader = document.getElementById('chat-selection-header');
+  const normalHeaderUser = document.getElementById('active-contact-info');
+  const normalHeaderActions = document.getElementById('chat-header-actions');
+
+  if (selectionHeader) selectionHeader.style.display = 'none';
+  if (normalHeaderUser) normalHeaderUser.style.display = 'flex';
+  if (normalHeaderActions) normalHeaderActions.style.display = 'flex';
+};
+
+window.handleHeaderPin = function() {
+  if (!window.selectedMessageState) return;
+  const msgId = window.selectedMessageState.id;
+  if (typeof togglePinMessage === 'function') {
+    togglePinMessage(msgId);
+  } else if (typeof pinMessage === 'function') {
+    pinMessage(msgId);
+  }
+  window.exitMessageSelection();
+};
+
+window.handleHeaderCopy = function() {
+  if (!window.selectedMessageState) return;
+  const content = window.selectedMessageState.content;
+  let textToCopy = '';
+  if (typeof content === 'string') {
+    try {
+      const parsed = JSON.parse(content);
+      textToCopy = parsed.text || parsed.url || content;
+    } catch (e) {
+      textToCopy = content;
+    }
+  } else if (typeof content === 'object' && content !== null) {
+    textToCopy = content.text || content.url || '';
+  }
+
+  if (textToCopy && navigator.clipboard) {
+    navigator.clipboard.writeText(textToCopy);
+    if (typeof showToast === 'function') showToast('Copié dans le presse-papier !');
+  }
+  window.exitMessageSelection();
+};
+
+window.handleHeaderDelete = function() {
+  if (!window.selectedMessageState) return;
+  const msgId = window.selectedMessageState.id;
+  const isConfirmed = confirm('Voulez-vous vraiment supprimer ce message ?');
+  if (!isConfirmed) return;
+
+  if (typeof deleteMessage === 'function') {
+    deleteMessage(msgId);
+  }
+  window.exitMessageSelection();
+};
+
+window.handleHeaderForward = function() {
+  if (!window.selectedMessageState) return;
+  const msgState = window.selectedMessageState;
+  window.exitMessageSelection();
+  window.openForwardMessageModal(msgState.id, msgState.content);
+};
+
+window.openForwardMessageModal = function(msgId, content) {
+  let fileData = null;
+  let textData = 'Message';
+
+  if (content) {
+    if (typeof content === 'string') {
+      try {
+        const parsed = JSON.parse(content);
+        if (parsed.url || parsed.file_url) {
+          fileData = {
+            id: msgId,
+            media_type: parsed.type || 'file',
+            media_url: parsed.url || parsed.file_url,
+            file_name: parsed.fileName || parsed.text || 'Fichier',
+            file_size: parsed.fileSize || null
+          };
+        } else {
+          textData = parsed.text || content;
+        }
+      } catch (e) {
+        textData = content;
+      }
+    } else if (typeof content === 'object' && content !== null) {
+      if (content.url || content.file_url) {
+        fileData = {
+          id: msgId,
+          media_type: content.type || 'file',
+          media_url: content.url || content.file_url,
+          file_name: content.fileName || content.text || 'Fichier',
+          file_size: content.fileSize || null
+        };
+      } else {
+        textData = content.text || 'Message';
+      }
+    }
+  } else if (msgId) {
+    const row = document.getElementById(msgId);
+    if (row && row._msgContent) {
+      return window.openForwardMessageModal(msgId, row._msgContent);
+    }
+  }
+
+  if (!fileData) {
+    fileData = {
+      id: msgId,
+      media_type: 'text',
+      text: textData,
+      file_name: textData
+    };
+  }
+
+  window.currentForwardingFile = fileData;
+
+  const banner = document.getElementById('forward-file-preview-banner');
+  if (banner) {
+    let iconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`;
+    if (fileData.media_type === 'image') {
+      iconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
+    } else if (fileData.media_type === 'audio') {
+      iconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path></svg>`;
+    }
+
+    banner.innerHTML = `
+      <div class="forward-preview-chip">
+        ${iconSvg}
+        <span class="forward-file-title">${escapeHtml(fileData.file_name || fileData.text || 'Message')}</span>
+      </div>
+    `;
+  }
+
+  const searchInput = document.getElementById('forward-search-input');
+  if (searchInput) searchInput.value = '';
+
+  if (typeof renderForwardDestinations === 'function') renderForwardDestinations();
+  const modal = document.getElementById('modal-forward-file');
+  if (modal) modal.style.display = 'flex';
+};
+
+window.openMessageContextMenu = function(msgId, senderName, content, canDelete, msgTimestamp) {
+  window.enterMessageSelection(msgId, senderName, content, canDelete, msgTimestamp);
+};
+
 window.closeMessageContextMenu = function() {
+  window.exitMessageSelection();
   window.currentActiveCtxMessage = null;
   const modal = document.getElementById('msg-context-modal');
   if (modal) modal.style.display = 'none';
@@ -7746,6 +7893,12 @@ function createMessageRowElement(msg, isSos = false) {
           <path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>
         </svg>
       </button>
+      <button type="button" class="msg-action-btn msg-btn-forward" title="Transférer ce message">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 14 20 9 15 4"></polyline>
+          <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
+        </svg>
+      </button>
       ${deleteBtnHtml}
     </div>
   `;
@@ -7857,11 +8010,27 @@ function createMessageRowElement(msg, isSos = false) {
   const bubbleTypeClass = isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass;
   const reactionsBadgeHtml = typeof window.renderReactionsBadgeHtml === 'function' ? window.renderReactionsBadgeHtml(msg.reactions, msg.id) : '';
 
+  const isForwarded = Boolean(
+    msg.is_forwarded === 1 || msg.is_forwarded === true || msg.isForwarded === true ||
+    (parsedContent && (parsedContent.is_forwarded === true || parsedContent.isForwarded === true))
+  );
+
+  const forwardedBadgeHtml = isForwarded ? `
+    <div class="msg-forwarded-badge">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 14 20 9 15 4"></polyline>
+        <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
+      </svg>
+      Transféré
+    </div>
+  ` : '';
+
   row.innerHTML = `
     <span class="msg-sender">${escapeHtml(rawSender)}</span>
     <div style="display: inline-flex; align-items: center; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%;">
       ${actionsHtml}
       <div class="msg-bubble ${bubbleTypeClass}">
+        ${forwardedBadgeHtml}
         ${auditBadgeHtml}
         ${quotedReplyHtml}
         ${bodyHtml}
@@ -12962,12 +13131,22 @@ function filterForwardDestinations(query) {
 async function confirmForwardToFile(destType, destId, destName) {
   if (!window.currentForwardingFile) return;
   const file = window.currentForwardingFile;
-  const payload = {
-    type: file.media_type || file.file_type || 'file',
-    url: file.media_url || file.file_url,
-    fileName: file.file_name || file.text || 'Fichier',
-    fileSize: file.file_size || null
-  };
+
+  let payload = null;
+  if (file.media_type === 'text' || (!file.media_url && !file.file_url)) {
+    payload = {
+      text: file.text || file.file_name || 'Message',
+      is_forwarded: true
+    };
+  } else {
+    payload = {
+      type: file.media_type || file.file_type || 'file',
+      url: file.media_url || file.file_url,
+      fileName: file.file_name || file.text || 'Fichier',
+      fileSize: file.file_size || null,
+      is_forwarded: true
+    };
+  }
 
   const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
   const isConnected = state.socket && state.socket.connected;
@@ -12979,6 +13158,7 @@ async function confirmForwardToFile(destType, destId, destName) {
       senderName: state.user.displayName || state.user.username,
       receiverId: destId,
       content: payload,
+      is_forwarded: true,
       status: isConnected ? 'sent' : 'pending',
       timestamp: new Date().toISOString()
     };
@@ -12995,6 +13175,7 @@ async function confirmForwardToFile(destType, destId, destName) {
       senderId: state.user.id,
       senderName: state.user.displayName || state.user.username,
       content: payload,
+      is_forwarded: true,
       status: isConnected ? 'sent' : 'pending',
       timestamp: new Date().toISOString()
     };
@@ -13007,7 +13188,7 @@ async function confirmForwardToFile(destType, destId, destName) {
   }
 
   if (window.closeModal) window.closeModal('modal-forward-file');
-  if (typeof showToast === 'function') showToast(`Document transféré à ${destName} avec succès !`);
+  if (typeof showToast === 'function') showToast(`Message transféré à ${destName} avec succès !`);
 }
 
 // Initialise Direct Form Submissions

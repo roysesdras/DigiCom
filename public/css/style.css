@@ -778,6 +778,87 @@ body {
   flex-shrink: 0;
 }
 
+/* Selection Mode Header Overlay (WhatsApp & Telegram Style) */
+.chat-selection-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  animation: fadeInHeader 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.chat-selection-header .selection-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.chat-selection-header .selection-count {
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--text-main);
+}
+
+.chat-selection-header .selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chat-selection-header .btn-selection-action {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.chat-selection-header .btn-selection-action:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+.chat-selection-header .btn-selection-action.danger {
+  color: var(--sos-color, #f43f5e);
+}
+
+.chat-selection-header .btn-selection-action.danger:hover {
+  background: rgba(244, 63, 94, 0.15);
+  color: #ff6b81;
+}
+
+/* Selected Message Highlight */
+.message-row.msg-selected .msg-bubble {
+  outline: 2px solid var(--emerald) !important;
+  box-shadow: 0 0 16px rgba(0, 168, 132, 0.35) !important;
+  transition: all 0.2s ease;
+}
+
+/* Forwarded Badge */
+.msg-forwarded-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: #8696a0;
+  font-style: italic;
+  margin-bottom: 3px;
+  user-select: none;
+}
+.msg-forwarded-badge svg {
+  color: #8696a0;
+  flex-shrink: 0;
+}
+
 .btn-back {
   display: none;
   background: transparent;
