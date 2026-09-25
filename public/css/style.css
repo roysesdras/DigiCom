@@ -35,7 +35,7 @@
 
   /* Message Bubbles - WhatsApp & Telegram Dark Sovereign */
   --bubble-me: #005c4b;
-  --bubble-other: #202c33;
+  --bubble-other: #162228;
   --bubble-sos: #4a1525;
 
   /* Radii & Shadows */
@@ -1165,7 +1165,7 @@ body {
 }
 
 .message-row.other .msg-bubble {
-  background: linear-gradient(145deg, #202c33 0%, #182229 100%);
+  background: linear-gradient(145deg, #162228 0%, #10191e 100%);
   color: #e9edef;
   border: none !important;
   border-radius: 15px 15px 15px 1px !important;
