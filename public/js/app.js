@@ -2374,8 +2374,23 @@ function setupEventListeners() {
       });
     }
 
-    // 1. Single click delegation for Reply, Forward, and Delete buttons
+    // 1. Single click delegation for Reply, Forward, Delete buttons and Multi-selection mode
     feed.addEventListener('click', (e) => {
+      if (window.selectedMessagesMap && window.selectedMessagesMap.size > 0) {
+        const row = e.target.closest('.message-row');
+        if (row) {
+          e.stopPropagation();
+          window.toggleMessageSelection(
+            row.dataset.msgId || row.id,
+            row.dataset.sender || 'Contact',
+            row._msgContent,
+            row.dataset.canDelete === 'true',
+            row.dataset.timestamp
+          );
+          return;
+        }
+      }
+
       const replyBtn = e.target.closest('.msg-btn-reply');
       if (replyBtn) {
         e.stopPropagation();
@@ -6792,23 +6807,35 @@ window.cancelEdit = function() {
 };
 
 window.currentActiveCtxMessage = null;
-window.selectedMessageState = null;
+window.selectedMessagesMap = new Map();
 
-window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
-  window.exitMessageSelection();
-
-  window.selectedMessageState = {
-    id: msgId,
-    senderName: senderName || 'Contact',
-    content: content,
-    canDelete: Boolean(canDelete),
-    timestamp: msgTimestamp
-  };
+window.toggleMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+  if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
 
   const row = document.getElementById(msgId);
-  if (row) {
-    row.classList.add('msg-selected');
+
+  if (window.selectedMessagesMap.has(msgId)) {
+    window.selectedMessagesMap.delete(msgId);
+    if (row) row.classList.remove('msg-selected');
+  } else {
+    window.selectedMessagesMap.set(msgId, {
+      id: msgId,
+      senderName: senderName || 'Contact',
+      content: content,
+      canDelete: Boolean(canDelete === true || canDelete === 'true'),
+      timestamp: msgTimestamp
+    });
+    if (row) row.classList.add('msg-selected');
   }
+
+  const count = window.selectedMessagesMap.size;
+  if (count === 0) {
+    window.exitMessageSelection();
+    return;
+  }
+
+  const countEl = document.getElementById('selection-count');
+  if (countEl) countEl.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
 
   const selectionHeader = document.getElementById('chat-selection-header');
   const normalHeaderUser = document.getElementById('active-contact-info');
@@ -6818,22 +6845,76 @@ window.enterMessageSelection = function(msgId, senderName, content, canDelete, m
   if (normalHeaderUser) normalHeaderUser.style.display = 'none';
   if (normalHeaderActions) normalHeaderActions.style.display = 'none';
 
+  const canDeleteAll = Array.from(window.selectedMessagesMap.values()).every(m => m.canDelete);
   const btnDel = document.getElementById('btn-selection-delete');
-  if (btnDel) {
-    btnDel.style.display = (canDelete === true || canDelete === 'true') ? 'inline-flex' : 'none';
-  }
+  if (btnDel) btnDel.style.display = canDeleteAll ? 'inline-flex' : 'none';
+
+  window.renderFloatingReactionContainer(row);
 
   if (navigator.vibrate) {
-    try { navigator.vibrate(35); } catch (e) {}
+    try { navigator.vibrate(25); } catch (e) {}
   }
 };
 
+window.renderFloatingReactionContainer = function(row) {
+  const oldBar = document.getElementById('floating-reaction-bar');
+  if (oldBar) oldBar.remove();
+
+  if (!row || !window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+
+  const bubble = row.querySelector('.msg-bubble') || row;
+  const bar = document.createElement('div');
+  bar.id = 'floating-reaction-bar';
+  bar.className = 'floating-reaction-bar';
+
+  const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥'];
+  let emojisHtml = '';
+  emojis.forEach(emoji => {
+    emojisHtml += `<button type="button" class="floating-emoji-btn" data-emoji="${emoji}">${emoji}</button>`;
+  });
+  bar.innerHTML = emojisHtml;
+
+  bar.addEventListener('click', (e) => {
+    const btn = e.target.closest('.floating-emoji-btn');
+    if (!btn) return;
+    e.stopPropagation();
+    const emoji = btn.dataset.emoji;
+
+    const socketToUse = state.socket || window.socket;
+    if (socketToUse && socketToUse.connected) {
+      window.selectedMessagesMap.forEach(item => {
+        socketToUse.emit('message_reaction', {
+          messageId: item.id,
+          emoji: emoji
+        });
+      });
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate(30); } catch (err) {}
+    }
+    if (typeof showToast === 'function') showToast(`Réaction ${emoji} ajoutée !`);
+    window.exitMessageSelection();
+  });
+
+  bubble.style.position = 'relative';
+  bubble.appendChild(bar);
+};
+
+window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+  window.toggleMessageSelection(msgId, senderName, content, canDelete, msgTimestamp);
+};
+
 window.exitMessageSelection = function() {
-  if (window.selectedMessageState && window.selectedMessageState.id) {
-    const row = document.getElementById(window.selectedMessageState.id);
-    if (row) row.classList.remove('msg-selected');
+  if (window.selectedMessagesMap) {
+    window.selectedMessagesMap.forEach(item => {
+      const row = document.getElementById(item.id);
+      if (row) row.classList.remove('msg-selected');
+    });
+    window.selectedMessagesMap.clear();
   }
-  window.selectedMessageState = null;
+
+  const oldBar = document.getElementById('floating-reaction-bar');
+  if (oldBar) oldBar.remove();
 
   const selectionHeader = document.getElementById('chat-selection-header');
   const normalHeaderUser = document.getElementById('active-contact-info');
@@ -6844,56 +6925,80 @@ window.exitMessageSelection = function() {
   if (normalHeaderActions) normalHeaderActions.style.display = 'flex';
 };
 
-window.handleHeaderPin = function() {
-  if (!window.selectedMessageState) return;
-  const msgId = window.selectedMessageState.id;
-  if (typeof togglePinMessage === 'function') {
-    togglePinMessage(msgId);
-  } else if (typeof pinMessage === 'function') {
-    pinMessage(msgId);
+// Global Listeners for Deselection on outside click or Escape
+document.addEventListener('click', (e) => {
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+  if (e.target.closest('#chat-selection-header') || e.target.closest('.message-row') || e.target.closest('.modal-backdrop') || e.target.closest('#floating-reaction-bar')) {
+    return;
+  }
+  window.exitMessageSelection();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && window.selectedMessagesMap && window.selectedMessagesMap.size > 0) {
+    window.exitMessageSelection();
+  }
+});
+
+window.handleHeaderPin = async function() {
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+  const items = Array.from(window.selectedMessagesMap.values());
+  for (const item of items) {
+    if (typeof window.pinCurrentChatMessage === 'function') {
+      await window.pinCurrentChatMessage(item.id, 'pin');
+    }
+  }
+  if (typeof window.loadPinnedMessageForActiveChat === 'function') {
+    window.loadPinnedMessageForActiveChat();
   }
   window.exitMessageSelection();
 };
 
 window.handleHeaderCopy = function() {
-  if (!window.selectedMessageState) return;
-  const content = window.selectedMessageState.content;
-  let textToCopy = '';
-  if (typeof content === 'string') {
-    try {
-      const parsed = JSON.parse(content);
-      textToCopy = parsed.text || parsed.url || content;
-    } catch (e) {
-      textToCopy = content;
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+  const texts = [];
+  window.selectedMessagesMap.forEach(item => {
+    const content = item.content;
+    let t = '';
+    if (typeof content === 'string') {
+      try {
+        const parsed = JSON.parse(content);
+        t = parsed.text || parsed.url || content;
+      } catch (e) { t = content; }
+    } else if (typeof content === 'object' && content !== null) {
+      t = content.text || content.url || '';
     }
-  } else if (typeof content === 'object' && content !== null) {
-    textToCopy = content.text || content.url || '';
-  }
+    if (t) texts.push(t);
+  });
 
-  if (textToCopy && navigator.clipboard) {
-    navigator.clipboard.writeText(textToCopy);
+  if (texts.length > 0 && navigator.clipboard) {
+    navigator.clipboard.writeText(texts.join('\n---\n'));
     if (typeof showToast === 'function') showToast('Copié dans le presse-papier !');
   }
   window.exitMessageSelection();
 };
 
 window.handleHeaderDelete = function() {
-  if (!window.selectedMessageState) return;
-  const msgId = window.selectedMessageState.id;
-  const isConfirmed = confirm('Voulez-vous vraiment supprimer ce message ?');
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+  const count = window.selectedMessagesMap.size;
+  const isConfirmed = confirm(`Voulez-vous vraiment supprimer ${count > 1 ? count + ' messages' : 'ce message'} ?`);
   if (!isConfirmed) return;
 
-  if (typeof deleteMessage === 'function') {
-    deleteMessage(msgId);
-  }
+  window.selectedMessagesMap.forEach(item => {
+    if (typeof deleteMessage === 'function') {
+      deleteMessage(item.id);
+    }
+  });
   window.exitMessageSelection();
 };
 
 window.handleHeaderForward = function() {
-  if (!window.selectedMessageState) return;
-  const msgState = window.selectedMessageState;
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+  const items = Array.from(window.selectedMessagesMap.values());
   window.exitMessageSelection();
-  window.openForwardMessageModal(msgState.id, msgState.content);
+
+  const firstItem = items[0];
+  window.openForwardMessageModal(firstItem.id, firstItem.content);
 };
 
 window.openForwardMessageModal = function(msgId, content) {

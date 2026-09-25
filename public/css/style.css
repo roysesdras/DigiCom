@@ -859,6 +859,43 @@ body {
   flex-shrink: 0;
 }
 
+/* Floating Emoji Reaction Bar for Selection Mode */
+.floating-reaction-bar {
+  position: absolute;
+  top: -44px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #162228;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 24px;
+  padding: 4px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 100;
+  animation: popIn 0.18s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.floating-reaction-bar .floating-emoji-btn {
+  background: transparent;
+  border: none;
+  font-size: 1.2rem;
+  padding: 3px 6px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.floating-reaction-bar .floating-emoji-btn:hover,
+.floating-reaction-bar .floating-emoji-btn:active {
+  transform: scale(1.35);
+  background: rgba(255, 255, 255, 0.15);
+}
+
 .btn-back {
   display: none;
   background: transparent;
