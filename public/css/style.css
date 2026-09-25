@@ -8,12 +8,12 @@
 }
 
 :root {
-  /* WhatsApp & Telegram Dark Sovereign Cohesive Theme */
-  --bg-deep: #0c1317;
-  --bg-surface: #111b21;
-  --bg-card: rgba(17, 27, 33, 0.95);
-  --bg-card-hover: rgba(32, 44, 51, 0.85);
-  --bg-input: #202c33;
+  /* WhatsApp & Telegram Dark Sovereign Cohesive Theme (Deepened OLED Contrast) */
+  --bg-deep: #070b0e;
+  --bg-surface: #0b1216;
+  --bg-card: rgba(11, 18, 22, 0.95);
+  --bg-card-hover: rgba(22, 32, 38, 0.85);
+  --bg-input: #162228;
   --border-subtle: rgba(134, 150, 160, 0.15);
   --border-focus: #00a884;
   --border-glass: rgba(134, 150, 160, 0.2);
