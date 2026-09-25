@@ -3587,6 +3587,39 @@ body {
     display: flex;
   }
 
+  body.mobile-chat-open.selection-mode-active .btn-back {
+    display: none !important;
+  }
+
+  .chat-selection-header .selection-count {
+    font-size: 0.86rem;
+  }
+
+  .chat-selection-header .selection-left {
+    gap: 0.4rem;
+  }
+
+  .chat-selection-header .selection-actions {
+    gap: 0.2rem;
+  }
+
+  .chat-selection-header .btn-selection-action {
+    width: 32px;
+    height: 32px;
+  }
+
+  .floating-reaction-bar {
+    top: -42px;
+    padding: 3px 6px;
+    gap: 2px;
+    max-width: 90vw;
+  }
+
+  .floating-reaction-bar .floating-emoji-btn {
+    font-size: 1.05rem;
+    padding: 2px 4px;
+  }
+
   .chat-header {
     height: 46px;
     padding: 0 0.5rem;

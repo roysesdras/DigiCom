@@ -2609,6 +2609,14 @@ function setupEventListeners() {
             currentIndicator.remove();
           }
         }, 300);
+      } else if (window.selectedMessagesMap && window.selectedMessagesMap.size > 0) {
+        window.toggleMessageSelection(
+          msgId,
+          sender || 'Contact',
+          content,
+          currentRow.dataset.canDelete === 'true',
+          currentRow.dataset.timestamp
+        );
       }
 
       activeGestureRow = null;
