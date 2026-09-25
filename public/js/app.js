@@ -2376,6 +2376,13 @@ function setupEventListeners() {
 
     // 1. Single click delegation for Reply, Forward, Delete buttons and Multi-selection mode
     feed.addEventListener('click', (e) => {
+      if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+        window.preventSyntheticClickUntil = 0;
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+
       if (window.selectedMessagesMap && window.selectedMessagesMap.size > 0) {
         const row = e.target.closest('.message-row');
         if (row) {
@@ -2482,6 +2489,7 @@ function setupEventListeners() {
       clearTimeout(gestureLongPressTimer);
       gestureLongPressTimer = setTimeout(() => {
         if (activeGestureRow && !isGestureSwiping) {
+          window.preventSyntheticClickUntil = Date.now() + 500;
           if (navigator.vibrate) {
             try { navigator.vibrate(25); } catch (err) {}
           }
@@ -6935,6 +6943,10 @@ window.exitMessageSelection = function() {
 
 // Global Listeners for Deselection on outside click or Escape
 document.addEventListener('click', (e) => {
+  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+    window.preventSyntheticClickUntil = 0;
+    return;
+  }
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
   if (e.target.closest('#chat-selection-header') || e.target.closest('.message-row') || e.target.closest('.modal-backdrop') || e.target.closest('#floating-reaction-bar')) {
     return;
