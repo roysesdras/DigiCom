@@ -2387,12 +2387,14 @@ function setupEventListeners() {
         const row = e.target.closest('.message-row');
         if (row) {
           e.stopPropagation();
+          const isRowMe = row.classList.contains('me') || row.dataset.isMe === 'true';
           window.toggleMessageSelection(
             row.dataset.msgId || row.id,
             row.dataset.sender || 'Contact',
             row._msgContent,
             row.dataset.canDelete === 'true',
-            row.dataset.timestamp
+            row.dataset.timestamp,
+            isRowMe
           );
           return;
         } else if (!e.target.closest('#chat-selection-header') && !e.target.closest('#floating-reaction-bar')) {
@@ -2443,12 +2445,14 @@ function setupEventListeners() {
         if (row) {
           e.preventDefault();
           e.stopPropagation();
+          const isRowMe = row.classList.contains('me') || row.dataset.isMe === 'true';
           openMessageContextMenu(
             row.dataset.msgId || row.id,
             row.dataset.sender || 'Contact',
             row._msgContent,
             row.dataset.canDelete === 'true',
-            row.dataset.timestamp
+            row.dataset.timestamp,
+            isRowMe
           );
         }
       }
@@ -2505,12 +2509,14 @@ function setupEventListeners() {
           if (activeGestureBubble) {
             activeGestureBubble.classList.remove('is-pressing');
           }
+          const isRowMe = activeGestureRow.classList.contains('me') || activeGestureRow.dataset.isMe === 'true';
           openMessageContextMenu(
             activeGestureRow.dataset.msgId || activeGestureRow.id,
             activeGestureRow.dataset.sender || 'Contact',
             activeGestureRow._msgContent,
             activeGestureRow.dataset.canDelete === 'true',
-            activeGestureRow.dataset.timestamp
+            activeGestureRow.dataset.timestamp,
+            isRowMe
           );
           activeGestureRow = null;
           activeGestureBubble = null;
@@ -4275,7 +4281,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1262';
+      script.src = '/js/admin-dashboard.min.js?v=1398';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -6826,16 +6832,18 @@ window.cancelEdit = function() {
 window.currentActiveCtxMessage = null;
 window.selectedMessagesMap = new Map();
 
-window.addMessageToSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+window.addMessageToSelection = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
   if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
 
   const row = document.getElementById(msgId);
+  const isRowMe = isMe !== undefined ? Boolean(isMe === true || isMe === 'true') : (row ? (row.classList.contains('me') || row.dataset.isMe === 'true') : false);
 
   window.selectedMessagesMap.set(msgId, {
     id: msgId,
     senderName: senderName || 'Contact',
     content: content,
     canDelete: Boolean(canDelete === true || canDelete === 'true'),
+    isMe: isRowMe,
     timestamp: msgTimestamp
   });
   if (row) row.classList.add('msg-selected');
@@ -6854,9 +6862,19 @@ window.addMessageToSelection = function(msgId, senderName, content, canDelete, m
   if (normalHeaderUser) normalHeaderUser.style.display = 'none';
   if (normalHeaderActions) normalHeaderActions.style.display = 'none';
 
+  const isSingle = count === 1;
+  const singleItem = isSingle ? Array.from(window.selectedMessagesMap.values())[0] : null;
+
   const canDeleteAll = Array.from(window.selectedMessagesMap.values()).every(m => m.canDelete);
   const btnDel = document.getElementById('btn-selection-delete');
   if (btnDel) btnDel.style.display = canDeleteAll ? 'inline-flex' : 'none';
+
+  // SÉCURITÉ STRICTE : Seuls les messages SORTANTS (saisis par l'utilisateur lui-même : isMe) peuvent être modifiés
+  const canEdit = Boolean(isSingle && singleItem && singleItem.isMe);
+  const btnEdit = document.getElementById('btn-selection-edit');
+  if (btnEdit) {
+    btnEdit.style.display = canEdit ? 'inline-flex' : 'none';
+  }
 
   window.renderFloatingReactionContainer(row);
 
@@ -6865,7 +6883,7 @@ window.addMessageToSelection = function(msgId, senderName, content, canDelete, m
   }
 };
 
-window.toggleMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+window.toggleMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
   if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
 
   if (window.selectedMessagesMap.has(msgId)) {
@@ -6882,9 +6900,19 @@ window.toggleMessageSelection = function(msgId, senderName, content, canDelete, 
     const countEl = document.getElementById('selection-count');
     if (countEl) countEl.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
 
+    const isSingle = count === 1;
+    const singleItem = isSingle ? Array.from(window.selectedMessagesMap.values())[0] : null;
+
     const canDeleteAll = Array.from(window.selectedMessagesMap.values()).every(m => m.canDelete);
     const btnDel = document.getElementById('btn-selection-delete');
     if (btnDel) btnDel.style.display = canDeleteAll ? 'inline-flex' : 'none';
+
+    // SÉCURITÉ STRICTE : Seuls les messages SORTANTS (isMe) peuvent être modifiés
+    const canEdit = Boolean(isSingle && singleItem && singleItem.isMe);
+    const btnEdit = document.getElementById('btn-selection-edit');
+    if (btnEdit) {
+      btnEdit.style.display = canEdit ? 'inline-flex' : 'none';
+    }
 
     const lastKey = Array.from(window.selectedMessagesMap.keys()).pop();
     const lastRow = document.getElementById(lastKey);
@@ -6894,7 +6922,7 @@ window.toggleMessageSelection = function(msgId, senderName, content, canDelete, 
       try { navigator.vibrate(25); } catch (e) {}
     }
   } else {
-    window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp);
+    window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp, isMe);
   }
 };
 
@@ -6905,14 +6933,15 @@ window.renderFloatingReactionContainer = function(row) {
   if (!row || !window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
 
   const bubble = row.querySelector('.msg-bubble') || row;
+  const isOutgoing = row.classList.contains('me');
   const bar = document.createElement('div');
   bar.id = 'floating-reaction-bar';
-  bar.className = 'floating-reaction-bar';
+  bar.className = 'floating-reaction-bar ' + (isOutgoing ? 'bar-outgoing' : 'bar-incoming');
 
   const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥'];
   let emojisHtml = '';
   emojis.forEach(emoji => {
-    emojisHtml += `<button type="button" class="floating-emoji-btn" data-emoji="${emoji}">${emoji}</button>`;
+    emojisHtml += `<button type="button" class="floating-emoji-btn" data-emoji="${emoji}" title="${emoji}">${emoji}</button>`;
   });
   bar.innerHTML = emojisHtml;
 
@@ -6940,10 +6969,30 @@ window.renderFloatingReactionContainer = function(row) {
 
   bubble.style.position = 'relative';
   bubble.appendChild(bar);
+
+  // Positionnement adaptatif harmonisé Desktop & Mobile
+  requestAnimationFrame(() => {
+    if (!bar.isConnected) return;
+    const barRect = bar.getBoundingClientRect();
+    const feed = document.getElementById('messages-feed');
+    const containerRect = feed ? feed.getBoundingClientRect() : { left: 0, right: window.innerWidth, top: 0 };
+
+    if (barRect.right > containerRect.right - 10) {
+      const shiftX = barRect.right - (containerRect.right - 10);
+      bar.style.transform = `translateX(-${shiftX}px)`;
+    } else if (barRect.left < containerRect.left + 10) {
+      const shiftX = (containerRect.left + 10) - barRect.left;
+      bar.style.transform = `translateX(${shiftX}px)`;
+    }
+
+    if (barRect.top < containerRect.top + 50) {
+      bar.classList.add('placement-bottom');
+    }
+  });
 };
 
-window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
-  window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp);
+window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
+  window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp, isMe);
 };
 
 window.exitMessageSelection = function() {
@@ -6982,9 +7031,36 @@ document.addEventListener('click', (e) => {
   window.exitMessageSelection();
 });
 
+// Raccourcis clavier Desktop
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && window.selectedMessagesMap && window.selectedMessagesMap.size > 0) {
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
+
+  if (e.key === 'Escape') {
     window.exitMessageSelection();
+    return;
+  }
+
+  // Raccourci 'e' pour modifier sur Desktop
+  if ((e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
+    const isSingle = window.selectedMessagesMap.size === 1;
+    const singleItem = isSingle ? Array.from(window.selectedMessagesMap.values())[0] : null;
+    if (isSingle && singleItem && singleItem.isMe && typeof window.handleHeaderEdit === 'function') {
+      e.preventDefault();
+      window.handleHeaderEdit();
+    }
+    return;
+  }
+
+  // Raccourci 'Delete' pour supprimer sur Desktop
+  if (e.key === 'Delete') {
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
+    const canDeleteAll = Array.from(window.selectedMessagesMap.values()).every(m => m.canDelete);
+    if (canDeleteAll && typeof window.handleHeaderDelete === 'function') {
+      e.preventDefault();
+      window.handleHeaderDelete();
+    }
+    return;
   }
 });
 
@@ -7038,6 +7114,36 @@ window.handleHeaderDelete = function() {
     }
   });
   window.exitMessageSelection();
+};
+
+window.handleHeaderEdit = function() {
+  if (!window.selectedMessagesMap || window.selectedMessagesMap.size !== 1) return;
+  const item = Array.from(window.selectedMessagesMap.values())[0];
+  if (!item || !item.isMe) {
+    if (typeof showToast === 'function') showToast('Vous ne pouvez modifier que vos propres messages.');
+    window.exitMessageSelection();
+    return;
+  }
+
+  let textToEdit = '';
+  const content = item.content;
+  if (typeof content === 'string') {
+    try {
+      const parsed = JSON.parse(content);
+      textToEdit = parsed.text || content;
+    } catch (e) {
+      textToEdit = content;
+    }
+  } else if (typeof content === 'object' && content !== null) {
+    textToEdit = content.text || '';
+  }
+
+  window.exitMessageSelection();
+  if (textToEdit && typeof window.startEdit === 'function') {
+    window.startEdit(item.id, textToEdit);
+  } else if (!textToEdit) {
+    if (typeof showToast === 'function') showToast('Seuls les messages texte peuvent être modifiés');
+  }
 };
 
 window.handleHeaderForward = function() {
@@ -7119,6 +7225,11 @@ window.openForwardMessageModal = function(msgId, content) {
     `;
   }
 
+  const modalTitle = document.getElementById('forward-modal-title');
+  if (modalTitle) {
+    modalTitle.textContent = (fileData.media_type === 'text') ? 'Transférer le message' : 'Transférer le document';
+  }
+
   const searchInput = document.getElementById('forward-search-input');
   if (searchInput) searchInput.value = '';
 
@@ -7127,8 +7238,8 @@ window.openForwardMessageModal = function(msgId, content) {
   if (modal) modal.style.display = 'flex';
 };
 
-window.openMessageContextMenu = function(msgId, senderName, content, canDelete, msgTimestamp) {
-  window.enterMessageSelection(msgId, senderName, content, canDelete, msgTimestamp);
+window.openMessageContextMenu = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
+  window.enterMessageSelection(msgId, senderName, content, canDelete, msgTimestamp, isMe);
 };
 
 window.closeMessageContextMenu = function() {
@@ -7176,12 +7287,14 @@ window.onReactionBadgeClick = function(event, msgId) {
   if (event) event.stopPropagation();
   const row = document.getElementById(msgId);
   if (!row) return;
+  const isRowMe = row.classList.contains('me') || row.dataset.isMe === 'true';
   openMessageContextMenu(
     row.dataset.msgId || row.id,
     row.dataset.sender || 'Contact',
     row._msgContent,
     row.dataset.canDelete === 'true',
-    row.dataset.timestamp
+    row.dataset.timestamp,
+    isRowMe
   );
 };
 
@@ -7474,6 +7587,7 @@ function createMessageRowElement(msg, isSos = false) {
 
   const canDelete = isMe || (state.user && state.user.role === 'admin');
   row.dataset.canDelete = canDelete ? 'true' : 'false';
+  row.dataset.isMe = isMe ? 'true' : 'false';
   row.className = `message-row ${isMe ? 'me' : 'other'} ${isSos ? 'sos' : ''}`;
 
   let parsedContent = null;
@@ -11154,6 +11268,284 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// ==========================================
+// FEATURE INFO EXPLANATORY POPUP (ZERO EMOJIS, CLEAN GLASSMORPHISM)
+// ==========================================
+window.FEATURE_EXPLANATIONS = {
+  meeting: {
+    title: "Réunion vidéo du salon",
+    badge: "Salon • Visioconférence",
+    desc: "Permet de démarrer une visioconférence instantanée et sécurisée sans aucun lien externe. Tous les membres du salon peuvent s'y joindre d'un simple clic pour discuter en direct avec voix, caméra et partage d'écran.",
+    action: () => {
+      if (typeof window.startSalonMeeting === 'function') window.startSalonMeeting();
+    }
+  },
+  files: {
+    title: "Documents & Fichiers du salon",
+    badge: "Salon • Médias partagés",
+    desc: "Ouvre le panneau latéral des documents partagés dans le groupe. Vous y retrouvez facilement toutes les photos, vidéos, enregistrements vocaux et fichiers PDF échangés au fil du temps.",
+    action: () => {
+      if (typeof window.openSalonFilesDrawer === 'function') window.openSalonFilesDrawer();
+    }
+  },
+  members: {
+    title: "Participants du salon",
+    badge: "Salon • Gestion des membres",
+    desc: "Affiche la liste complète des membres du salon avec leur présence en direct (en ligne ou hors-ligne), et permet aux administrateurs de gérer les rôles, permissions et invitations.",
+    action: () => {
+      if (typeof window.openSalonInfoModal === 'function' && window.state && window.state.activeSalon) {
+        window.openSalonInfoModal(window.state.activeSalon.id);
+      }
+    }
+  },
+  superadmin: {
+    title: "Panneau d'administration",
+    badge: "Serveur • Supervision",
+    desc: "Console réservée aux administrateurs pour piloter l'ensemble de la plateforme : gestion des comptes utilisateurs, demandes de réinitialisation de mot de passe et diffusion d'annonces générales.",
+    action: () => {
+      const superBtn = document.getElementById('menu-item-superadmin');
+      if (superBtn) superBtn.click();
+    }
+  },
+  refresh: {
+    title: "Actualiser la discussion",
+    badge: "Outil • Synchronisation",
+    desc: "Recharge immédiatement la conversation active et rétablit la synchronisation avec le serveur. Pratique si vous observez un léger retard ou après une coupure de réseau.",
+    action: () => {
+      if (typeof window.refreshActiveChat === 'function') window.refreshActiveChat();
+    }
+  },
+  'salon-tasks': {
+    title: "Tâches du salon",
+    badge: "Salon • Productivité",
+    desc: "Tableau de tâches collaboratif propre au salon. Permet de créer des fiches de travail, d'assigner des responsables parmi les membres, de définir des dates limites et de suivre l'avancement.",
+    action: () => {
+      if (typeof window.openSalonTasksModal === 'function' && window.state && window.state.activeSalon) {
+        window.openSalonTasksModal(window.state.activeSalon.id);
+      }
+    }
+  },
+  'salon-broadcast': {
+    title: "Mode Annonces",
+    badge: "Salon • Canal officiel",
+    desc: "Bascule temporairement le salon en canal de diffusion unilatéral : seuls les administrateurs peuvent écrire, évitant ainsi que les messages essentiels ne soient noyés par d'autres échanges.",
+    action: () => {
+      if (typeof window.toggleSalonBroadcastMode === 'function' && window.state && window.state.activeSalon) {
+        window.toggleSalonBroadcastMode(window.state.activeSalon.id);
+      }
+    }
+  },
+  'salon-search': {
+    title: "Recherche & Filtres du salon",
+    badge: "Salon • Recherche ciblée",
+    desc: "Outil de recherche approfondie dans l'historique du salon avec filtres par mots-clés, expéditeur ou date pour retrouver instantanément une note ou un détail important.",
+    action: () => {
+      if (typeof window.openSalonSearchModal === 'function' && window.state && window.state.activeSalon) {
+        window.openSalonSearchModal(window.state.activeSalon.id);
+      }
+    }
+  },
+  'salon-decisions': {
+    title: "Registre des Décisions",
+    badge: "Salon • Gouvernance",
+    desc: "Espace officiel pour consigner les décisions validées par le groupe. Idéal pour garder une trace formelle et partagée de ce qui a été approuvé en réunion.",
+    action: () => {
+      if (typeof window.openSalonDecisionsModal === 'function' && window.state && window.state.activeSalon) {
+        window.openSalonDecisionsModal(window.state.activeSalon.id);
+      }
+    }
+  },
+  'salon-caisse': {
+    title: "Caisse & Cotisations",
+    badge: "Salon • Trésorerie",
+    desc: "Registre comptable commun du salon. Permet de suivre les cotisations versées par chacun, d'enregistrer les dépenses effectuées et de consulter le solde disponible en temps réel.",
+    action: () => {
+      if (typeof window.openSalonCaisseModal === 'function' && window.state && window.state.activeSalon) {
+        window.openSalonCaisseModal(window.state.activeSalon.id);
+      }
+    }
+  },
+  'direct-contract': {
+    title: "Micro-Contrat",
+    badge: "Discussion privée • Accord",
+    desc: "Permet de formaliser un engagement clair entre vous deux (prêt, prestation, livraison ou promesse d'achat) avec des termes précis acceptés par les deux parties.",
+    action: () => {
+      if (typeof window.openDirectContractModal === 'function') window.openDirectContractModal();
+    }
+  },
+  'direct-deadlines': {
+    title: "Échéances & Agenda",
+    badge: "Discussion privée • Rappels",
+    desc: "Fixez des rendez-vous, des livrables ou des dates butoirs partagées directement dans votre discussion, avec rappels pour que chacun garde ses engagements en vue.",
+    action: () => {
+      if (typeof window.openDirectDeadlinesModal === 'function') window.openDirectDeadlinesModal();
+    }
+  },
+  'direct-privacy': {
+    title: "Épingles & Masquage",
+    badge: "Discussion privée • Sécurité",
+    desc: "Accédez rapidement aux messages épinglés cruciaux de la conversation ou activez le masquage discret pour protéger vos échanges confidentiels des regards alentour.",
+    action: () => {
+      if (typeof window.openDirectPrivacyModal === 'function') window.openDirectPrivacyModal();
+    }
+  },
+  'direct-payments': {
+    title: "Règlements & Créances",
+    badge: "Discussion privée • Finances",
+    desc: "Suivez les petites sommes d'argent dues ou partagées entre vous deux : montants enregistrés, remboursements partiels ou totaux et solde récapitulatif.",
+    action: () => {
+      if (typeof window.openDirectPaymentsModal === 'function') window.openDirectPaymentsModal();
+    }
+  },
+  'direct-files': {
+    title: "Documents & Médias",
+    badge: "Discussion privée • Galerie",
+    desc: "Retrouvez commodément au même endroit tous les fichiers, images, enregistrements audio et documents PDF échangés au sein de cette discussion privée.",
+    action: () => {
+      if (typeof window.openDirectFilesModal === 'function') window.openDirectFilesModal();
+    }
+  },
+  profile: {
+    title: "Mon Profil & Photo",
+    badge: "Compte • Identité",
+    desc: "Personnalisez votre identité sur DigiCom : mettez à jour votre photo d'avatar, modifiez votre pseudo affiché auprès de vos contacts et vérifiez vos informations personnelles.",
+    action: () => {
+      if (typeof window.openUserProfileModal === 'function') window.openUserProfileModal();
+    }
+  },
+  contacts: {
+    title: "Connexions & Contacts",
+    badge: "Social • Carnet d'adresses",
+    desc: "Gérez votre réseau et vos relations : scannez un code QR de connexion, envoyez des demandes d'ajout et validez les invitations reçues.",
+    action: () => {
+      const btn = document.getElementById('sidebar-menu-item-contacts');
+      if (btn) btn.click();
+    }
+  },
+  'admin-manage': {
+    title: "Gestion des membres",
+    badge: "Administration • Modération",
+    desc: "Outil réservé aux administrateurs pour superviser les inscriptions, valider les comptes en attente et attribuer les rôles aux utilisateurs.",
+    action: () => {
+      const btn = document.getElementById('sidebar-menu-item-admin-manage');
+      if (btn) btn.click();
+    }
+  },
+  wallpaper: {
+    title: "Fond d'écran du chat",
+    badge: "Personnalisation • Visuel",
+    desc: "Personnalisez l'arrière-plan de vos conversations avec des teintes et textures soignées pour un rendu visuel adapté à vos goûts.",
+    action: () => {
+      if (typeof window.openWallpaperModal === 'function') window.openWallpaperModal();
+    }
+  },
+  'push-privacy': {
+    title: "Confidentialité des notifications",
+    badge: "Sécurité • Écran verrouillé",
+    desc: "Activez le masquage automatique du texte et de l'expéditeur dans les alertes Web Push pour garantir votre totale confidentialité lorsque l'écran de votre téléphone est visible.",
+    action: () => {
+      if (typeof window.openPushPrivacyModal === 'function') window.openPushPrivacyModal();
+    }
+  },
+  'set-pin': {
+    title: "Code PIN de secours",
+    badge: "Sécurité • Clé d'accès",
+    desc: "Définissez un code PIN secret pour déverrouiller rapidement l'accès à votre application ou réinitialiser votre session en toute sécurité en cas d'oubli.",
+    action: () => {
+      if (typeof window.openSetPinModal === 'function') window.openSetPinModal();
+    }
+  },
+  logout: {
+    title: "Déconnexion sécurisée",
+    badge: "Session • Fermeture",
+    desc: "Ferme votre session active en vidant les clés et caches temporaires sur cet appareil afin de protéger vos discussions lorsque vous quittez l'application.",
+    action: () => {
+      const btn = document.getElementById('btn-logout');
+      if (btn) btn.click();
+    }
+  }
+};
+
+window.openFeatureInfoPopup = function(key) {
+  const info = window.FEATURE_EXPLANATIONS && window.FEATURE_EXPLANATIONS[key];
+  if (!info) return;
+
+  const modal = document.getElementById('feature-info-modal');
+  const titleEl = document.getElementById('feature-info-title');
+  const badgeEl = document.getElementById('feature-info-badge');
+  const descEl = document.getElementById('feature-info-desc');
+  const launchBtn = document.getElementById('btn-feature-info-launch');
+
+  if (titleEl) titleEl.textContent = info.title;
+  if (badgeEl) badgeEl.textContent = info.badge;
+  if (descEl) descEl.textContent = info.desc;
+
+  if (launchBtn) {
+    launchBtn.onclick = () => {
+      window.closeFeatureInfoPopup();
+      if (typeof window.closeChatMoreMenu === 'function') window.closeChatMoreMenu();
+      if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+      if (typeof info.action === 'function') {
+        setTimeout(() => info.action(), 80);
+      }
+    };
+  }
+
+  if (modal) {
+    modal.style.display = 'flex';
+  }
+};
+
+window.closeFeatureInfoPopup = function() {
+  const modal = document.getElementById('feature-info-modal');
+  if (modal) modal.style.display = 'none';
+};
+
+// Global click delegation for (i) info buttons (capture phase to stop parent button action)
+document.addEventListener('click', (e) => {
+  const infoBtn = e.target.closest && e.target.closest('.btn-item-info');
+  if (infoBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const key = infoBtn.getAttribute('data-info-key');
+    if (key) window.openFeatureInfoPopup(key);
+    return false;
+  }
+
+  // Dismiss feature info modal when clicking backdrop
+  const modal = document.getElementById('feature-info-modal');
+  if (modal && modal.style.display === 'flex') {
+    if (e.target === modal) {
+      window.closeFeatureInfoPopup();
+    }
+  }
+}, true);
+
+// Close button & Dismiss button listeners
+const initFeatureInfoEvents = function() {
+  const btnClose = document.getElementById('btn-close-feature-info');
+  if (btnClose) btnClose.onclick = () => window.closeFeatureInfoPopup();
+
+  const btnDismiss = document.getElementById('btn-feature-info-dismiss');
+  if (btnDismiss) btnDismiss.onclick = () => window.closeFeatureInfoPopup();
+};
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initFeatureInfoEvents);
+} else {
+  initFeatureInfoEvents();
+}
+
+// Escape key to close feature info modal
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const modal = document.getElementById('feature-info-modal');
+    if (modal && modal.style.display === 'flex') {
+      window.closeFeatureInfoPopup();
+    }
+  }
+});
+
 // Bind Collaborative UI Buttons
 const btnSalonMeeting = document.getElementById('btn-start-salon-meeting');
 if (btnSalonMeeting) {
@@ -13228,7 +13620,7 @@ function renderForwardDestinations(query = '') {
   if (!list) return;
 
   const cleanQ = (query || '').toLowerCase().trim();
-  const contacts = (state.contacts || []).filter(c => !cleanQ || (c.displayName || c.username || '').toLowerCase().includes(cleanQ));
+  const contacts = (state.contacts || []).filter(c => !cleanQ || (c.displayName || c.display_name || c.username || '').toLowerCase().includes(cleanQ));
   const salons = (state.salons || []).filter(s => !cleanQ || (s.name || '').toLowerCase().includes(cleanQ));
 
   let html = '';
@@ -13236,15 +13628,21 @@ function renderForwardDestinations(query = '') {
   if (contacts.length > 0) {
     html += `<div class="forward-section-heading">Contacts</div>`;
     contacts.forEach(c => {
-      const name = c.displayName || c.username || 'Contact';
+      const name = c.displayName || c.display_name || c.username || 'Contact';
+      const initial = (name[0] || 'C').toUpperCase();
+      const avUrl = c.avatar_url || c.avatarUrl || c.avatar || null;
+      const avHtml = avUrl
+        ? `<img src="${escapeHtml(avUrl)}" alt="${escapeHtml(name)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">${initial}</span>`
+        : `<span class="forward-avatar-fallback">${initial}</span>`;
+
       html += `
         <div class="forward-dest-item" onclick="window.confirmForwardToFile('contact', '${c.id}', '${escapeHtml(name).replace(/'/g, "\\'")}')">
-          <div class="forward-dest-avatar">${(name[0] || 'C').toUpperCase()}</div>
+          <div class="forward-dest-avatar">${avHtml}</div>
           <div class="forward-dest-info">
             <span class="forward-dest-name">${escapeHtml(name)}</span>
             <span class="forward-dest-sub">Discussion privée</span>
           </div>
-          <button type="button" class="btn-forward-send" title="Envoyer le document">
+          <button type="button" class="btn-forward-send" title="Envoyer">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
           </button>
         </div>
@@ -13255,14 +13653,20 @@ function renderForwardDestinations(query = '') {
   if (salons.length > 0) {
     html += `<div class="forward-section-heading" style="margin-top: 0.75rem;">Salons &amp; Groupes</div>`;
     salons.forEach(s => {
+      const sName = (typeof formatSalonName === 'function') ? formatSalonName(s.name) : (s.name || 'Salon');
+      const sAvUrl = s.avatar_url || s.avatarUrl || s.avatar || null;
+      const sAvHtml = sAvUrl
+        ? `<img src="${escapeHtml(sAvUrl)}" alt="${escapeHtml(sName)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">#</span>`
+        : `<span class="forward-avatar-fallback">#</span>`;
+
       html += `
-        <div class="forward-dest-item" onclick="window.confirmForwardToFile('salon', '${s.id}', '${escapeHtml(s.name).replace(/'/g, "\\'")}')">
-          <div class="forward-dest-avatar salon-av">#</div>
+        <div class="forward-dest-item" onclick="window.confirmForwardToFile('salon', '${s.id}', '${escapeHtml(sName).replace(/'/g, "\\'")}')">
+          <div class="forward-dest-avatar salon-av">${sAvHtml}</div>
           <div class="forward-dest-info">
-            <span class="forward-dest-name">${escapeHtml(s.name)}</span>
+            <span class="forward-dest-name">${escapeHtml(sName)}</span>
             <span class="forward-dest-sub">${s.membersCount || 1} membre(s)</span>
           </div>
-          <button type="button" class="btn-forward-send" title="Envoyer le document">
+          <button type="button" class="btn-forward-send" title="Envoyer">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
           </button>
         </div>
