@@ -41,7 +41,7 @@ if (fs.existsSync(envPath)) {
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
 const CHECK_INTERVAL_MS = parseInt(process.env.MONITOR_INTERVAL_MS || '60000', 10);
-const APP_STATUS_URL = process.env.MONITOR_APP_URL || 'http://127.0.0.1:3000/api/status';
+const APP_STATUS_URL = process.env.MONITOR_APP_URL || 'https://chat.digiroys.com/api/status';
 
 const state = {
   appDown: false,
