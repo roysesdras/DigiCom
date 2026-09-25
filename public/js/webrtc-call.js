@@ -242,6 +242,7 @@
     try {
       const remoteAudio = document.getElementById('remote-audio');
       if (remoteAudio) {
+        remoteAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
         remoteAudio.play().catch(() => {});
       }
     } catch (e) {}
@@ -328,7 +329,7 @@
           remoteAudioEl.srcObject = stream;
         }
         remoteAudioEl.muted = isMobileDevice ? false : webAudioSuccess;
-        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.65;
+        remoteAudioEl.volume = isMobileDevice ? 1.0 : (isSpeakerOn ? 1.0 : 0.65);
         const playPromise = remoteAudioEl.play();
         if (playPromise !== undefined) {
           playPromise.then(() => {
