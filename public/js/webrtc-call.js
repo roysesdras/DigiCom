@@ -280,51 +280,59 @@
     const remoteAudioEl = document.getElementById('remote-audio');
     let webAudioSuccess = false;
 
-    // 1. Single Path Routing via WebAudio Gain Boost to avoid double audio playback / echo
-    try {
-      if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) window.callAudioContext = new AudioCtx();
+    // Détection stricte des navigateurs mobiles (iOS Safari / Chrome Mobile)
+    const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+    // 1. Sur Desktop uniquement : Boost via WebAudio API pour éviter le double son
+    // Sur Mobile : Bypass de WebAudio car WebKit/Safari bloque createMediaStreamSource sur WebRTC stream
+    if (!isMobileDevice) {
+      try {
+        if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) window.callAudioContext = new AudioCtx();
+        }
+        if (window.callAudioContext) {
+          if (window.callAudioContext.state === 'suspended') {
+            window.callAudioContext.resume().catch(() => {});
+          }
+          if (window.callAudioSourceNode) {
+            try { window.callAudioSourceNode.disconnect(); } catch (e) {}
+            window.callAudioSourceNode = null;
+          }
+          if (window.callAudioGainNode) {
+            try { window.callAudioGainNode.disconnect(); } catch (e) {}
+            window.callAudioGainNode = null;
+          }
+          const source = window.callAudioContext.createMediaStreamSource(stream);
+          const gainNode = window.callAudioContext.createGain();
+          gainNode.gain.value = isSpeakerOn ? 1.8 : 1.0;
+          source.connect(gainNode);
+          gainNode.connect(window.callAudioContext.destination);
+          window.callAudioSourceNode = source;
+          window.callAudioGainNode = gainNode;
+          webAudioSuccess = true;
+          console.log('[+] [Desktop] Audio dist. connecté sur WebAudio (gain=' + gainNode.gain.value + ')');
+        }
+      } catch (err) {
+        console.warn('[-] [Desktop] Secours WebAudio vers balise audio native:', err);
+        webAudioSuccess = false;
       }
-      if (window.callAudioContext) {
-        if (window.callAudioContext.state === 'suspended') {
-          window.callAudioContext.resume().catch(() => {});
-        }
-        if (window.callAudioSourceNode) {
-          try { window.callAudioSourceNode.disconnect(); } catch (e) {}
-          window.callAudioSourceNode = null;
-        }
-        if (window.callAudioGainNode) {
-          try { window.callAudioGainNode.disconnect(); } catch (e) {}
-          window.callAudioGainNode = null;
-        }
-        const source = window.callAudioContext.createMediaStreamSource(stream);
-        const gainNode = window.callAudioContext.createGain();
-        gainNode.gain.value = isSpeakerOn ? 1.8 : 1.0;
-        source.connect(gainNode);
-        gainNode.connect(window.callAudioContext.destination);
-        window.callAudioSourceNode = source;
-        window.callAudioGainNode = gainNode;
-        webAudioSuccess = true;
-        console.log('[+] Flux audio distant connecté sur WebAudio avec gain:', gainNode.gain.value);
-      }
-    } catch (err) {
-      console.warn('[-] Remarque WebAudio circuit de secours:', err);
-      webAudioSuccess = false;
+    } else {
+      console.log('[+] [Mobile] Routage direct via balise <audio> native (bypass WebAudio pour iOS/Android).');
     }
 
-    // 2. Element <audio> : MUTED si WebAudio fonctionne pour éviter l'écho/superposition audio
+    // 2. Element <audio> : non muté sur Mobile ou si WebAudio n'est pas actif
     if (remoteAudioEl) {
       try {
         if (remoteAudioEl.srcObject !== stream) {
           remoteAudioEl.srcObject = stream;
         }
-        remoteAudioEl.muted = webAudioSuccess;
+        remoteAudioEl.muted = isMobileDevice ? false : webAudioSuccess;
         remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.65;
         const playPromise = remoteAudioEl.play();
         if (playPromise !== undefined) {
           playPromise.then(() => {
-            console.log('[+] Flux audio distant diffuse avec succes sur element audio (muted=' + webAudioSuccess + ').');
+            console.log('[+] Diffusion audio distante active (muted=' + remoteAudioEl.muted + ', mobile=' + isMobileDevice + ').');
           }).catch((e) => {
             console.warn('[-] Reprise audio tactile requise:', e);
             const resumeOnTouch = () => {
