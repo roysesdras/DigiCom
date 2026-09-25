@@ -6462,7 +6462,7 @@ function formatLastActiveText(rawTimestamp, privacySetting = 'contacts', contact
                       d.getFullYear() === yesterday.getFullYear();
 
   if (isToday) {
-    return `En ligne aujourd'hui à ${timeStr}`;
+    return `En ligne ce jour à ${timeStr}`;
   } else if (isYesterday) {
     return `En ligne hier à ${timeStr}`;
   } else {

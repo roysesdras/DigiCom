@@ -6294,7 +6294,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(18, 24, 30, 0.95);
+  background: var(--bg-surface);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding: 6px 12px;
