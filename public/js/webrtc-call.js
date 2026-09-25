@@ -590,7 +590,7 @@
         track.enabled = true;
       });
 
-      const pc = createPeerConnection(targetUserId);
+      const pc = await createPeerConnection(targetUserId);
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: false
@@ -610,7 +610,11 @@
       console.log('[+] Offre WebRTC envoyee a user_' + targetUserId);
     } catch (err) {
       console.error('[-] Erreur initiation appel audio:', err);
-      alert('Impossible d\'acceder a votre microphone. Verifiez les autorisations.');
+      if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' || err.name === 'NotFoundError')) {
+        alert('Impossible d\'acceder a votre microphone. Verifiez les autorisations.');
+      } else {
+        alert('Erreur technique lors du lancement de l\'appel: ' + (err.message || err));
+      }
       endCall();
       return;
     }
@@ -689,7 +693,7 @@
         track.enabled = true;
       });
 
-      const pc = createPeerConnection(currentCall.targetUserId);
+      const pc = await createPeerConnection(currentCall.targetUserId);
 
       if (currentCall.offer) {
         await pc.setRemoteDescription(new RTCSessionDescription(currentCall.offer));
