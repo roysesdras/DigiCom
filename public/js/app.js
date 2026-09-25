@@ -14135,41 +14135,48 @@ window.handleCustomWallpaperUpload = function(event) {
   reader.onload = function(e) {
     const img = new Image();
     img.onload = function() {
-      // Compress using HTML5 Canvas to WebP (max 1920x1080)
-      const canvas = document.createElement('canvas');
-      let width = img.width;
-      let height = img.height;
-      const maxDim = 1920;
-
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
-        } else {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
+      // Ultra-light compression using Canvas for fast load and minimal localStorage footprint (~100 KB)
+      const compressCanvas = (maxDim, quality) => {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
         }
-      }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          return canvas.toDataURL('image/webp', quality);
+        } catch (err) {
+          return canvas.toDataURL('image/jpeg', quality);
+        }
+      };
 
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
-
-      let compressedDataUrl = '';
-      try {
-        compressedDataUrl = canvas.toDataURL('image/webp', 0.80);
-      } catch (err) {
-        compressedDataUrl = canvas.toDataURL('image/jpeg', 0.80);
-      }
+      let compressedDataUrl = compressCanvas(1080, 0.65);
 
       try {
         localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
         localStorage.setItem('digicom_wallpaper_preset', 'custom');
       } catch (err) {
-        console.warn('[-] Storage quota exceeded for custom wallpaper:', err);
-        if (typeof showToast === 'function') showToast('Image trop volumineuse pour la mémoire locale.', 'error');
-        return;
+        console.warn('[-] Premier essai de stockage echoue, tentative secours ultra-compressee...', err);
+        try {
+          // Secours ultra-léger (~50 KB)
+          compressedDataUrl = compressCanvas(720, 0.45);
+          localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
+          localStorage.setItem('digicom_wallpaper_preset', 'custom');
+        } catch (err2) {
+          console.error('[-] Storage quota exceeded even after heavy compression:', err2);
+          if (typeof showToast === 'function') showToast('Stockage navigateur plein. Supprimez des données pour libérer de l\'espace.', 'error');
+          return;
+        }
       }
 
       const previewRow = document.getElementById('wallpaper-custom-preview-row');
