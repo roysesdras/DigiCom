@@ -29,26 +29,34 @@
           'stun:chat.digiroys.com:3478',
           'stun:stun.l.google.com:19302'
         ]
-      },
-      {
-        urls: ['turn:chat.digiroys.com:3478?transport=udp'],
-        username: 'digicom',
-        credential: 'DigiComTurnKey2026'
-      },
-      {
-        urls: ['turn:chat.digiroys.com:3478?transport=tcp'],
-        username: 'digicom',
-        credential: 'DigiComTurnKey2026'
-      },
-      {
-        urls: ['turns:chat.digiroys.com:5349?transport=tcp'],
-        username: 'digicom',
-        credential: 'DigiComTurnKey2026'
       }
     ],
     iceTransportPolicy: 'all',
     iceCandidatePoolSize: 4
   };
+
+  let cachedIceServers = null;
+  let cachedIceServersTime = 0;
+
+  async function getFetchIceServers() {
+    const now = Date.now();
+    if (cachedIceServers && (now - cachedIceServersTime < 12 * 3600 * 1000)) {
+      return cachedIceServers;
+    }
+    try {
+      const fetchFn = window.authFetch || fetch;
+      const res = await fetchFn('/api/webrtc/ice-servers');
+      const data = await res.json();
+      if (data && data.success && data.iceServers) {
+        cachedIceServers = data.iceServers;
+        cachedIceServersTime = now;
+        return cachedIceServers;
+      }
+    } catch (e) {
+      console.warn('[-] Fallback STUN/TURN servers used:', e);
+    }
+    return rtcConfiguration.iceServers;
+  }
 
   // Synthetiseur Audio Web (Tonalite telecom WhatsApp)
   let audioCtx = null;
@@ -270,37 +278,9 @@
   function attachRemoteStream(stream) {
     remoteStream = stream;
     const remoteAudioEl = document.getElementById('remote-audio');
-    if (remoteAudioEl) {
-      try {
-        if (remoteAudioEl.srcObject !== stream) {
-          remoteAudioEl.srcObject = stream;
-        }
-        remoteAudioEl.muted = false;
-        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.65;
-        const playPromise = remoteAudioEl.play();
-        if (playPromise !== undefined) {
-          playPromise.then(() => {
-            console.log('[+] Flux audio distant diffuse avec succes sur element audio.');
-          }).catch((e) => {
-            console.warn('[-] Reprise audio tactile requise:', e);
-            const resumeOnTouch = () => {
-              if (window.callAudioContext && window.callAudioContext.state === 'suspended') {
-                window.callAudioContext.resume().catch(() => {});
-              }
-              remoteAudioEl.play().catch(() => {});
-              document.removeEventListener('touchstart', resumeOnTouch);
-              document.removeEventListener('click', resumeOnTouch);
-            };
-            document.addEventListener('touchstart', resumeOnTouch, { once: true });
-            document.addEventListener('click', resumeOnTouch, { once: true });
-          });
-        }
-      } catch (err) {
-        console.warn('[-] Erreur attachement element audio:', err);
-      }
-    }
+    let webAudioSuccess = false;
 
-    // WebAudio Gain Boost to ensure mobile speaker output & volume control
+    // 1. Single Path Routing via WebAudio Gain Boost to avoid double audio playback / echo
     try {
       if (!window.callAudioContext || window.callAudioContext.state === 'closed') {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -320,25 +300,61 @@
         }
         const source = window.callAudioContext.createMediaStreamSource(stream);
         const gainNode = window.callAudioContext.createGain();
-        gainNode.gain.value = isSpeakerOn ? 2.2 : 1.0;
+        gainNode.gain.value = isSpeakerOn ? 1.8 : 1.0;
         source.connect(gainNode);
         gainNode.connect(window.callAudioContext.destination);
         window.callAudioSourceNode = source;
         window.callAudioGainNode = gainNode;
-        console.log('[+] Flux audio ponte sur WebAudio avec gain:', gainNode.gain.value);
+        webAudioSuccess = true;
+        console.log('[+] Flux audio distant connecté sur WebAudio avec gain:', gainNode.gain.value);
       }
     } catch (err) {
       console.warn('[-] Remarque WebAudio circuit de secours:', err);
+      webAudioSuccess = false;
+    }
+
+    // 2. Element <audio> : MUTED si WebAudio fonctionne pour éviter l'écho/superposition audio
+    if (remoteAudioEl) {
+      try {
+        if (remoteAudioEl.srcObject !== stream) {
+          remoteAudioEl.srcObject = stream;
+        }
+        remoteAudioEl.muted = webAudioSuccess;
+        remoteAudioEl.volume = isSpeakerOn ? 1.0 : 0.65;
+        const playPromise = remoteAudioEl.play();
+        if (playPromise !== undefined) {
+          playPromise.then(() => {
+            console.log('[+] Flux audio distant diffuse avec succes sur element audio (muted=' + webAudioSuccess + ').');
+          }).catch((e) => {
+            console.warn('[-] Reprise audio tactile requise:', e);
+            const resumeOnTouch = () => {
+              if (window.callAudioContext && window.callAudioContext.state === 'suspended') {
+                window.callAudioContext.resume().catch(() => {});
+              }
+              remoteAudioEl.play().catch(() => {});
+              document.removeEventListener('touchstart', resumeOnTouch);
+              document.removeEventListener('click', resumeOnTouch);
+            };
+            document.addEventListener('touchstart', resumeOnTouch, { once: true });
+            document.addEventListener('click', resumeOnTouch, { once: true });
+          }); 
+        }
+      } catch (err) {
+        console.warn('[-] Erreur attachement element audio:', err);
+        if (remoteAudioEl) remoteAudioEl.muted = false;
+      }
     }
   }
 
-  function createPeerConnection(targetUserId) {
+  async function createPeerConnection(targetUserId) {
     if (peerConnection) {
       try { peerConnection.close(); } catch (e) {}
       peerConnection = null;
     }
 
-    peerConnection = new RTCPeerConnection(rtcConfiguration);
+    const dynamicIce = await getFetchIceServers();
+    const config = { ...rtcConfiguration, iceServers: dynamicIce };
+    peerConnection = new RTCPeerConnection(config);
 
     peerConnection.onicecandidate = (event) => {
       if (event.candidate && window.socket && window.socket.connected) {
@@ -389,9 +405,23 @@
         setTimeout(() => { cleanupCall(); }, 800);
       } else if (peerConnection.iceConnectionState === 'disconnected') {
         if (timerEl) timerEl.textContent = 'Reconnexion (4G)...';
-        console.log('[*] Tendance déconnexion ICE. Tentative de relance ICE Restart...');
+        console.log('[*] Tendance déconnexion ICE. Tentative de relance ICE Restart complet...');
         if (peerConnection && typeof peerConnection.restartIce === 'function') {
           try { peerConnection.restartIce(); } catch (e) {}
+        }
+        if (currentCall && currentCall.isCaller && peerConnection) {
+          (async () => {
+            try {
+              const offer = await peerConnection.createOffer({ iceRestart: true });
+              await peerConnection.setLocalDescription(offer);
+              if (window.socket && window.socket.connected) {
+                window.socket.emit('call_reconnect', {
+                  targetUserId: currentCall.targetUserId,
+                  offer: offer
+                });
+              }
+            } catch (e) { console.warn('[-] Erreur offre ICE restart:', e); }
+          })();
         }
         setTimeout(() => {
           if (peerConnection && (peerConnection.iceConnectionState === 'disconnected' || peerConnection.iceConnectionState === 'failed')) {
@@ -456,23 +486,7 @@
     console.log('[+] Gestionnaires de signalisation WebRTC P2P Coturn enregistres.');
   };
 
-  window.startAudioCall = function () {
-    unlockMobileAudio();
-    if (currentCall) {
-      if (!currentCall.isCaller) {
-        alert('Vous recevez deja un appel. Touchez "Repondre" pour decrocher.');
-        return;
-      }
-      alert('Un appel est deja en cours.');
-      return;
-    }
-    const contact = (window.state && window.state.activeContact) || (window.getActiveContact && window.getActiveContact());
-    if (contact) {
-      initiateAudioCall(contact);
-    } else {
-      alert('Veuillez selectionner un contact pour passer un appel.');
-    }
-  };
+
 
   window.startVideoCall = function () {
     alert('Le prototype actuel est focalise sur la fiabilite de l\'appel audio 4G. L\'appel audio va demarrer.');

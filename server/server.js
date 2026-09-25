@@ -3543,6 +3543,47 @@ app.get('/api/history/:channel', authenticateToken, async (req, res) => {
   }
 });
 
+// Ephemeral Dynamic WebRTC ICE / Coturn Credentials Endpoint (Secure HMAC SHA-1)
+app.get('/api/webrtc/ice-servers', authenticateToken, (req, res) => {
+  try {
+    const turnSecret = process.env.COTURN_AUTH_SECRET || 'DigiComTurnSecret2026';
+    const ttl = 24 * 3600; // 24 hours validity
+    const expiry = Math.floor(Date.now() / 1000) + ttl;
+    const username = `${expiry}:${req.user.username || req.user.id}`;
+    const hmac = crypto.createHmac('sha1', turnSecret);
+    hmac.update(username);
+    const credential = hmac.digest('base64');
+
+    const iceServers = [
+      {
+        urls: [
+          'stun:chat.digiroys.com:3478',
+          'stun:stun.l.google.com:19302'
+        ]
+      },
+      {
+        urls: ['turn:chat.digiroys.com:3478?transport=udp'],
+        username: username,
+        credential: credential
+      },
+      {
+        urls: ['turn:chat.digiroys.com:3478?transport=tcp'],
+        username: username,
+        credential: credential
+      },
+      {
+        urls: ['turns:chat.digiroys.com:5349?transport=tcp'],
+        username: username,
+        credential: credential
+      }
+    ];
+
+    res.json({ success: true, iceServers });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // 11. Support Conversations Summary (Admin only)
 app.get('/api/support/conversations', authenticateToken, async (req, res) => {
   try {
