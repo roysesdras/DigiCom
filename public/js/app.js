@@ -2395,6 +2395,9 @@ function setupEventListeners() {
             row.dataset.timestamp
           );
           return;
+        } else if (!e.target.closest('#chat-selection-header') && !e.target.closest('#floating-reaction-bar')) {
+          window.exitMessageSelection();
+          return;
         }
       }
 
@@ -2429,11 +2432,17 @@ function setupEventListeners() {
 
     // 2. Single context menu delegation (desktop right-click & long-press fallback)
     feed.addEventListener('contextmenu', (e) => {
+      if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const bubble = e.target.closest('.msg-bubble');
       if (bubble) {
         const row = bubble.closest('.message-row');
         if (row) {
           e.preventDefault();
+          e.stopPropagation();
           openMessageContextMenu(
             row.dataset.msgId || row.id,
             row.dataset.sender || 'Contact',
@@ -2489,7 +2498,7 @@ function setupEventListeners() {
       clearTimeout(gestureLongPressTimer);
       gestureLongPressTimer = setTimeout(() => {
         if (activeGestureRow && !isGestureSwiping) {
-          window.preventSyntheticClickUntil = Date.now() + 500;
+          window.preventSyntheticClickUntil = Date.now() + 800;
           if (navigator.vibrate) {
             try { navigator.vibrate(25); } catch (err) {}
           }
@@ -2617,14 +2626,6 @@ function setupEventListeners() {
             currentIndicator.remove();
           }
         }, 300);
-      } else if (window.selectedMessagesMap && window.selectedMessagesMap.size > 0) {
-        window.toggleMessageSelection(
-          msgId,
-          sender || 'Contact',
-          content,
-          currentRow.dataset.canDelete === 'true',
-          currentRow.dataset.timestamp
-        );
       }
 
       activeGestureRow = null;
@@ -6825,31 +6826,23 @@ window.cancelEdit = function() {
 window.currentActiveCtxMessage = null;
 window.selectedMessagesMap = new Map();
 
-window.toggleMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+window.addMessageToSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
   if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
 
   const row = document.getElementById(msgId);
 
-  if (window.selectedMessagesMap.has(msgId)) {
-    window.selectedMessagesMap.delete(msgId);
-    if (row) row.classList.remove('msg-selected');
-  } else {
-    window.selectedMessagesMap.set(msgId, {
-      id: msgId,
-      senderName: senderName || 'Contact',
-      content: content,
-      canDelete: Boolean(canDelete === true || canDelete === 'true'),
-      timestamp: msgTimestamp
-    });
-    if (row) row.classList.add('msg-selected');
-  }
+  window.selectedMessagesMap.set(msgId, {
+    id: msgId,
+    senderName: senderName || 'Contact',
+    content: content,
+    canDelete: Boolean(canDelete === true || canDelete === 'true'),
+    timestamp: msgTimestamp
+  });
+  if (row) row.classList.add('msg-selected');
+
+  document.body.classList.add('selection-mode-active');
 
   const count = window.selectedMessagesMap.size;
-  if (count === 0) {
-    window.exitMessageSelection();
-    return;
-  }
-
   const countEl = document.getElementById('selection-count');
   if (countEl) countEl.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
 
@@ -6869,6 +6862,39 @@ window.toggleMessageSelection = function(msgId, senderName, content, canDelete, 
 
   if (navigator.vibrate) {
     try { navigator.vibrate(25); } catch (e) {}
+  }
+};
+
+window.toggleMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
+  if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
+
+  if (window.selectedMessagesMap.has(msgId)) {
+    const row = document.getElementById(msgId);
+    window.selectedMessagesMap.delete(msgId);
+    if (row) row.classList.remove('msg-selected');
+
+    const count = window.selectedMessagesMap.size;
+    if (count === 0) {
+      window.exitMessageSelection();
+      return;
+    }
+
+    const countEl = document.getElementById('selection-count');
+    if (countEl) countEl.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
+
+    const canDeleteAll = Array.from(window.selectedMessagesMap.values()).every(m => m.canDelete);
+    const btnDel = document.getElementById('btn-selection-delete');
+    if (btnDel) btnDel.style.display = canDeleteAll ? 'inline-flex' : 'none';
+
+    const lastKey = Array.from(window.selectedMessagesMap.keys()).pop();
+    const lastRow = document.getElementById(lastKey);
+    window.renderFloatingReactionContainer(lastRow);
+
+    if (navigator.vibrate) {
+      try { navigator.vibrate(25); } catch (e) {}
+    }
+  } else {
+    window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp);
   }
 };
 
@@ -6917,7 +6943,7 @@ window.renderFloatingReactionContainer = function(row) {
 };
 
 window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp) {
-  window.toggleMessageSelection(msgId, senderName, content, canDelete, msgTimestamp);
+  window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp);
 };
 
 window.exitMessageSelection = function() {
@@ -6928,6 +6954,8 @@ window.exitMessageSelection = function() {
     });
     window.selectedMessagesMap.clear();
   }
+
+  document.body.classList.remove('selection-mode-active');
 
   const oldBar = document.getElementById('floating-reaction-bar');
   if (oldBar) oldBar.remove();
