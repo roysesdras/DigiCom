@@ -1,6 +1,99 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+
+// Load environment variables if needed
+if (!process.env.MESSAGE_ENCRYPTION_KEY) {
+  const envPath = path.join(__dirname, '.env');
+  if (fs.existsSync(envPath)) {
+    const envContent = fs.readFileSync(envPath, 'utf8');
+    envContent.split('\n').forEach(line => {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+        const idx = trimmed.indexOf('=');
+        const key = trimmed.substring(0, idx).trim();
+        const val = trimmed.substring(idx + 1).trim();
+        if (!process.env[key]) {
+          process.env[key] = val;
+        }
+      }
+    });
+  }
+}
+
+// 256-bit AES encryption key derived from environment
+const MESSAGE_ENCRYPTION_KEY = (() => {
+  const envKey = process.env.MESSAGE_ENCRYPTION_KEY || process.env.JWT_SECRET || 'digicom_fallback_message_secret_salt_2026';
+  return crypto.createHash('sha256').update(String(envKey)).digest();
+})();
+
+/**
+ * Encrypt message content with AES-256-GCM
+ * Output format: enc:v1:<iv_hex>:<authTag_hex>:<ciphertext_hex>
+ */
+function encryptMessageContent(plainText) {
+  if (plainText === null || plainText === undefined) return plainText;
+  const textStr = typeof plainText === 'string' ? plainText : JSON.stringify(plainText);
+  if (textStr.startsWith('enc:v1:')) return textStr; // Already encrypted
+
+  try {
+    const iv = crypto.randomBytes(12); // Standard 96-bit IV for AES-GCM
+    const cipher = crypto.createCipheriv('aes-256-gcm', MESSAGE_ENCRYPTION_KEY, iv);
+    const encrypted = Buffer.concat([cipher.update(textStr, 'utf8'), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+
+    return `enc:v1:${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+  } catch (err) {
+    console.error('[-] Encryption error:', err.message);
+    return textStr;
+  }
+}
+
+/**
+ * Decrypt message content with AES-256-GCM
+ * Returns plaintext or falls back gracefully
+ */
+function decryptMessageContent(cipherText) {
+  if (!cipherText || typeof cipherText !== 'string' || !cipherText.startsWith('enc:v1:')) {
+    return cipherText; // Plaintext (legacy or unencrypted)
+  }
+
+  try {
+    const parts = cipherText.split(':');
+    if (parts.length !== 5) return cipherText;
+    const iv = Buffer.from(parts[2], 'hex');
+    const authTag = Buffer.from(parts[3], 'hex');
+    const encrypted = Buffer.from(parts[4], 'hex');
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', MESSAGE_ENCRYPTION_KEY, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch (err) {
+    console.error('[-] Failed to decrypt message content:', err.message);
+    return cipherText;
+  }
+}
+
+function decryptRowContent(row) {
+  if (!row) return row;
+  if (typeof row.content === 'string' && row.content.startsWith('enc:v1:')) {
+    row.content = decryptMessageContent(row.content);
+  }
+  if (typeof row.last_message === 'string' && row.last_message.startsWith('enc:v1:')) {
+    row.last_message = decryptMessageContent(row.last_message);
+  }
+  return row;
+}
+
+function decryptRowsContent(rows) {
+  if (!Array.isArray(rows)) return rows;
+  for (let i = 0; i < rows.length; i++) {
+    decryptRowContent(rows[i]);
+  }
+  return rows;
+}
 
 const dbDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dbDir)) {
@@ -30,7 +123,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
   }
 });
 
-// Helper for promisified queries
+// Helper for promisified queries with automatic decryption
 function run(sql, params = []) {
   return new Promise((resolve, reject) => {
     db.run(sql, params, function (err) {
@@ -44,7 +137,7 @@ function get(sql, params = []) {
   return new Promise((resolve, reject) => {
     db.get(sql, params, (err, row) => {
       if (err) return reject(err);
-      resolve(row);
+      resolve(decryptRowContent(row));
     });
   });
 }
@@ -53,7 +146,7 @@ function all(sql, params = []) {
   return new Promise((resolve, reject) => {
     db.all(sql, params, (err, rows) => {
       if (err) return reject(err);
-      resolve(rows);
+      resolve(decryptRowsContent(rows));
     });
   });
 }
@@ -449,6 +542,13 @@ async function updateUserAvatar(id, avatarUrl) {
   return await getUserById(id);
 }
 
+async function getAllActiveAvatarUrls() {
+  const rows = await all(
+    'SELECT avatar_url FROM users WHERE avatar_url IS NOT NULL UNION SELECT avatar_url FROM salons WHERE avatar_url IS NOT NULL'
+  );
+  return (rows || []).map(r => r.avatar_url).filter(Boolean);
+}
+
 async function updateUserProfile(id, { displayName, privacyLastSeen }) {
   if (displayName !== undefined && displayName !== null) {
     await run(`UPDATE users SET display_name = ? WHERE id = ?`, [String(displayName).trim(), id]);
@@ -612,10 +712,11 @@ async function deactivateAllSystemAnnouncements() {
 async function saveMessage({ id, channelType, senderId, senderName, receiverId, content, contextData, timestamp }) {
   const contextStr = contextData ? (typeof contextData === 'string' ? contextData : JSON.stringify(contextData)) : null;
   const finalTs = timestamp ? (new Date(timestamp).toISOString()) : (new Date().toISOString());
+  const encContent = encryptMessageContent(content);
   return await run(
     `INSERT OR IGNORE INTO messages (id, channel_type, sender_id, sender_name, receiver_id, content, context_data, timestamp)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, channelType, senderId, senderName, receiverId || null, content, contextStr, finalTs]
+    [id, channelType, senderId, senderName, receiverId || null, encContent, contextStr, finalTs]
   );
 }
 
@@ -688,9 +789,10 @@ async function editMessage(messageId, senderId, newContent) {
     throw new Error('Délai de modification dépassé (maximum 15 minutes)');
   }
 
+  const encContent = encryptMessageContent(newContent);
   await run(
     `UPDATE messages SET content = ?, is_edited = 1, edited_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    [newContent, messageId]
+    [encContent, messageId]
   );
   return await get('SELECT * FROM messages WHERE id = ?', [messageId]);
 }
@@ -839,28 +941,28 @@ async function areUsersContacts(userAId, userBId) {
 
 async function searchInChatMessages(userId, contactId, salonId, query, userRole = 'family', limit = 20) {
   if (!query || typeof query !== 'string') return [];
-  const searchTerm = `%${query.trim()}%`;
+  const cleanQuery = query.trim().toLowerCase();
   const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 20, 50));
 
+  let candidateMessages = [];
   if (salonId) {
-    return await all(
+    candidateMessages = await all(
       `SELECT m.*, u.display_name as sender_name
        FROM messages m
        LEFT JOIN users u ON u.id = m.sender_id
        WHERE m.channel_type = 'salon'
          AND m.receiver_id = ?
          AND (m.deleted_scope IS NULL OR m.deleted_scope != 'all')
-         AND m.content LIKE ?
        ORDER BY m.timestamp DESC
-       LIMIT ?`,
-      [String(salonId), searchTerm, safeLimit]
+       LIMIT 500`,
+      [String(salonId)]
     );
   } else if (contactId) {
     const aStr = String(userId);
     const aClean = aStr.replace(/^admin_/, '');
     const bStr = String(contactId);
     const bClean = bStr.replace(/^admin_/, '');
-    return await all(
+    candidateMessages = await all(
       `SELECT m.*, u.display_name as sender_name
        FROM messages m
        LEFT JOIN users u ON u.id = m.sender_id
@@ -871,20 +973,25 @@ async function searchInChatMessages(userId, contactId, salonId, query, userRole 
            ((m.sender_id IN (?, ?, ?)) AND (m.receiver_id IN (?, ?, ?)))
          )
          AND (m.deleted_scope IS NULL OR m.deleted_scope != 'all')
-         AND m.content LIKE ?
        ORDER BY m.timestamp DESC
-       LIMIT ?`,
+       LIMIT 500`,
       [
         aStr, aClean, `admin_${aClean}`,
         bStr, bClean, `admin_${bClean}`,
         bStr, bClean, `admin_${bClean}`,
-        aStr, aClean, `admin_${aClean}`,
-        searchTerm,
-        safeLimit
+        aStr, aClean, `admin_${aClean}`
       ]
     );
   }
-  return [];
+
+  const matches = [];
+  for (const m of candidateMessages) {
+    if (m && typeof m.content === 'string' && m.content.toLowerCase().includes(cleanQuery)) {
+      matches.push(m);
+      if (matches.length >= safeLimit) break;
+    }
+  }
+  return matches;
 }
 
 async function getMessageContext(messageId, userId, userRole = 'family', beforeCount = 10, afterCount = 10) {
@@ -1601,9 +1708,10 @@ async function getThreadMessages(parentMessageId) {
   return await all(`SELECT * FROM salon_threads WHERE parent_message_id = ? ORDER BY created_at ASC`, [parentMessageId]);
 }
 async function addThreadMessage({ id, parentMessageId, salonId, senderId, senderName, content }) {
+  const encContent = encryptMessageContent(content);
   return await run(
     `INSERT INTO salon_threads (id, parent_message_id, salon_id, sender_id, sender_name, content) VALUES (?, ?, ?, ?, ?, ?)`,
-    [id, parentMessageId, salonId, senderId, senderName, content]
+    [id, parentMessageId, salonId, senderId, senderName, encContent]
   );
 }
 async function getThreadCounts(salonId) {
@@ -2013,6 +2121,9 @@ module.exports = {
   searchInChatMessages,
   getMessageContext,
   updateUserAvatar,
+  getAllActiveAvatarUrls,
+  encryptMessageContent,
+  decryptMessageContent,
   updateUserProfile,
   updateUserLastActive,
   updateSalonAvatar,

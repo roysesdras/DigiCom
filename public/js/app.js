@@ -1774,9 +1774,11 @@ function initSocket() {
     if (row) {
       const bubble = row.querySelector('.msg-bubble');
       if (bubble) {
+        const forwarded = bubble.querySelector('.msg-forwarded-badge');
         const audit = bubble.querySelector('.msg-audit-badge, .msg-deleted-badge');
         const quoted = bubble.querySelector('.msg-quoted-reply');
         const meta = bubble.querySelector('.msg-meta');
+        const reactions = bubble.querySelector('.msg-reaction-badge, .msg-reactions-badge');
 
         // Adjust emoji bubble classes if applicable
         const emojiCount = typeof getOnlyEmojisCount === 'function' ? getOnlyEmojisCount(plainText) : 0;
@@ -1787,6 +1789,7 @@ function initSocket() {
 
         const formattedHtml = typeof linkifyText === 'function' ? linkifyText(plainText) : escapeHtml(plainText);
         let newInner = '';
+        if (forwarded) newInner += forwarded.outerHTML;
         if (audit) newInner += audit.outerHTML;
         if (quoted) newInner += quoted.outerHTML;
         newInner += formattedHtml;
@@ -1805,6 +1808,7 @@ function initSocket() {
           }
           newInner += meta.outerHTML;
         }
+        if (reactions) newInner += reactions.outerHTML;
         bubble.innerHTML = newInner;
       }
     }
@@ -4281,7 +4285,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1398';
+      script.src = '/js/admin-dashboard.min.js?v=1400';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -8288,7 +8292,7 @@ function createMessageRowElement(msg, isSos = false) {
         <polyline points="15 14 20 9 15 4"></polyline>
         <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
       </svg>
-      Transféré
+      <span>Transféré</span>
     </div>
   ` : '';
 

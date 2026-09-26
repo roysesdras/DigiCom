@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const { sendTelegramAlert } = require('./telegram-notifier');
 
 const dbPath = path.join(__dirname, 'data', 'digicom.db');
 const backupDir = path.join(__dirname, 'data', 'backups');
@@ -46,34 +47,39 @@ const sqlite3 = require('sqlite3').verbose();
 
 function createDatabaseSnapshot(sourcePath, targetPath) {
   return new Promise((resolve, reject) => {
-    // 1. Deleguer a la methode native db.backup() SQLite si l'instance active est disponible
-    if (activeDb && typeof activeDb.backup === 'function') {
-      try {
-        activeDb.backup(targetPath, (err) => {
-          if (!err) {
-            console.log('[+] Native db.backup() snapshot completed successfully.');
-            return resolve();
-          }
-          console.warn('[-] db.backup() notice, trying VACUUM INTO fallback:', err.message);
-          fallbackVacuum(sourcePath, targetPath).then(resolve).catch(reject);
-        });
-        return;
-      } catch (e) {
-        console.warn('[-] Native db.backup() exception, trying VACUUM INTO fallback:', e.message);
-      }
+    if (fs.existsSync(targetPath)) {
+      try { fs.unlinkSync(targetPath); } catch (e) {}
     }
+    const safePath = targetPath.replace(/'/g, "''");
+
+    // 1. Try VACUUM INTO on active database connection
+    if (activeDb && typeof activeDb.run === 'function') {
+      activeDb.run(`VACUUM INTO '${safePath}'`, (err) => {
+        if (!err && fs.existsSync(targetPath) && fs.statSync(targetPath).size > 0) {
+          console.log('[+] Atomic activeDb VACUUM INTO completed successfully.');
+          return resolve();
+        }
+        console.warn('[-] activeDb VACUUM INTO notice, trying fallback standalone instance:', err ? err.message : 'empty target');
+        fallbackVacuum(sourcePath, targetPath).then(resolve).catch(reject);
+      });
+      return;
+    }
+
     fallbackVacuum(sourcePath, targetPath).then(resolve).catch(reject);
   });
 }
 
 function fallbackVacuum(sourcePath, targetPath) {
   return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(sourcePath, sqlite3.OPEN_READWRITE, (err) => {
+    const db = new sqlite3.Database(sourcePath, sqlite3.OPEN_READONLY, (err) => {
       if (err) return reject(err);
       const safePath = targetPath.replace(/'/g, "''");
       db.run(`VACUUM INTO '${safePath}'`, (vacuumErr) => {
         db.close(() => {
           if (vacuumErr) return reject(vacuumErr);
+          if (!fs.existsSync(targetPath) || fs.statSync(targetPath).size === 0) {
+            return reject(new Error('VACUUM INTO resulted in missing or empty snapshot'));
+          }
           resolve();
         });
       });
@@ -82,6 +88,7 @@ function fallbackVacuum(sourcePath, targetPath) {
 }
 
 async function performBackup() {
+  const startTime = Date.now();
   console.log('[+] Starting automated encrypted database backup...');
   
   if (!fs.existsSync(dbPath)) {
@@ -94,14 +101,21 @@ async function performBackup() {
   const encryptedBackup = path.join(backupDir, `digicom_backup_${timestamp}.db.enc`);
 
   try {
-    // 1. Create non-blocking atomic database snapshot using native db.backup()
+    // 1. Create non-blocking atomic database snapshot using VACUUM INTO
     try {
       await createDatabaseSnapshot(dbPath, tempSnapshot);
       console.log('[+] Non-blocking SQLite snapshot created:', tempSnapshot);
     } catch (vErr) {
-      console.warn('[-] Snapshot fallback to copyFileSync:', vErr.message);
+      console.warn('[-] VACUUM INTO failed, falling back to direct copyFileSync:', vErr.message);
       fs.copyFileSync(dbPath, tempSnapshot);
     }
+
+    // Validation: Verify that the snapshot actually contains data
+    const snapshotStat = fs.existsSync(tempSnapshot) ? fs.statSync(tempSnapshot) : null;
+    if (!snapshotStat || snapshotStat.size < 5000) {
+      throw new Error(`Invalid snapshot file size (${snapshotStat ? snapshotStat.size : 0} bytes). Backup aborted.`);
+    }
+    console.log(`[+] Snapshot verified: ${Math.round(snapshotStat.size / 1024)} KB.`);
 
     // 2. Encrypt database snapshot using AES-256-GCM
     const iv = crypto.randomBytes(16);
@@ -114,7 +128,7 @@ async function performBackup() {
     // Pack IV (16B) + AuthTag (16B) + Encrypted Payload
     const finalBuffer = Buffer.concat([iv, authTag, encrypted]);
     fs.writeFileSync(encryptedBackup, finalBuffer);
-    console.log('[+] Backup encrypted with AES-256-GCM:', encryptedBackup);
+    console.log(`[+] Backup encrypted with AES-256-GCM: ${encryptedBackup} (${Math.round(finalBuffer.length / 1024)} KB)`);
 
     // 3. Transfer encrypted backup file to remote storage VPS
     console.log('[+] Transferring backup to remote storage VPS...');
@@ -126,20 +140,98 @@ async function performBackup() {
     ]);
     console.log('[+] Backup successfully transferred to remote storage VPS:', `${remoteHost}:${remoteBackupDir}/`);
 
-    // 4. Cleanup local temporary backup files
+    // 4. Remote Retention Management (Purge backups older than 14 days and clean zero-byte files)
+    try {
+      console.log('[+] Enforcing 14-day remote retention policy...');
+      await new Promise((resolve) => {
+        execFile('ssh', [
+          '-i', sshKeyPath,
+          '-o', 'StrictHostKeyChecking=no',
+          `${remoteUser}@${remoteHost}`,
+          `find ${remoteBackupDir} -type f -size 32c -delete; find ${remoteBackupDir} -type f -name "digicom_backup_*.db.enc" -mtime +14 -delete`
+        ], (err) => {
+          if (err) console.warn('[-] Remote retention notice:', err.message);
+          else console.log('[+] Remote retention enforced successfully (older backups and empty files cleaned).');
+          resolve();
+        });
+      });
+    } catch (retentionErr) {
+      console.warn('[-] Remote retention exception:', retentionErr.message);
+    }
+
+    // 5. Cleanup local temporary backup files
     if (fs.existsSync(tempSnapshot)) fs.unlinkSync(tempSnapshot);
     if (fs.existsSync(encryptedBackup)) fs.unlinkSync(encryptedBackup);
     console.log('[+] Local temporary backup files cleaned up.');
+
+    // 6. Send Telegram confirmation alert
+    try {
+      const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);
+      const backupFileName = path.basename(encryptedBackup);
+      const fileSizeKB = Math.round(snapshotStat.size / 1024);
+      const fileSizeMB = (snapshotStat.size / (1024 * 1024)).toFixed(2);
+      const nowStr = new Date().toLocaleString('fr-FR', {
+        timeZone: 'Africa/Porto-Novo',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      });
+
+      const alertMsg = [
+        '🛡️ <b>[DigiCom] Sauvegarde Nocturne Réussie</b>',
+        '',
+        '✅ <b>Statut :</b> Succès opérationnel',
+        `⏱️ <b>Date & Heure :</b> ${nowStr}`,
+        '📦 <b>Base :</b> SQLite (<code>digicom.db</code>)',
+        '🔒 <b>Chiffrement :</b> AES-256-GCM',
+        `📊 <b>Taille Snapshot :</b> ${fileSizeMB} Mo (${fileSizeKB} Ko)`,
+        `📁 <b>Fichier distant :</b> <code>${backupFileName}</code>`,
+        `🌐 <b>Stockage Off-Site :</b> <code>${remoteHost}:${remoteBackupDir}/</code>`,
+        '⏳ <b>Rétention :</b> 14 jours glissants (anciens purgés)',
+        `⚡ <b>Durée du processus :</b> ${durationSec}s`
+      ].join('\n');
+
+      await sendTelegramAlert(alertMsg);
+    } catch (telegramErr) {
+      console.warn('[-] Telegram notification notice:', telegramErr.message);
+    }
 
   } catch (err) {
     console.error('[-] Backup process failed:', err.message);
     if (fs.existsSync(tempSnapshot)) fs.unlinkSync(tempSnapshot);
     if (fs.existsSync(encryptedBackup)) fs.unlinkSync(encryptedBackup);
+
+    try {
+      const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);
+      const nowStr = new Date().toLocaleString('fr-FR', {
+        timeZone: 'Africa/Porto-Novo',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      });
+
+      const alertFail = [
+        '🚨 <b>[DigiCom] ÉCHEC DE LA SAUVEGARDE</b>',
+        '',
+        '❌ <b>Statut :</b> Échec critique',
+        `⏱️ <b>Date & Heure :</b> ${nowStr}`,
+        `⚠️ <b>Erreur :</b> <code>${err.message}</code>`,
+        `⚡ <b>Durée avant échec :</b> ${durationSec}s`,
+        `🔍 <b>Action requise :</b> Vérifier l'espace disque ou la connectivité SSH vers ${remoteHost}.`
+      ].join('\n');
+
+      await sendTelegramAlert(alertFail);
+    } catch (telegramErr) {
+      console.warn('[-] Telegram notification notice:', telegramErr.message);
+    }
   }
 }
 
 if (require.main === module) {
-  performBackup();
+  performBackup().then(() => {
+    process.exit(0);
+  }).catch((err) => {
+    console.error('[-] Fatal backup error:', err);
+    process.exit(1);
+  });
 }
 
 module.exports = { performBackup };

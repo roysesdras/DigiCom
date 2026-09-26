@@ -859,19 +859,28 @@ input[type="search"] {
   transition: all 0.2s ease;
 }
 
-/* Forwarded Badge */
+/* Forwarded Badge (WhatsApp Style - Dedicated Top Header inside Bubble) */
 .msg-forwarded-badge {
-  display: inline-flex;
+  display: flex !important;
   align-items: center;
-  gap: 4px;
-  font-size: 0.72rem;
-  color: #8696a0;
+  gap: 5px;
+  width: 100%;
+  font-size: 0.74rem;
   font-style: italic;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   user-select: none;
 }
-.msg-forwarded-badge svg {
+
+.message-row.me .msg-forwarded-badge {
+  color: rgba(233, 237, 239, 0.75);
+}
+
+.message-row.other .msg-forwarded-badge {
   color: #8696a0;
+}
+
+.msg-forwarded-badge svg {
+  color: inherit !important;
   flex-shrink: 0;
 }
 
@@ -1474,6 +1483,23 @@ input[type="search"] {
   color: rgba(233, 237, 239, 0.55);
   font-weight: 500;
   letter-spacing: 0.02em;
+}
+
+/* WhatsApp Style Edited Message Tag inside Bottom Meta */
+.msg-edited-tag {
+  font-size: 0.65rem;
+  font-style: italic;
+  color: rgba(233, 237, 239, 0.6);
+  margin-right: 2px;
+  user-select: none;
+}
+
+.message-row.me .msg-edited-tag {
+  color: rgba(233, 237, 239, 0.7);
+}
+
+.message-row.other .msg-edited-tag {
+  color: #8696a0;
 }
 
 /* Modern Read Receipts: Messenger-Style Micro-Avatar & Double Check */

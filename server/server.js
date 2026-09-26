@@ -104,35 +104,107 @@ function fetchFileFromRemoteStorage(fileName, localTarget) {
   });
 }
 
+function deleteFileFromRemoteStorage(fileName) {
+  if (!fileName || !/^[a-zA-Z0-9_\.-]+$/.test(fileName) || fileName.includes('..')) return;
+  const sshOption = `ssh -i ${STORAGE_SSH_KEY} -o StrictHostKeyChecking=no`;
+  const remoteTarget = `${STORAGE_USER}@${STORAGE_HOST}`;
+  const remoteFilePath = `${STORAGE_REMOTE_PATH}/${fileName}`;
+  execFile('ssh', ['-i', STORAGE_SSH_KEY, '-o', 'StrictHostKeyChecking=no', remoteTarget, `rm -f ${remoteFilePath}`], (err) => {
+    if (err) logger.warn('STORAGE', `Remote delete warning for ${fileName}: ${err.message}`);
+    else logger.info('STORAGE', `Deleted remote file: ${fileName}`);
+  });
+}
+
 function pruneLocalUploadsCache(maxAgeDays = 7) {
   const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
   const now = Date.now();
 
-  fs.readdir(uploadsDir, (err, files) => {
+  fs.readdir(uploadsDir, async (err, files) => {
     if (err) {
       console.error('[-] Error reading uploads directory for cache pruning:', err.message);
       return;
     }
 
-    files.forEach(file => {
-      // Never prune user or salon profile avatars from local disk
-      if (file.startsWith('avatar_') || file.toLowerCase().includes('avatar')) return;
+    let prunedCount = 0;
+    let freedBytes = 0;
+    let prunedOrphanAvatars = 0;
 
+    // Collect all currently in-use avatars from active users and salons
+    const activeAvatarSet = new Set();
+    try {
+      const activeUrls = await db.getAllActiveAvatarUrls();
+      if (Array.isArray(activeUrls)) {
+        activeUrls.forEach(url => {
+          activeAvatarSet.add(path.basename(url));
+        });
+      }
+    } catch (dbErr) {
+      console.warn('[-] Could not retrieve active avatars for cleanup:', dbErr.message);
+    }
+
+    for (const file of files) {
+      const isAvatar = file.startsWith('avatar_') || file.toLowerCase().includes('avatar');
+
+      // 1. If it is an avatar file:
+      if (isAvatar) {
+        // If it is currently used by an active user or salon -> Keep it protected!
+        if (activeAvatarSet.has(file)) continue;
+
+        // If it is an orphan/replaced avatar no longer assigned -> Delete it to reclaim disk space!
+        const filePath = path.join(uploadsDir, file);
+        try {
+          const stats = fs.statSync(filePath);
+          fs.unlinkSync(filePath);
+          deleteFileFromRemoteStorage(file);
+          prunedOrphanAvatars++;
+          freedBytes += stats.size;
+          console.log(`[+] Purged orphan unused avatar: ${file}`);
+        } catch (e) {}
+        continue;
+      }
+
+      // 2. Normal media cache pruning (> 7 days)
       const filePath = path.join(uploadsDir, file);
-      fs.stat(filePath, (statErr, stats) => {
-        if (statErr) return;
+      try {
+        const stats = fs.statSync(filePath);
         if (stats.isFile()) {
           const fileAge = now - stats.mtimeMs;
           if (fileAge > maxAgeMs) {
-            fs.unlink(filePath, (unlinkErr) => {
-              if (!unlinkErr) {
-                console.log(`[+] Pruned 7-day old local upload cache: ${file}`);
-              }
-            });
+            fs.unlinkSync(filePath);
+            prunedCount++;
+            freedBytes += stats.size;
+            console.log(`[+] Pruned 7-day old local upload cache: ${file}`);
           }
         }
+      } catch (e) {}
+    }
+
+    const freedMB = (freedBytes / (1024 * 1024)).toFixed(2);
+    console.log(`[+] Maintenance completed: ${prunedCount} cache files + ${prunedOrphanAvatars} orphan avatars pruned, ${freedMB} MB freed.`);
+
+    try {
+      const { sendTelegramAlert } = require('./telegram-notifier');
+      const nowStr = new Date().toLocaleString('fr-FR', {
+        timeZone: 'Africa/Porto-Novo',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
       });
-    });
+
+      const alertMsg = [
+        '🧹 <b>[DigiCom] Maintenance Nocturne du Stockage</b>',
+        '',
+        '✅ <b>Statut :</b> Nettoyage terminé avec succès',
+        `⏱️ <b>Date & Heure :</b> ${nowStr}`,
+        `🗑️ <b>Fichiers temporaires purgés :</b> ${prunedCount} (> ${maxAgeDays} jours)`,
+        `👤 <b>Avatars orphelins supprimés :</b> ${prunedOrphanAvatars}`,
+        `💾 <b>Espace disque total libéré :</b> ${freedMB} Mo`,
+        '🛡️ <i>Les avatars actuellement utilisés restent intacts et protégés.</i>'
+      ].join('\n');
+
+      await sendTelegramAlert(alertMsg);
+    } catch (telegramErr) {
+      console.warn('[-] Telegram cache notification error:', telegramErr.message);
+    }
   });
 }
 
@@ -380,8 +452,14 @@ async function requireSalonMember(req, res, next) {
   }
 }
 
-// In-Memory Rate Limiting Guard
+// ==========================================
+// In-Memory Rate Limiting & Anti-Brute-Force Guard
+// ==========================================
 const rateLimitMap = new Map();
+
+/**
+ * Standard sliding-window rate limit checker
+ */
 function isRateLimited(key, maxRequests = 10, windowMs = 15 * 60 * 1000) {
   const now = Date.now();
   const entry = rateLimitMap.get(key);
@@ -396,7 +474,98 @@ function isRateLimited(key, maxRequests = 10, windowMs = 15 * 60 * 1000) {
   return false;
 }
 
+/**
+ * Check if a specific key (IP or user) is currently locked out
+ */
+function isAccountLocked(key, maxAttempts = 5) {
+  const now = Date.now();
+  const entry = rateLimitMap.get(key);
+  if (!entry) return false;
+  if (now > entry.resetAt) {
+    rateLimitMap.delete(key);
+    return false;
+  }
+  return entry.count >= maxAttempts;
+}
+
+/**
+ * Record a failed authentication attempt (dual-keyed: IP & username)
+ */
+async function recordFailedAuth(clientIp, username) {
+  const windowMs = 15 * 60 * 1000; // 15-minute lock window
+  const maxAttempts = 5;
+  const now = Date.now();
+
+  const ipKey = `auth_fail_ip_${clientIp}`;
+  const userKey = `auth_fail_usr_${username}`;
+
+  // Increment for IP
+  const ipEntry = rateLimitMap.get(ipKey);
+  const ipCount = (!ipEntry || now > ipEntry.resetAt) ? 1 : ipEntry.count + 1;
+  rateLimitMap.set(ipKey, { count: ipCount, resetAt: (!ipEntry || now > ipEntry.resetAt) ? (now + windowMs) : ipEntry.resetAt });
+
+  // Increment for User
+  const userEntry = rateLimitMap.get(userKey);
+  const userCount = (!userEntry || now > userEntry.resetAt) ? 1 : userEntry.count + 1;
+  rateLimitMap.set(userKey, { count: userCount, resetAt: (!userEntry || now > userEntry.resetAt) ? (now + windowMs) : userEntry.resetAt });
+
+  // Dispatch security alert on exactly the 5th failed attempt
+  if (ipCount === maxAttempts || userCount === maxAttempts) {
+    try {
+      const { sendTelegramAlert } = require('./telegram-notifier');
+      const nowStr = new Date().toLocaleString('fr-FR', {
+        timeZone: 'Africa/Porto-Novo',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      });
+
+      const alertMsg = [
+        '🚨 <b>[DigiCom Sécurité] Brute-Force Détecté & Verrouillé</b>',
+        '',
+        '⚠️ <b>Événement :</b> 5 échecs consécutifs de connexion',
+        `👤 <b>Compte ciblé :</b> <code>${username || 'inconnu'}</code>`,
+        `🌐 <b>Adresse IP :</b> <code>${clientIp}</code>`,
+        `⏱️ <b>Date & Heure :</b> ${nowStr}`,
+        '🔒 <b>Mesure :</b> Verrouillage automatique de 15 minutes',
+        '🛡️ <i>Les tentatives suivantes seront immédiatement bloquées.</i>'
+      ].join('\n');
+
+      await sendTelegramAlert(alertMsg);
+    } catch (e) {
+      console.warn('[-] Brute-force alert dispatch error:', e.message);
+    }
+  }
+
+  return { ipCount, userCount };
+}
+
+/**
+ * Clear failed attempt locks on successful authentication
+ */
+function clearAuthLock(clientIp, username) {
+  rateLimitMap.delete(`auth_fail_ip_${clientIp}`);
+  if (username) {
+    rateLimitMap.delete(`auth_fail_usr_${username}`);
+  }
+}
+
+/**
+ * Periodic cleanup of expired rate limit entries every 5 minutes to prevent memory leaks
+ */
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of rateLimitMap.entries()) {
+    if (now > entry.resetAt) {
+      rateLimitMap.delete(key);
+    }
+  }
+}, 5 * 60 * 1000);
+
 function getClientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) {
+    return String(forwarded).split(',')[0].trim();
+  }
   return req.ip || (req.socket && req.socket.remoteAddress) || '127.0.0.1';
 }
 
@@ -659,28 +828,38 @@ app.post('/api/setup', async (req, res) => {
   }
 });
 
-// 3. Login (Protected with Rate Limiting)
+// 3. Login (Protected with Dual-Key Rate Limiting & Anti-Brute-Force Lockout)
 app.post('/api/login', async (req, res) => {
   try {
     const clientIp = getClientIp(req);
-    if (isRateLimited(`login_${clientIp}`, 10, 15 * 60 * 1000)) {
-      return res.status(429).json({ error: 'Trop de tentatives de connexion. Veuillez patienter 15 minutes.' });
-    }
-
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
     if (!username || !password) {
       return res.status(400).json({ error: 'Veuillez saisir votre nom d\'utilisateur et mot de passe.' });
     }
 
-    const user = await db.getUserByUsername(username);
+    const cleanUsername = String(username).trim().toLowerCase().replace(/^@/, '');
+
+    // 1. Check if IP or username is locked out
+    if (isAccountLocked(`auth_fail_ip_${clientIp}`, 5) || isAccountLocked(`auth_fail_usr_${cleanUsername}`, 5)) {
+      return res.status(429).json({ 
+        error: 'Trop de tentatives de connexion échouées. Par sécurité, l\'accès est temporairement verrouillé pendant 15 minutes.' 
+      });
+    }
+
+    const user = await db.getUserByUsername(cleanUsername);
     if (!user) {
+      await recordFailedAuth(clientIp, cleanUsername);
       return res.status(401).json({ error: 'Identifiants invalides.' });
     }
 
     const match = await bcrypt.compare(password, user.password_hash);
     if (!match) {
+      await recordFailedAuth(clientIp, cleanUsername);
       return res.status(401).json({ error: 'Identifiants invalides.' });
     }
+
+    // Login successful: clear any previous failed attempt locks
+    clearAuthLock(clientIp, cleanUsername);
 
     const token = generateToken(user);
     const isHttps = process.env.NODE_ENV === 'production' || req.secure || req.headers['x-forwarded-proto'] === 'https';
@@ -3625,20 +3804,112 @@ const storage = multer.diskStorage({
   }
 });
 
+const ALLOWED_UPLOAD_TYPES = {
+  // Images (Max 15MB)
+  '.jpg': { type: 'image', maxSize: 15 * 1024 * 1024, label: 'Image (15 Mo max)' },
+  '.jpeg': { type: 'image', maxSize: 15 * 1024 * 1024, label: 'Image (15 Mo max)' },
+  '.png': { type: 'image', maxSize: 15 * 1024 * 1024, label: 'Image (15 Mo max)' },
+  '.webp': { type: 'image', maxSize: 15 * 1024 * 1024, label: 'Image (15 Mo max)' },
+  '.gif': { type: 'image', maxSize: 15 * 1024 * 1024, label: 'Image (15 Mo max)' },
+  '.bmp': { type: 'image', maxSize: 15 * 1024 * 1024, label: 'Image (15 Mo max)' },
+
+  // Audio & Vocaux (Max 25MB)
+  '.mp3': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+  '.wav': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+  '.ogg': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+  '.m4a': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+  '.aac': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+  '.opus': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+  '.weba': { type: 'audio', maxSize: 25 * 1024 * 1024, label: 'Audio (25 Mo max)' },
+
+  // Documents & Archives de travail (Max 35MB)
+  '.pdf': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Document PDF (35 Mo max)' },
+  '.txt': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Fichier texte (35 Mo max)' },
+  '.csv': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Fichier CSV (35 Mo max)' },
+  '.doc': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Document Word (35 Mo max)' },
+  '.docx': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Document Word (35 Mo max)' },
+  '.xls': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Tableur Excel (35 Mo max)' },
+  '.xlsx': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Tableur Excel (35 Mo max)' },
+  '.ppt': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Présentation PPT (35 Mo max)' },
+  '.pptx': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Présentation PPT (35 Mo max)' },
+  '.odt': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Document OpenDocument (35 Mo max)' },
+  '.ods': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Tableur OpenDocument (35 Mo max)' },
+  '.zip': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Archive ZIP (35 Mo max)' },
+  '.rar': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Archive RAR (35 Mo max)' },
+  '.7z': { type: 'document', maxSize: 35 * 1024 * 1024, label: 'Archive 7Z (35 Mo max)' },
+
+  // Vidéos (Max 60MB)
+  '.mp4': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo MP4 (60 Mo max)' },
+  '.webm': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo WebM (60 Mo max)' },
+  '.mov': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo MOV (60 Mo max)' },
+  '.mkv': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo MKV (60 Mo max)' }
+};
+
+const DANGEROUS_EXT_PATTERN = /\.(php[0-9]?|phtml|phar|sh|bash|exe|bat|cmd|js|mjs|vbs|vbe|wsf|ps1|scr|dll|iso|jar|cgi|pl|jsp|asp|aspx|shtml|hta)(\.|$)/i;
+
+function verifyFileMagicBytes(filePath, ext) {
+  try {
+    const buffer = Buffer.alloc(12);
+    const fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, buffer, 0, 12, 0);
+    fs.closeSync(fd);
+
+    if (ext === '.jpg' || ext === '.jpeg') {
+      return buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+    }
+    if (ext === '.png') {
+      return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
+    }
+    if (ext === '.gif') {
+      return buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46;
+    }
+    if (ext === '.webp') {
+      return buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+    }
+    if (ext === '.pdf') {
+      return buffer.toString('ascii', 0, 4) === '%PDF';
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 const upload = multer({
   storage: storage,
-  limits: { fileSize: 150 * 1024 * 1024 }, // 150MB
+  limits: { fileSize: 60 * 1024 * 1024 }, // 60MB hard maximum
   fileFilter: (req, file, cb) => {
-    const ext = (path.extname(file.originalname) || '').toLowerCase();
-    const disallowedExts = ['.html', '.htm', '.svg', '.xml', '.php', '.phtml', '.sh', '.bash', '.exe', '.bat', '.cmd', '.js', '.mjs', '.vbs'];
-    if (disallowedExts.includes(ext)) {
-      return cb(new Error('Format de fichier non autorisé pour des raisons de sécurité.'));
+    const originalName = file.originalname || '';
+    const ext = (path.extname(originalName) || '').toLowerCase();
+
+    // 1. Double extension & dangerous keyword block
+    if (DANGEROUS_EXT_PATTERN.test(originalName)) {
+      return cb(new Error('Extension de fichier dangereuse ou suspecte détectée. Envoi refusé.'));
     }
+
+    // 2. Strict Allowlist check
+    if (!ext || !ALLOWED_UPLOAD_TYPES[ext]) {
+      return cb(new Error(`Format de fichier (${ext || 'inconnu'}) non autorisé. DigiCom accepte uniquement les images, audios, vidéos et documents usuels.`));
+    }
+
     cb(null, true);
   }
 });
 
 app.post('/api/upload', authenticateToken, (req, res, next) => {
+  const clientIp = getClientIp(req);
+  const userId = req.user ? req.user.id : 'anon';
+  const userRole = req.user ? req.user.role : 'user';
+
+  // Rate Limiting: 15 uploads / minute for users, 35 / minute for admins
+  const maxUploads = userRole === 'admin' ? 35 : 15;
+  if (isRateLimited(`upload_usr_${userId}`, maxUploads, 60 * 1000) ||
+      isRateLimited(`upload_ip_${clientIp}`, maxUploads * 2, 60 * 1000)) {
+    return res.status(429).json({ 
+      error: 'Trop d\'envois de fichiers en peu de temps. Veuillez patienter une minute avant de réessayer.' 
+    });
+  }
+
   upload.single('file')(req, res, (err) => {
     if (err) {
       return res.status(400).json({ error: err.message });
@@ -3646,6 +3917,27 @@ app.post('/api/upload', authenticateToken, (req, res, next) => {
     if (!req.file) {
       return res.status(400).json({ error: 'Aucun fichier fourni' });
     }
+
+    const ext = (path.extname(req.file.originalname) || '').toLowerCase();
+    const typeConfig = ALLOWED_UPLOAD_TYPES[ext];
+
+    // 1. Dynamic category quota validation
+    if (typeConfig && req.file.size > typeConfig.maxSize) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      const maxMB = Math.round(typeConfig.maxSize / (1024 * 1024));
+      return res.status(400).json({
+        error: `Fichier trop volumineux. La limite maximale pour ce type (${typeConfig.label}) est de ${maxMB} Mo.`
+      });
+    }
+
+    // 2. File integrity & Magic Bytes signature check (Anti-Spoofing)
+    if (!verifyFileMagicBytes(req.file.path, ext)) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      return res.status(400).json({
+        error: 'Signature de fichier invalide. Le contenu du fichier ne correspond pas à son extension.'
+      });
+    }
+
     const fileUrl = '/uploads/' + req.file.filename;
     syncFileToRemoteStorage(req.file.path);
     res.json({
@@ -3653,7 +3945,8 @@ app.post('/api/upload', authenticateToken, (req, res, next) => {
       url: fileUrl,
       fileName: req.file.originalname,
       fileSize: req.file.size,
-      mimeType: req.file.mimetype
+      mimeType: req.file.mimetype,
+      fileCategory: typeConfig ? typeConfig.type : 'generic'
     });
   });
 });
@@ -3685,6 +3978,13 @@ const avatarUpload = multer({
 });
 
 app.post('/api/user/avatar', authenticateToken, (req, res) => {
+  const userId = req.user ? req.user.id : 'anon';
+  if (isRateLimited(`avatar_change_${userId}`, 6, 10 * 60 * 1000)) {
+    return res.status(429).json({ 
+      error: 'Trop de modifications d\'avatar en peu de temps. Veuillez patienter 10 minutes.' 
+    });
+  }
+
   avatarUpload.single('avatar')(req, res, async (err) => {
     if (err) {
       return res.status(400).json({ error: err.message });
@@ -3693,9 +3993,26 @@ app.post('/api/user/avatar', authenticateToken, (req, res) => {
       return res.status(400).json({ error: 'Aucune image fournie.' });
     }
     try {
+      const oldUser = await db.getUserById(req.user.id);
+      const oldAvatarUrl = oldUser ? oldUser.avatar_url : null;
+
       const fileUrl = '/uploads/' + req.file.filename;
       const updatedUser = await db.updateUserAvatar(req.user.id, fileUrl);
       syncFileToRemoteStorage(req.file.path);
+
+      // Clean up previous avatar if it was an uploaded file
+      if (oldAvatarUrl && oldAvatarUrl.startsWith('/uploads/')) {
+        const oldFileName = path.basename(oldAvatarUrl);
+        const oldFilePath = path.join(uploadsDir, oldFileName);
+        try {
+          if (fs.existsSync(oldFilePath)) fs.unlinkSync(oldFilePath);
+          deleteFileFromRemoteStorage(oldFileName);
+          console.log(`[+] Pruned replaced user avatar: ${oldFileName}`);
+        } catch (delErr) {
+          console.warn('[-] Error deleting old avatar file:', delErr.message);
+        }
+      }
+
       io.emit('user_avatar_updated', {
         userId: req.user.id,
         avatarUrl: fileUrl,
@@ -3711,7 +4028,23 @@ app.post('/api/user/avatar', authenticateToken, (req, res) => {
 
 app.delete('/api/user/avatar', authenticateToken, async (req, res) => {
   try {
+    const oldUser = await db.getUserById(req.user.id);
+    const oldAvatarUrl = oldUser ? oldUser.avatar_url : null;
+
     const updatedUser = await db.updateUserAvatar(req.user.id, null);
+
+    if (oldAvatarUrl && oldAvatarUrl.startsWith('/uploads/')) {
+      const oldFileName = path.basename(oldAvatarUrl);
+      const oldFilePath = path.join(uploadsDir, oldFileName);
+      try {
+        if (fs.existsSync(oldFilePath)) fs.unlinkSync(oldFilePath);
+        deleteFileFromRemoteStorage(oldFileName);
+        console.log(`[+] Pruned deleted user avatar: ${oldFileName}`);
+      } catch (delErr) {
+        console.warn('[-] Error deleting old avatar file:', delErr.message);
+      }
+    }
+
     io.emit('user_avatar_updated', {
       userId: req.user.id,
       avatarUrl: null,
@@ -3737,9 +4070,24 @@ app.post('/api/salons/:id/avatar', authenticateToken, (req, res) => {
         return res.status(403).json({ error: 'Seul le créateur ou un administrateur du Salon peut modifier sa photo.' });
       }
 
+      const oldSalon = await db.getSalonById(salonId);
+      const oldAvatarUrl = oldSalon ? oldSalon.avatar_url : null;
+
       const fileUrl = '/uploads/' + req.file.filename;
       const updatedSalon = await db.updateSalonAvatar(salonId, fileUrl);
       syncFileToRemoteStorage(req.file.path);
+
+      if (oldAvatarUrl && oldAvatarUrl.startsWith('/uploads/')) {
+        const oldFileName = path.basename(oldAvatarUrl);
+        const oldFilePath = path.join(uploadsDir, oldFileName);
+        try {
+          if (fs.existsSync(oldFilePath)) fs.unlinkSync(oldFilePath);
+          deleteFileFromRemoteStorage(oldFileName);
+          console.log(`[+] Pruned replaced salon avatar: ${oldFileName}`);
+        } catch (delErr) {
+          console.warn('[-] Error deleting old salon avatar file:', delErr.message);
+        }
+      }
 
       io.emit('salon_avatar_updated', {
         salonId,
@@ -3762,7 +4110,23 @@ app.delete('/api/salons/:id/avatar', authenticateToken, async (req, res) => {
       return res.status(403).json({ error: 'Seul le créateur ou un administrateur du Salon peut modifier sa photo.' });
     }
 
+    const oldSalon = await db.getSalonById(salonId);
+    const oldAvatarUrl = oldSalon ? oldSalon.avatar_url : null;
+
     const updatedSalon = await db.updateSalonAvatar(salonId, null);
+
+    if (oldAvatarUrl && oldAvatarUrl.startsWith('/uploads/')) {
+      const oldFileName = path.basename(oldAvatarUrl);
+      const oldFilePath = path.join(uploadsDir, oldFileName);
+      try {
+        if (fs.existsSync(oldFilePath)) fs.unlinkSync(oldFilePath);
+        deleteFileFromRemoteStorage(oldFileName);
+        console.log(`[+] Pruned deleted salon avatar: ${oldFileName}`);
+      } catch (delErr) {
+        console.warn('[-] Error deleting old salon avatar file:', delErr.message);
+      }
+    }
+
     io.emit('salon_avatar_updated', {
       salonId,
       avatarUrl: null
@@ -4160,6 +4524,16 @@ io.on('connection', (socket) => {
       if (!currentUser || !currentUser.id) {
         return socket.emit('auth_error', { error: 'Session non authentifiée. Veuillez vous reconnecter.' });
       }
+
+      // Anti-Spam Socket Rate Limiting: Max 12 private messages per 3 seconds per user
+      if (isRateLimited(`socket_msg_${currentUser.id}`, 12, 3000)) {
+        return socket.emit('message_rejected', {
+          id: data && data.id,
+          receiverId: data && data.receiverId,
+          error: 'Vous envoyez des messages trop rapidement. Veuillez ralentir.'
+        });
+      }
+
       const senderId = currentUser.id;
       const senderName = currentUser.displayName || currentUser.username || 'Membre';
       const res = await processAndDeliverPrivateMessage(senderId, senderName, data);
@@ -4276,6 +4650,15 @@ io.on('connection', (socket) => {
       if (!currentUser || !currentUser.id) {
         return socket.emit('auth_error', { error: 'Session non authentifiée. Veuillez vous reconnecter.' });
       }
+
+      // Anti-Spam Socket Rate Limiting: Max 12 salon messages per 3 seconds per user
+      if (isRateLimited(`socket_msg_${currentUser.id}`, 12, 3000)) {
+        return socket.emit('salon_error', {
+          salonId: data && data.salonId,
+          message: 'Vous envoyez des messages trop rapidement dans le salon. Veuillez ralentir.'
+        });
+      }
+
       const senderId = currentUser.id;
       const senderName = currentUser.displayName || currentUser.username || 'Membre';
       const res = await processAndDeliverSalonMessage(senderId, senderName, data);
@@ -4408,11 +4791,15 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Typing & Voice Recording indicators
+  // Typing & Voice Recording indicators (Throttled)
   socket.on('typing', (data) => {
+    const senderId = currentUser ? currentUser.id : socket.userId;
+    if (senderId && isRateLimited(`socket_typing_${senderId}`, 6, 2000)) {
+      return; // Drop excessive typing packets
+    }
     if (data && data.receiverId) {
       io.to(`user_${data.receiverId}`).emit('typing', {
-        senderId: currentUser ? currentUser.id : socket.userId,
+        senderId: senderId,
         senderName: currentUser ? (currentUser.displayName || currentUser.username) : 'Membre',
         isTyping: data.isTyping !== false,
         isRecordingVoice: Boolean(data.isRecordingVoice),
@@ -4421,7 +4808,7 @@ io.on('connection', (socket) => {
     } else if (data && data.salonId) {
       socket.to(`salon_${data.salonId}`).emit('salon_typing', {
         salonId: data.salonId,
-        userId: currentUser ? currentUser.id : socket.userId,
+        userId: senderId,
         userName: currentUser ? (currentUser.displayName || currentUser.username) : 'Un membre',
         isTyping: data.isTyping !== false,
         isRecordingVoice: Boolean(data.isRecordingVoice),
@@ -4445,10 +4832,14 @@ io.on('connection', (socket) => {
   });
 
   socket.on('salon_typing', (data) => {
+    const senderId = currentUser ? currentUser.id : socket.userId;
+    if (senderId && isRateLimited(`socket_typing_${senderId}`, 6, 2000)) {
+      return;
+    }
     if (data && data.salonId) {
       socket.to(`salon_${data.salonId}`).emit('salon_typing', {
         salonId: data.salonId,
-        userId: currentUser ? currentUser.id : socket.userId,
+        userId: senderId,
         userName: currentUser ? (currentUser.displayName || currentUser.username) : 'Un membre',
         isTyping: data.isTyping !== false,
         isRecordingVoice: Boolean(data.isRecordingVoice),
@@ -4547,7 +4938,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Message Emoji Reaction via Realtime Socket
+  // Message Emoji Reaction via Realtime Socket (Anti-Spam Throttled)
   socket.on('message_reaction', async (data) => {
     try {
       const { messageId, emoji } = data || {};
@@ -4556,6 +4947,10 @@ io.on('connection', (socket) => {
       const userId = currentUser ? currentUser.id : socket.userId;
       const userName = currentUser ? (currentUser.displayName || currentUser.username) : 'Membre';
       if (!userId) return;
+
+      if (isRateLimited(`socket_react_${userId}`, 15, 5000)) {
+        return; // Drop reaction spam packets
+      }
 
       const result = await db.toggleMessageReaction(messageId, userId, userName, emoji);
       const { msg, reactions } = result;
@@ -4633,12 +5028,18 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ---------------- WebRTC Audio & Video Calling Signaling ----------------
+  // ---------------- WebRTC Audio & Video Calling Signaling (Rate Limited) ----------------
   socket.on('call_user', async (data) => {
     if (!currentUser || !currentUser.id) {
       return socket.emit('call_rejected', { targetUserId: data && data.targetUserId, reason: 'Non authentifié' });
     }
     const callerId = currentUser.id;
+    if (isRateLimited(`socket_call_${callerId}`, 5, 30 * 1000)) {
+      return socket.emit('call_rejected', { 
+        targetUserId: data && data.targetUserId, 
+        reason: 'Trop de tentatives d\'appel en peu de temps. Veuillez patienter 30 secondes.' 
+      });
+    }
     const callerName = currentUser.displayName || currentUser.username || 'Membre';
     if (data && data.targetUserId) {
       if (String(callerId) === String(data.targetUserId)) {
