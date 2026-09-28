@@ -496,12 +496,101 @@
       font-size: 11.5px;
       border: none;
     }
-    .rebonly-audio-player {
+    
+    .rebonly-bubble.is-image-only {
+      padding: 0 !important;
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      max-width: 100%;
+    }
+    .rebonly-bubble.is-image-only .rebonly-media-img {
+      margin: 0 !important;
+      display: block;
+      border-radius: 12px;
+      max-width: 100%;
+      max-height: 320px;
+      object-fit: cover;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .rebonly-bubble.is-image-only .rebonly-media-img:hover {
+      transform: scale(1.02);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    }
+
+    .rebonly-bubble.has-voice {
+      min-width: 220px;
+      padding: 9px 12px;
+    }
+    .rebonly-voice-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       width: 100%;
-      max-width: 200px;
-      height: 32px;
-      margin-top: 4px;
+      user-select: none;
+    }
+    .rebonly-voice-play-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: #00a884;
+      color: #ffffff;
       border: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.15s ease, background 0.15s ease;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+    .rebonly-bubble-row.other .rebonly-voice-play-btn {
+      background: #38bdf8;
+    }
+    .rebonly-voice-play-btn:hover {
+      transform: scale(1.06);
+    }
+    .rebonly-voice-play-btn:active {
+      transform: scale(0.95);
+    }
+    .rebonly-voice-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .rebonly-voice-waveform {
+      position: relative;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+      cursor: pointer;
+      overflow: hidden;
+    }
+    .rebonly-voice-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: #00a884;
+      border-radius: 4px;
+      transition: width 0.08s linear;
+    }
+    .rebonly-bubble-row.other .rebonly-voice-fill {
+      background: #38bdf8;
+    }
+    .rebonly-voice-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: rgba(255, 255, 255, 0.75);
+      font-variant-numeric: tabular-nums;
     }
   `;
 
@@ -550,10 +639,7 @@
           </div>
           <button class="rebonly-close-btn" id="rebonly-close">✕</button>
         </div>
-        <div class="rebonly-meta-bar" style="display:flex;align-items:center;gap:5px;">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>
-          <span><strong>${escapeText(config.courseTitle)}</strong></span>
-        </div>
+
         <div class="rebonly-feed" id="rebonly-feed">
           <div class="rebonly-bubble-row other">
             <div class="rebonly-bubble">Bonjour ${escapeText(config.trainerName)}. En quoi pouvons-nous vous aider ? Écrivez votre message ou envoyez une note vocale. Le support vous répond en direct sous 15 secondes, ou accédez directement à <a href="https://chat.digiroys.com/?invite=roys" target="_blank" style="color: #38bdf8; font-weight: 600; text-decoration: underline;">chat.digiroys.com</a>.</div>
@@ -919,16 +1005,27 @@
     // File Upload Handler
     attachBtn.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', async (e) => {
-      const file = e.target.files[0];
+      let file = e.target.files[0];
       if (!file) return;
       fileInput.value = '';
+
+      if (file.type && file.type.startsWith('image/')) {
+        try {
+          file = await compressWidgetImage(file);
+        } catch (err) {}
+      }
 
       const formData = new FormData();
       formData.append('file', file);
 
       try {
+        const uploadHeaders = {};
+        if (config.widgetToken) {
+          uploadHeaders['Authorization'] = 'Bearer ' + config.widgetToken;
+        }
         const res = await fetch(config.serverUrl + '/api/upload', {
           method: 'POST',
+          headers: uploadHeaders,
           body: formData
         });
         const data = await res.json();
@@ -939,7 +1036,7 @@
             type: isImg ? 'image' : (isPdf ? 'pdf' : 'file'),
             url: data.url,
             fileName: data.fileName,
-            text: isImg ? '📷 Photo jointe' : (isPdf ? `📄 ${data.fileName}` : `📎 ${data.fileName}`)
+            text: isImg ? '' : (isPdf ? `📄 ${data.fileName}` : `📎 ${data.fileName}`)
           };
           sendSOS(JSON.stringify(msgPayload));
         }
@@ -1038,8 +1135,13 @@
         formData.append('file', audioBlob, `voice_${Date.now()}.webm`);
 
         try {
+          const uploadHeaders = {};
+          if (config.widgetToken) {
+            uploadHeaders['Authorization'] = 'Bearer ' + config.widgetToken;
+          }
           const res = await fetch(config.serverUrl + '/api/upload', {
             method: 'POST',
+            headers: uploadHeaders,
             body: formData
           });
           const data = await res.json();
@@ -1085,14 +1187,21 @@
 
       socket.on('connect', () => {
         socket.emit('authenticate', {
+          token: config.widgetToken || null,
           id: config.trainerId,
           username: config.trainerName,
-          role: 'trainer'
+          role: 'guest_support'
         });
         socket.emit('join_support', { senderId: config.trainerId });
 
         // Load widget chat history for persistent student ID
-        fetch(config.serverUrl + '/api/history/support?senderId=' + encodeURIComponent(config.trainerId))
+        const histHeaders = {};
+        if (config.widgetToken) {
+          histHeaders['Authorization'] = 'Bearer ' + config.widgetToken;
+        }
+        fetch(config.serverUrl + '/api/history/support?senderId=' + encodeURIComponent(config.trainerId), {
+          headers: histHeaders
+        })
           .then(res => res.json())
           .then(data => {
             if (data.messages && data.messages.length > 0) {
@@ -1221,6 +1330,125 @@
     appendMessage(text, 'me', 0, msgId);
   }
 
+  
+  window.rebonlyToggleAudio = function(id) {
+    var audio = document.getElementById("rebonly_audio_" + id);
+    var playIcon = document.getElementById("rebonly_play_" + id);
+    var pauseIcon = document.getElementById("rebonly_pause_" + id);
+    if (!audio) return;
+
+    // Pause any other playing voice notes
+    document.querySelectorAll("audio[id^='rebonly_audio_']").forEach(function(a) {
+      if (a !== audio && !a.paused) {
+        a.pause();
+        var oId = a.id.replace("rebonly_audio_", "");
+        var p1 = document.getElementById("rebonly_play_" + oId);
+        var p2 = document.getElementById("rebonly_pause_" + oId);
+        if (p1) p1.style.display = "inline";
+        if (p2) p2.style.display = "none";
+      }
+    });
+
+    if (audio.paused) {
+      audio.play().then(function() {
+        if (playIcon) playIcon.style.display = "none";
+        if (pauseIcon) pauseIcon.style.display = "inline";
+      }).catch(function() {});
+    } else {
+      audio.pause();
+      if (playIcon) playIcon.style.display = "inline";
+      if (pauseIcon) pauseIcon.style.display = "none";
+    }
+
+    if (!audio._hasCustomEvents) {
+      audio._hasCustomEvents = true;
+      audio.addEventListener("timeupdate", function() {
+        var fill = document.getElementById("rebonly_fill_" + id);
+        var timeEl = document.getElementById("rebonly_time_" + id);
+        if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
+          var pct = (audio.currentTime / audio.duration) * 100;
+          if (fill) fill.style.width = pct + "%";
+          if (timeEl) {
+            var m = Math.floor(audio.currentTime / 60);
+            var s = Math.floor(audio.currentTime % 60).toString().padStart(2, "0");
+            timeEl.textContent = m + ":" + s;
+          }
+        }
+      });
+      audio.addEventListener("ended", function() {
+        if (playIcon) playIcon.style.display = "inline";
+        if (pauseIcon) pauseIcon.style.display = "none";
+        var fill = document.getElementById("rebonly_fill_" + id);
+        if (fill) fill.style.width = "0%";
+      });
+      audio.addEventListener("loadedmetadata", function() {
+        var timeEl = document.getElementById("rebonly_time_" + id);
+        if (timeEl && audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
+          var m = Math.floor(audio.duration / 60);
+          var s = Math.floor(audio.duration % 60).toString().padStart(2, "0");
+          timeEl.textContent = m + ":" + s;
+        }
+      });
+    }
+  };
+
+  window.rebonlySeekAudio = function(e, id) {
+    var audio = document.getElementById("rebonly_audio_" + id);
+    if (!audio || !audio.duration || isNaN(audio.duration)) return;
+    var rect = e.currentTarget.getBoundingClientRect();
+    var pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = pos * audio.duration;
+  };
+
+  
+  async function compressWidgetImage(file, maxDimension = 1600, quality = 0.82) {
+    if (!file || !file.type || !file.type.startsWith("image/") || file.type === "image/gif" || file.type === "image/svg+xml") {
+      return file;
+    }
+    if (file.size < 150 * 1024) {
+      return file;
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const exportType = "image/webp";
+        canvas.toBlob((blob) => {
+          if (blob && blob.size < file.size) {
+            const newName = file.name.replace(/\.[^/.]+$/, "") + ".webp";
+            const compressedFile = new File([blob], newName, { type: exportType, lastModified: Date.now() });
+            console.log(`[RebOnly Widget] Image optimisée : ${(file.size / 1024).toFixed(0)} Ko -> ${(compressedFile.size / 1024).toFixed(0)} Ko`);
+            resolve(compressedFile);
+          } else {
+            resolve(file);
+          }
+        }, exportType, quality);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      };
+      img.src = url;
+    });
+  }
+
   function appendMessage(rawContent, type, isRead = 0, msgId = null) {
     const feed = document.getElementById('rebonly-feed');
     if (!feed) return;
@@ -1232,28 +1460,88 @@
     bubble.className = 'rebonly-bubble';
 
     let mediaHtml = '';
-    let parsedText = rawContent;
+    let parsedText = '';
+    let data = null;
 
-    try {
-      if (typeof rawContent === 'string' && (rawContent.startsWith('{') || rawContent.startsWith('&quot;{'))) {
-        const data = JSON.parse(rawContent.replace(/&quot;/g, '"'));
-        if (data.type === 'image' && data.url) {
-          const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
-          mediaHtml = `<img src="${fullUrl}" class="rebonly-media-img" onclick="window.open('${fullUrl}', '_blank')" />`;
-          parsedText = data.text || '';
-        } else if (data.type === 'pdf' && data.url) {
-          const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
-          mediaHtml = `<a href="${fullUrl}" target="_blank" class="rebonly-file-card">${escapeText(data.fileName || 'Document PDF')} ↗</a>`;
+    // Déballer objet ou JSON stringifiée
+    if (typeof rawContent === 'object' && rawContent !== null) {
+      data = rawContent;
+    } else if (typeof rawContent === 'string') {
+      const trimmed = rawContent.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('&quot;{')) {
+        try {
+          data = JSON.parse(trimmed.replace(/&quot;/g, '"'));
+        } catch (e) {
+          parsedText = rawContent;
+        }
+      } else {
+        parsedText = rawContent;
+      }
+    }
+
+    // Déballer imbrications éventuelles
+    while (data && typeof data.text === 'string' && (data.text.trim().startsWith('{') || data.text.trim().startsWith('&quot;{'))) {
+      try {
+        const inner = JSON.parse(data.text.replace(/&quot;/g, '"'));
+        if (inner.type) data.type = inner.type;
+        if (inner.url) data.url = inner.url;
+        if (inner.fileName) data.fileName = inner.fileName;
+        if (inner.duration) data.duration = inner.duration;
+        if (inner.text !== undefined) data.text = inner.text;
+        else break;
+      } catch (e) {
+        break;
+      }
+    }
+
+    if (data) {
+      if (data.type === 'audio' && data.url) {
+        bubble.classList.add('has-voice');
+        const voiceId = 'v_' + Math.random().toString(36).substr(2, 8);
+        const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
+        mediaHtml = `
+          <div class="rebonly-voice-card">
+            <button type="button" class="rebonly-voice-play-btn" onclick="window.rebonlyToggleAudio('${voiceId}')" aria-label="Lire la note vocale">
+              <svg id="rebonly_play_${voiceId}" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+              </svg>
+              <svg id="rebonly_pause_${voiceId}" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+            </button>
+            <div class="rebonly-voice-body">
+              <div class="rebonly-voice-waveform" onclick="window.rebonlySeekAudio(event, '${voiceId}')" title="Cliquer pour avancer">
+                <div class="rebonly-voice-fill" id="rebonly_fill_${voiceId}"></div>
+              </div>
+              <div class="rebonly-voice-meta">
+                <span id="rebonly_time_${voiceId}">0:00</span>
+                <span>🎙️ Note vocale</span>
+              </div>
+            </div>
+            <audio id="rebonly_audio_${voiceId}" src="${fullUrl}" preload="metadata" playsinline style="display:none;"></audio>
+          </div>
+        `;
+        parsedText = '';
+      } else if (data.type === 'image' && data.url) {
+        const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
+        mediaHtml = `<img src="${fullUrl}" class="rebonly-media-img" onclick="window.open('${fullUrl}', '_blank')" />`;
+        if (!data.text || data.text === '📷 Photo jointe' || data.text === 'Photo') {
+          bubble.classList.add('is-image-only');
           parsedText = '';
-        } else if (data.type === 'audio' && data.url) {
-          const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
-          mediaHtml = `<audio src="${fullUrl}" controls class="rebonly-audio-player"></audio>`;
-          parsedText = '';
-        } else if (data.text) {
+        } else {
           parsedText = data.text;
         }
+      } else if ((data.type === 'pdf' || data.type === 'file') && data.url) {
+        const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
+        mediaHtml = `<a href="${fullUrl}" target="_blank" class="rebonly-file-card">${escapeText(data.fileName || 'Document')} ↗</a>`;
+        parsedText = '';
+      } else if (data.text) {
+        parsedText = typeof data.text === 'string' ? data.text : JSON.stringify(data.text);
+      } else if (typeof data === 'object') {
+        parsedText = '';
       }
-    } catch (e) { }
+    }
 
     let quotedReplyHtml = '';
     if (typeof rawContent === 'string' && rawContent.startsWith('{')) {

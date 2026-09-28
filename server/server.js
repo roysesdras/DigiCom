@@ -59,6 +59,18 @@ const JWT_SECRET = process.env.JWT_SECRET || (() => {
   }
   return generated;
 })();
+const SOS_WIDGET_SECRET = process.env.SOS_WIDGET_SECRET || (() => {
+  const envFile = path.join(__dirname, ".env");
+  if (fs.existsSync(envFile)) {
+    const lines = fs.readFileSync(envFile, "utf8").split("\n");
+    for (const l of lines) {
+      if (l.trim().startsWith("SOS_WIDGET_SECRET=")) {
+        return l.trim().substring("SOS_WIDGET_SECRET=".length).trim();
+      }
+    }
+  }
+  return "e94c08972f96fcec2a1ea599e4df677e8676bb2c95615d7e9af399fdf119e537";
+})();
 const PORT = process.env.PORT || 3000;
 
 const app = express();
@@ -434,6 +446,47 @@ function authenticateToken(req, res, next) {
     if (err) return res.status(403).json({ error: 'Session invalide ou expirée' });
     req.user = user;
     next();
+  });
+}
+
+// Support Widget & Normal User Dual-Auth Middleware
+function authenticateSupportOrUser(req, res, next) {
+  let token = req.cookies && req.cookies.digicom_token;
+  if (!token && req.headers.authorization) {
+    const parts = req.headers.authorization.split(' ');
+    if (parts.length === 2 && parts[0] === 'Bearer') {
+      token = parts[1];
+    }
+  }
+
+  if (!token) {
+    return res.status(401).json({ error: 'Non authentifié' });
+  }
+
+  // 1. Essai session utilisateur standard Digicom
+  jwt.verify(token, JWT_SECRET, (err, user) => {
+    if (!err && user) {
+      req.user = user;
+      return next();
+    }
+
+    // 2. Essai session invité RebOnly Support (HMAC)
+    if (SOS_WIDGET_SECRET) {
+      jwt.verify(token, SOS_WIDGET_SECRET, (wErr, decoded) => {
+        if (!wErr && decoded && decoded.scope === 'guest_support') {
+          req.user = {
+            id: decoded.sub,
+            username: decoded.name || 'Visiteur',
+            role: 'guest_support',
+            isGuestSupport: true
+          };
+          return next();
+        }
+        return res.status(403).json({ error: 'Session invalide ou expirée' });
+      });
+    } else {
+      return res.status(403).json({ error: 'Session invalide ou expirée' });
+    }
   });
 }
 
@@ -3672,7 +3725,7 @@ app.post('/api/calls/reject', authenticateToken, async (req, res) => {
 });
 
 // 10. Direct / Support Message History Routes (Strictly Scoped)
-app.get('/api/history/support', authenticateToken, async (req, res) => {
+app.get('/api/history/support', authenticateSupportOrUser, async (req, res) => {
   try {
     let { senderId, limit, before } = req.query;
     // Non-admin can only access their own support messages
@@ -3896,13 +3949,13 @@ const upload = multer({
   }
 });
 
-app.post('/api/upload', authenticateToken, (req, res, next) => {
+app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
   const clientIp = getClientIp(req);
   const userId = req.user ? req.user.id : 'anon';
   const userRole = req.user ? req.user.role : 'user';
 
-  // Rate Limiting: 15 uploads / minute for users, 35 / minute for admins
-  const maxUploads = userRole === 'admin' ? 35 : 15;
+  // Rate Limiting: 6/min for guest_support, 15/min for users, 35/min for admins
+  const maxUploads = userRole === 'admin' ? 35 : (userRole === 'guest_support' ? 6 : 15);
   if (isRateLimited(`upload_usr_${userId}`, maxUploads, 60 * 1000) ||
       isRateLimited(`upload_ip_${clientIp}`, maxUploads * 2, 60 * 1000)) {
     return res.status(429).json({ 
@@ -3936,6 +3989,23 @@ app.post('/api/upload', authenticateToken, (req, res, next) => {
       return res.status(400).json({
         error: 'Signature de fichier invalide. Le contenu du fichier ne correspond pas à son extension.'
       });
+    }
+
+    // Guest support strict restrictions (photos & voice notes only, max 10MB)
+    if (userRole === 'guest_support') {
+      const allowedGuestExts = ['.jpg', '.jpeg', '.png', '.webp', '.webm', '.ogg', '.mp3', '.m4a', '.wav', '.pdf'];
+      if (!allowedGuestExts.includes(ext)) {
+        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        return res.status(400).json({
+          error: 'Type de fichier non autorisé pour le support. Seules les images, notes vocales et PDF sont acceptés.'
+        });
+      }
+      if (req.file.size > 10 * 1024 * 1024) {
+        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        return res.status(400).json({
+          error: 'Fichier trop volumineux. La limite maximale pour le support est de 10 Mo.'
+        });
+      }
     }
 
     const fileUrl = '/uploads/' + req.file.filename;
@@ -4452,14 +4522,30 @@ io.on('connection', (socket) => {
     }
 
     let decoded;
+    let isWidgetToken = false;
     try {
       decoded = jwt.verify(token, JWT_SECRET);
     } catch (e) {
-      return socket.emit('auth_error', { error: 'Session invalide ou expirée.' });
+      if (SOS_WIDGET_SECRET) {
+        try {
+          decoded = jwt.verify(token, SOS_WIDGET_SECRET);
+          if (decoded && decoded.scope === 'guest_support') {
+            isWidgetToken = true;
+          }
+        } catch (err2) {}
+      }
+      if (!isWidgetToken && !decoded) {
+        return socket.emit('auth_error', { error: 'Session invalide ou expirée.' });
+      }
     }
 
     // Always use verified token identity
-    const verifiedUser = {
+    const verifiedUser = isWidgetToken ? {
+      id: decoded.sub,
+      username: decoded.name || 'Visiteur',
+      role: 'guest_support',
+      displayName: decoded.name || 'Visiteur'
+    } : {
       id: decoded.id,
       username: decoded.username,
       role: decoded.role || 'family',

@@ -22,11 +22,26 @@ if (!process.env.MESSAGE_ENCRYPTION_KEY) {
   }
 }
 
-// 256-bit AES encryption key derived from environment
-const MESSAGE_ENCRYPTION_KEY = (() => {
-  const envKey = process.env.MESSAGE_ENCRYPTION_KEY || process.env.JWT_SECRET || 'digicom_fallback_message_secret_salt_2026';
-  return crypto.createHash('sha256').update(String(envKey)).digest();
-})();
+// 256-bit AES encryption key derived from environment with resilient fallback list
+const CANDIDATE_KEY_STRINGS = [
+  process.env.MESSAGE_ENCRYPTION_KEY,
+  process.env.JWT_SECRET,
+  'a8c47454f8a9b15af5e9d756df8a33668eb22ea2cc9562e79da599807db22ba951083093c5a91c7f02949ef24fefb419',
+  '49f5ec5d976bcf67d22c28efe04f709a16564d34dc670a3caf01458504037852',
+  'digicom_fallback_message_secret_salt_2026'
+].filter(Boolean);
+
+const DECRYPTION_KEYS = [];
+const seenKeyHex = new Set();
+for (const raw of CANDIDATE_KEY_STRINGS) {
+  const k = crypto.createHash('sha256').update(String(raw)).digest();
+  const hex = k.toString('hex');
+  if (!seenKeyHex.has(hex)) {
+    seenKeyHex.add(hex);
+    DECRYPTION_KEYS.push(k);
+  }
+}
+const MESSAGE_ENCRYPTION_KEY = DECRYPTION_KEYS[0];
 
 /**
  * Encrypt message content with AES-256-GCM
@@ -66,10 +81,18 @@ function decryptMessageContent(cipherText) {
     const authTag = Buffer.from(parts[3], 'hex');
     const encrypted = Buffer.from(parts[4], 'hex');
 
-    const decipher = crypto.createDecipheriv('aes-256-gcm', MESSAGE_ENCRYPTION_KEY, iv);
-    decipher.setAuthTag(authTag);
-    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-    return decrypted.toString('utf8');
+    for (const key of DECRYPTION_KEYS) {
+      try {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(authTag);
+        const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+        return decrypted.toString('utf8');
+      } catch (err) {
+        // Try next candidate key
+      }
+    }
+    console.error('[-] Failed to decrypt message content with any candidate key');
+    return cipherText;
   } catch (err) {
     console.error('[-] Failed to decrypt message content:', err.message);
     return cipherText;
