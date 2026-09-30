@@ -33,7 +33,7 @@ services:
       - n8n_default
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.digicom.rule=Host(`chat.digiroys.com`)"
+      - "traefik.http.routers.digicom.rule=Host(`chat.digiroys.com`) || Host(`digicom.digiroys.com`)"
       - "traefik.http.routers.digicom.entrypoints=websecure"
       - "traefik.http.routers.digicom.tls=true"
       - "traefik.http.routers.digicom.tls.certresolver=mytlschallenge"

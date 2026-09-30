@@ -314,6 +314,17 @@ app.get('/.well-known/security.txt', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', '.well-known', 'security.txt'));
 });
 
+// Google Digital Asset Links for TWA (Trusted Web Activity)
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const filePath = path.join(__dirname, '..', 'public', '.well-known', 'assetlinks.json');
+  if (fs.existsSync(filePath)) {
+    res.setHeader('Content-Type', 'application/json; charset=UTF-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(filePath);
+  }
+  return res.status(404).json({ error: "assetlinks.json non trouve" });
+});
+
 app.use(express.json());
 app.use(cookieParser());
 
@@ -341,6 +352,28 @@ function setStaticCacheHeaders(res, filePath) {
     res.setHeader('Cache-Control', 'public, max-age=86400');
   }
 }
+
+// Dedicated Subdomain Showcase Handler for digicom.digiroys.com
+app.use((req, res, next) => {
+  const host = (req.hostname || req.headers.host || "").toLowerCase();
+  if (host.includes("digicom.digiroys.com")) {
+    if (req.path === "/" || req.path === "/index.html") {
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "landing.html"));
+    }
+    if (req.path === "/sitemap.xml") {
+      res.setHeader("Content-Type", "application/xml; charset=UTF-8");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "sitemap-digicom.xml"));
+    }
+    if (req.path === "/robots.txt") {
+      res.setHeader("Content-Type", "text/plain; charset=UTF-8");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "robots-digicom.txt"));
+    }
+  }
+  next();
+});
 
 // Ultra-Fast Pre-Compressed Brotli (.br) & Gzip (.gz) Asset Handler
 app.use((req, res, next) => {
@@ -3826,6 +3859,186 @@ app.get('/api/support/conversations', authenticateToken, async (req, res) => {
     res.json({ conversations });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// 11b. Public Guest Support Message (Direct from Landing Page without account)
+app.post('/api/support/guest-message', async (req, res) => {
+  try {
+    const clientIp = getClientIp(req);
+    if (isRateLimited(`guest_support_${clientIp}`, 5, 10 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de messages envoyés. Veuillez patienter 10 minutes.' });
+    }
+
+    const { name, message, contact } = req.body || {};
+    if (!message || !String(message).trim()) {
+      return res.status(400).json({ error: 'Veuillez saisir votre message.' });
+    }
+
+    const cleanName = (name && String(name).trim()) ? String(name).trim().substring(0, 50) : 'Visiteur';
+    const cleanMessage = String(message).trim().substring(0, 1000);
+    const cleanContact = (contact && String(contact).trim()) ? String(contact).trim().substring(0, 100) : '';
+
+    const msgId = 'sos_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    const senderId = 'guest_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+
+    const messageRecord = {
+      id: msgId,
+      channelType: 'support',
+      senderId: senderId,
+      senderName: cleanName,
+      receiverId: 'admin',
+      content: cleanContact ? `${cleanMessage}\n\n[Contact fourni : ${cleanContact}]` : cleanMessage,
+      contextData: { source: 'landing_widget', ip: clientIp, contact: cleanContact },
+      is_read: 0,
+      timestamp: new Date().toISOString()
+    };
+
+    if (db.saveMessage) {
+      await db.saveMessage(messageRecord);
+    }
+
+    // Emit to Admin via Socket.IO
+    if (typeof io !== 'undefined' && io) {
+      io.to('admin_room').emit('support_message', messageRecord);
+    }
+
+    // Web Push to Admin
+    if (typeof pushService !== 'undefined' && pushService.sendNotificationToAdmin) {
+      pushService.sendNotificationToAdmin({
+        title: `Assistance DigiCom - ${cleanName}`,
+        body: cleanMessage,
+        icon: '/img/icon-192.png',
+        badge: '/img/badge-72.png',
+        tag: `support-${senderId}`,
+        data: {
+          url: `/?channel=support&sender=${senderId}&msg=${msgId}`,
+          channel: 'support',
+          senderId: senderId,
+          messageId: msgId
+        }
+      });
+    }
+
+    // Send Telegram Alert to Admin
+    try {
+      const { sendTelegramAlert } = require('./telegram-notifier');
+      const safeText = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const textLines = [
+        '💬 <b>[DigiCom] Nouveau message d\'assistance (Landing Page)</b>',
+        '',
+        `👤 <b>Nom :</b> ${safeText(cleanName)}`,
+        cleanContact ? `📞 <b>Contact :</b> ${safeText(cleanContact)}` : '',
+        `📝 <b>Message :</b>\n${safeText(cleanMessage)}`,
+        '',
+        `⏱️ <i>Reçu à ${new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Porto-Novo' })}</i>`
+      ].filter(Boolean).join('\n');
+
+      await sendTelegramAlert(textLines);
+    } catch (telegramErr) {
+      console.warn('[-] Telegram guest support alert error:', telegramErr.message);
+    }
+
+    res.json({
+      success: true,
+      message: 'Votre message a été transmis avec succès à l\'équipe DigiCom !'
+    });
+  } catch (err) {
+    console.error('[-] Error handling guest support message:', err);
+    res.status(500).json({ error: 'Une erreur est survenue lors de l\'envoi.' });
+  }
+});
+
+// 11c. Public Reviews & Ratings API
+app.get('/avis', (req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'avis.html'));
+});
+
+app.get('/api/reviews', async (req, res) => {
+  try {
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const [reviews, stats] = await Promise.all([
+      db.getApprovedReviews ? db.getApprovedReviews(limit) : [],
+      db.getReviewsStats ? db.getReviewsStats() : { count: 0, average: 5.0 }
+    ]);
+
+    res.json({
+      success: true,
+      count: stats.count,
+      average: stats.average,
+      reviews: reviews || []
+    });
+  } catch (err) {
+    console.error('[-] Error fetching reviews:', err);
+    res.status(500).json({ success: false, error: 'Impossible de récupérer les avis.' });
+  }
+});
+
+app.post('/api/reviews', async (req, res) => {
+  try {
+    const clientIp = getClientIp(req);
+    if (isRateLimited(`reviews_${clientIp}`, 3, 10 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop d\'avis soumis. Veuillez patienter quelques minutes.' });
+    }
+
+    const { name, role, rating, comment, website } = req.body || {};
+
+    // Anti-bot honeypot check
+    if (website && String(website).trim().length > 0) {
+      return res.json({ success: true, message: 'Merci pour votre retour !' });
+    }
+
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ error: 'Veuillez renseigner votre nom ou pseudonyme.' });
+    }
+
+    if (!comment || !String(comment).trim() || String(comment).trim().length < 5) {
+      return res.status(400).json({ error: 'Veuillez écrire un avis d\'au moins 5 caractères.' });
+    }
+
+    const numericRating = Math.max(1, Math.min(5, parseInt(rating, 10) || 5));
+    const cleanName = String(name).trim().substring(0, 80);
+    const cleanRole = role ? String(role).trim().substring(0, 80) : '';
+    const cleanComment = String(comment).trim().substring(0, 1000);
+
+    let saved = null;
+    if (db.createReview) {
+      saved = await db.createReview({
+        name: cleanName,
+        role: cleanRole,
+        rating: numericRating,
+        comment: cleanComment,
+        ip_address: clientIp,
+        is_approved: 1
+      });
+    }
+
+    // Alerte Telegram optionnelle à l'administrateur
+    try {
+      const { sendTelegramAlert } = require('./telegram-notifier');
+      const safeText = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const textLines = [
+        '<b>[DigiCom] Nouvel avis utilisateur reçu</b>',
+        '',
+        `<b>Auteur :</b> ${safeText(cleanName)}${cleanRole ? ' (' + safeText(cleanRole) + ')' : ''}`,
+        `<b>Note :</b> ${numericRating} / 5`,
+        `<b>Avis :</b>\n${safeText(cleanComment)}`,
+        '',
+        `<i>Enregistré le ${new Date().toLocaleDateString('fr-FR')}</i>`
+      ].join('\n');
+      await sendTelegramAlert(textLines);
+    } catch (tErr) {
+      // Ignorer silencieusement si Telegram indisponible
+    }
+
+    res.json({
+      success: true,
+      message: 'Votre avis a été publié avec succès ! Merci de votre confiance.',
+      review: saved
+    });
+  } catch (err) {
+    console.error('[-] Error submitting review:', err);
+    res.status(500).json({ error: 'Une erreur est survenue lors de l\'enregistrement de votre avis.' });
   }
 });
 

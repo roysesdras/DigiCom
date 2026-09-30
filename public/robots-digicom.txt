@@ -1,0 +1,6 @@
+# Robots.txt for digicom.digiroys.com
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://digicom.digiroys.com/sitemap.xml

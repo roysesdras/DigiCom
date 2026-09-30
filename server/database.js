@@ -532,6 +532,20 @@ async function initTables() {
   `);
   await run(`CREATE INDEX IF NOT EXISTS idx_direct_payments ON direct_payments(user1_id, user2_id, status)`);
 
+  await run(`
+    CREATE TABLE IF NOT EXISTS reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      role TEXT,
+      rating INTEGER NOT NULL CHECK(rating >= 1 AND rating <= 5),
+      comment TEXT NOT NULL,
+      is_approved INTEGER DEFAULT 1,
+      ip_address TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await run(`CREATE INDEX IF NOT EXISTS idx_reviews_approved ON reviews(is_approved, created_at DESC)`);
+
   console.log('[+] Database tables & indexes initialized successfully.');
 }
 
@@ -2149,6 +2163,41 @@ module.exports = {
   decryptMessageContent,
   updateUserProfile,
   updateUserLastActive,
-  updateSalonAvatar,
+  // Reviews / Témoignages
+  createReview,
+  getApprovedReviews,
+  getReviewsStats,
   initTables
 };
+
+// Reviews Functions Implementations
+async function createReview({ name, role, rating, comment, ip_address, is_approved = 1 }) {
+  const cleanName = (name || '').trim().substring(0, 80);
+  const cleanRole = (role || '').trim().substring(0, 80);
+  const cleanComment = (comment || '').trim().substring(0, 1000);
+  const cleanRating = Math.max(1, Math.min(5, parseInt(rating, 10) || 5));
+
+  const result = await run(
+    `INSERT INTO reviews (name, role, rating, comment, is_approved, ip_address) VALUES (?, ?, ?, ?, ?, ?)`,
+    [cleanName, cleanRole, cleanRating, cleanComment, is_approved ? 1 : 0, ip_address || null]
+  );
+  return { id: result.id, name: cleanName, role: cleanRole, rating: cleanRating, comment: cleanComment };
+}
+
+async function getApprovedReviews(limit = 20) {
+  const rows = await all(
+    `SELECT id, name, role, rating, comment, created_at FROM reviews WHERE is_approved = 1 ORDER BY created_at DESC LIMIT ?`,
+    [parseInt(limit, 10) || 20]
+  );
+  return rows || [];
+}
+
+async function getReviewsStats() {
+  const row = await get(
+    `SELECT COUNT(*) as count, AVG(rating) as avg_rating FROM reviews WHERE is_approved = 1`
+  );
+  return {
+    count: row ? (row.count || 0) : 0,
+    average: row && row.avg_rating ? parseFloat(row.avg_rating.toFixed(1)) : 5.0
+  };
+}

@@ -243,16 +243,18 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    @media (max-width: 480px) {
+    @media (max-width: 640px) {
       #rebonly-chat-window {
-        width: calc(100vw - 24px);
-        height: calc(100vh - 88px);
-        bottom: 74px;
-        right: 12px !important;
-        left: 12px !important;
-        max-width: none;
-        border-radius: 14px;
-        border: none;
+        width: min(360px, calc(100vw - 20px)) !important;
+        height: min(420px, 58dvh, 58vh) !important;
+        max-height: calc(100dvh - 96px) !important;
+        bottom: 84px !important;
+        right: 10px !important;
+        left: auto !important;
+        max-width: none !important;
+        border-radius: 16px !important;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(16, 185, 129, 0.25) !important;
+        border: none !important;
       }
     }
 
@@ -309,6 +311,48 @@
       gap: 8px;
       background: #090d16;
       border: none;
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+      transition: scrollbar-color 0.25s ease;
+    }
+    .rebonly-feed:hover,
+    .rebonly-feed:focus-within {
+      scrollbar-color: rgba(16, 185, 129, 0.45) transparent;
+    }
+
+    /* Smart Scrollbar - Fond blanc supprimé, ultra-fine et discrète */
+    #rebonly-chat-window *::-webkit-scrollbar,
+    .rebonly-feed::-webkit-scrollbar,
+    .rebonly-textarea::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+      background: transparent !important;
+    }
+    #rebonly-chat-window *::-webkit-scrollbar-track,
+    .rebonly-feed::-webkit-scrollbar-track,
+    .rebonly-textarea::-webkit-scrollbar-track {
+      background: transparent !important;
+      border-radius: 9999px;
+    }
+    #rebonly-chat-window *::-webkit-scrollbar-thumb,
+    .rebonly-feed::-webkit-scrollbar-thumb,
+    .rebonly-textarea::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-radius: 9999px;
+      transition: background 0.25s ease;
+    }
+    #rebonly-chat-window:hover *::-webkit-scrollbar-thumb,
+    .rebonly-feed:hover::-webkit-scrollbar-thumb,
+    .rebonly-textarea:hover::-webkit-scrollbar-thumb {
+      background: rgba(16, 185, 129, 0.35);
+    }
+    #rebonly-chat-window *::-webkit-scrollbar-thumb:hover,
+    .rebonly-feed::-webkit-scrollbar-thumb:hover,
+    .rebonly-textarea::-webkit-scrollbar-thumb:hover {
+      background: rgba(16, 185, 129, 0.8) !important;
+    }
+    #rebonly-chat-window *::-webkit-scrollbar-corner {
+      background: transparent !important;
     }
 
     .rebonly-bubble-row {
@@ -400,22 +444,27 @@
     .rebonly-textarea {
       flex: 1;
       background: #0f172a;
-      border: none;
+      border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 14px;
       color: #fff;
-      padding: 8px 10px;
-      font-size: 12.5px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-family: inherit;
       outline: none;
       resize: none;
-      height: 34px;
-      max-height: 110px;
-      line-height: 1.35;
+      box-sizing: border-box;
+      min-height: 36px;
+      height: 36px;
+      max-height: 125px;
+      line-height: 1.4;
+      overflow-y: hidden;
       box-shadow: none;
+      transition: height 0.1s ease-out, border-color 0.2s ease;
     }
     .rebonly-textarea:focus {
-      border: none;
+      border-color: rgba(16, 185, 129, 0.5);
       outline: none;
-      box-shadow: none;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.15);
     }
     .rebonly-action-btn {
       width: 32px;
@@ -623,8 +672,8 @@
 
       <div id="rebonly-welcome-bubble">
         <button type="button" id="rebonly-welcome-close" aria-label="Fermer" title="Fermer">✕</button>
-        <div id="rebonly-welcome-title">Bonjour ! 👋</div>
-        <div id="rebonly-welcome-text">Vous avez besoin d'aide ? Écrivez-nous en direct !</div>
+        <div id="rebonly-welcome-title">Assistance DigiCom</div>
+        <div id="rebonly-welcome-text">Une question ? Échangez en direct avec nous !</div>
       </div>
 
       <div id="rebonly-toast-tooltip">
@@ -704,7 +753,12 @@
       if (toastTooltip) toastTooltip.style.display = 'none';
       if (welcomeBubble) welcomeBubble.style.display = 'none';
       unreadWidgetCount = 0;
-      textarea.focus();
+      
+      // Sur mobile, ne pas forcer le focus pour éviter le pop agressif du clavier virtuel
+      const isMobile = window.innerWidth <= 640 || ('ontouchstart' in window) || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      if (!isMobile) {
+        textarea.focus();
+      }
       const feed = document.getElementById('rebonly-feed');
       if (feed) feed.scrollTop = feed.scrollHeight;
     }
@@ -742,6 +796,42 @@
       }
     });
 
+    // Gestion adaptative du clavier virtuel mobile via visualViewport
+    if (window.visualViewport) {
+      let isKeyboardOpen = false;
+      const handleVisualResize = () => {
+        if (!win || win.style.display !== 'flex') return;
+        if (window.innerWidth <= 640) {
+          const vv = window.visualViewport;
+          const keyboardHeight = window.innerHeight - vv.height;
+          if (keyboardHeight > 80) {
+            // Clavier virtuel déployé
+            isKeyboardOpen = true;
+            win.style.bottom = `${keyboardHeight + 8}px`;
+            win.style.height = `${Math.min(290, vv.height - 16)}px`;
+            const feed = document.getElementById('rebonly-feed');
+            if (feed) feed.scrollTop = feed.scrollHeight;
+          } else if (isKeyboardOpen) {
+            // Clavier virtuel fermé
+            isKeyboardOpen = false;
+            win.style.bottom = '';
+            win.style.height = '';
+          }
+        }
+      };
+      window.visualViewport.addEventListener('resize', handleVisualResize);
+      window.visualViewport.addEventListener('scroll', handleVisualResize);
+    }
+
+    textarea.addEventListener('focus', () => {
+      if (window.innerWidth <= 640) {
+        setTimeout(() => {
+          const feed = document.getElementById('rebonly-feed');
+          if (feed) feed.scrollTop = feed.scrollHeight;
+        }, 300);
+      }
+    });
+
     if (toastTooltip) {
       toastTooltip.addEventListener('click', () => {
         openChatWindow();
@@ -750,10 +840,29 @@
 
     let lastTypingEmit = 0;
 
-    // Elastic auto-expanding textarea & typing emit
-    textarea.addEventListener('input', () => {
+    // Fonction élastique fluide et dynamique pour la zone de saisie
+    function autoExpandTextarea() {
+      if (!textarea) return;
       textarea.style.height = 'auto';
-      textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
+      const scrollHeight = textarea.scrollHeight;
+      const minHeight = 36;
+      const maxHeight = 125;
+
+      if (scrollHeight > maxHeight) {
+        textarea.style.height = maxHeight + 'px';
+        textarea.style.overflowY = 'auto';
+      } else {
+        const nextHeight = Math.max(minHeight, scrollHeight);
+        textarea.style.height = nextHeight + 'px';
+        textarea.style.overflowY = 'hidden';
+      }
+
+      const feed = document.getElementById('rebonly-feed');
+      if (feed) feed.scrollTop = feed.scrollHeight;
+    }
+
+    textarea.addEventListener('input', () => {
+      autoExpandTextarea();
 
       const now = Date.now();
       if (now - lastTypingEmit > 1500) {
@@ -766,6 +875,14 @@
           });
         }
       }
+    });
+
+    textarea.addEventListener('paste', () => {
+      setTimeout(autoExpandTextarea, 0);
+    });
+
+    textarea.addEventListener('cut', () => {
+      setTimeout(autoExpandTextarea, 0);
     });
 
     let activeReply = null;
@@ -795,7 +912,8 @@
       const text = textarea.value.trim();
       if (!text) return;
       textarea.value = '';
-      textarea.style.height = '34px';
+      textarea.style.height = '36px';
+      textarea.style.overflowY = 'hidden';
 
       if (activeReply) {
         const payload = {
@@ -824,27 +942,9 @@
       }
     });
 
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      isOpen = !isOpen;
-      win.style.display = isOpen ? 'flex' : 'none';
-      if (isOpen) {
-        try {
-          ensureSocketConnected();
-        } catch (err) {
-          console.warn('[RebOnly Widget] Connection warning:', err);
-        }
-        try {
-          textarea.focus();
-        } catch (err) { }
-      }
-    });
-
     closeBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      isOpen = false;
       win.style.display = 'none';
     });
 
@@ -1036,7 +1136,7 @@
             type: isImg ? 'image' : (isPdf ? 'pdf' : 'file'),
             url: data.url,
             fileName: data.fileName,
-            text: isImg ? '' : (isPdf ? `📄 ${data.fileName}` : `📎 ${data.fileName}`)
+            text: isImg ? '' : (isPdf ? `[Document] ${data.fileName}` : `[Fichier] ${data.fileName}`)
           };
           sendSOS(JSON.stringify(msgPayload));
         }
@@ -1516,7 +1616,7 @@
               </div>
               <div class="rebonly-voice-meta">
                 <span id="rebonly_time_${voiceId}">0:00</span>
-                <span>🎙️ Note vocale</span>
+                <span>Note vocale</span>
               </div>
             </div>
             <audio id="rebonly_audio_${voiceId}" src="${fullUrl}" preload="metadata" playsinline style="display:none;"></audio>
@@ -1526,7 +1626,7 @@
       } else if (data.type === 'image' && data.url) {
         const fullUrl = data.url.startsWith('http') ? data.url : config.serverUrl + data.url;
         mediaHtml = `<img src="${fullUrl}" class="rebonly-media-img" onclick="window.open('${fullUrl}', '_blank')" />`;
-        if (!data.text || data.text === '📷 Photo jointe' || data.text === 'Photo') {
+        if (!data.text || data.text === 'Photo jointe' || data.text === 'Photo') {
           bubble.classList.add('is-image-only');
           parsedText = '';
         } else {
