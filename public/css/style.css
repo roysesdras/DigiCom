@@ -3621,34 +3621,61 @@ input[type="search"] {
    ========================================================= */
 @media (max-width: 768px) {
   .bento-app {
+    position: relative;
     padding: 0;
     gap: 0;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
   }
 
   .bento-sidebar,
   .bento-chat {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    height: 100%;
     border-radius: 0;
     border: none;
-    width: 100%;
-    height: 100%;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    will-change: transform, opacity;
   }
 
   /* Default State on Mobile: Show Contacts List */
   .bento-sidebar {
     display: flex;
+    transform: translateX(0);
+    opacity: 1;
+    z-index: 10;
+    pointer-events: auto;
+    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
   }
 
   .bento-chat {
-    display: none;
+    display: flex;
+    transform: translateX(100%);
+    opacity: 0;
+    z-index: 20;
+    pointer-events: none;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
   }
 
-  /* Active Chat State on Mobile: Show Chat and Hide Contacts */
+  /* Active Chat State on Mobile: Slide Chat in smoothly, sidebar retreats with parallax */
   body.mobile-chat-open .bento-sidebar {
-    display: none;
+    transform: translateX(-18%);
+    opacity: 0.85;
+    pointer-events: none;
   }
 
   body.mobile-chat-open .bento-chat {
-    display: flex;
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
   }
 
   body.mobile-chat-open .btn-back {

@@ -2216,10 +2216,54 @@ function setupEventListeners() {
       } else {
         renderContactsList();
       }
+      if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
       if (typeof updateAllTabsBadges === 'function') {
         updateAllTabsBadges();
       }
     });
+
+    // Edge Swipe Back Gesture on Mobile (WhatsApp / Native Navigation)
+    (function initEdgeSwipeBack() {
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let isEdgeSwipe = false;
+
+      window.addEventListener('touchstart', (e) => {
+        if (!document.body.classList.contains('mobile-chat-open')) return;
+        if (!e.touches || e.touches.length !== 1) return;
+        const x = e.touches[0].clientX;
+        const y = e.touches[0].clientY;
+        if (x <= 35) {
+          touchStartX = x;
+          touchStartY = y;
+          isEdgeSwipe = true;
+        } else {
+          isEdgeSwipe = false;
+        }
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (!isEdgeSwipe || !e.touches || e.touches.length !== 1) return;
+        const x = e.touches[0].clientX;
+        const y = e.touches[0].clientY;
+        const diffX = x - touchStartX;
+        const diffY = Math.abs(y - touchStartY);
+        if (diffY > diffX && diffY > 30) {
+          isEdgeSwipe = false;
+        }
+      }, { passive: true });
+
+      window.addEventListener('touchend', (e) => {
+        if (!isEdgeSwipe) return;
+        const x = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : 0;
+        const diffX = x - touchStartX;
+        if (diffX > 60) {
+          const btn = document.getElementById('btn-back-to-contacts');
+          if (btn) btn.click();
+        }
+        isEdgeSwipe = false;
+      }, { passive: true });
+    })();
   }
 
   // Context Menu Action Listeners
