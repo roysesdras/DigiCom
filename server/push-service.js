@@ -49,17 +49,16 @@ async function getCachedUserPushPrivacy(userId) {
 }
 
 function getAbsoluteUrl(pathStr) {
-  if (!pathStr) return '/img/icon-192.webp';
+  if (!pathStr) return '/img/logos_notif.png';
   if (pathStr.startsWith('http://') || pathStr.startsWith('https://')) {
     return pathStr;
   }
   const origin = process.env.APP_URL || 'https://chat.digiroys.com';
   const cleanPath = pathStr.startsWith('/') ? pathStr : '/' + pathStr;
-  const webpPath = cleanPath.replace(/\.png$/i, '.webp');
   try {
-    return new URL(webpPath, origin).href;
+    return new URL(cleanPath, origin).href;
   } catch (e) {
-    return origin + webpPath;
+    return origin + cleanPath;
   }
 }
 
@@ -172,8 +171,8 @@ async function sendNotificationToSubscription(subscription, payload) {
 
     let payloadObj = typeof payload === 'string' ? JSON.parse(payload) : { ...payload };
     if (typeof payloadObj === 'object' && payloadObj !== null) {
-      payloadObj.icon = getAbsoluteUrl(payloadObj.icon || '/img/icon-192.webp');
-      payloadObj.badge = getAbsoluteUrl(payloadObj.badge || '/img/badge-72.webp');
+      payloadObj.icon = getAbsoluteUrl(payloadObj.icon || '/img/logos_notif.png');
+      payloadObj.badge = getAbsoluteUrl(payloadObj.badge || '/img/badge-72.png');
 
       payloadObj.data = payloadObj.data || {};
 

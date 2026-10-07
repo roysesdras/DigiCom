@@ -1,14 +1,29 @@
 {
-  "id": "/",
+  "id": "com.digiroys.digicom",
   "name": "DigiCom",
   "short_name": "DigiCom",
   "description": "Messagerie instantanée souveraine, privée et ultra-rapide.",
+  "lang": "fr",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait-primary",
   "background_color": "#070b0e",
   "theme_color": "#0b1216",
+  "categories": [
+    "communication",
+    "social",
+    "productivity"
+  ],
+  "launch_handler": {
+    "client_mode": "navigate-existing"
+  },
   "icons": [
     {
       "src": "/img/icon-192.png",
@@ -17,7 +32,7 @@
       "purpose": "any"
     },
     {
-      "src": "/img/icon-192.png",
+      "src": "/img/maskable-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
@@ -29,10 +44,83 @@
       "purpose": "any"
     },
     {
-      "src": "/img/icon-512.png",
+      "src": "/img/maskable-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    },
+    {
+      "src": "/img/logos_notif.png",
+      "sizes": "1254x1254",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Discussions",
+      "short_name": "Discussions",
+      "description": "Ouvrir les discussions privées",
+      "url": "/",
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Salons Collaboratifs",
+      "short_name": "Salons",
+      "description": "Accéder aux salons d'équipe",
+      "url": "/",
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/img/screen1.jpg",
+      "sizes": "1080x2220",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Messagerie instantanée souveraine et sécurisée"
+    },
+    {
+      "src": "/img/screen2.jpg",
+      "sizes": "1080x2220",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Salons collaboratifs et communications privées"
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "play",
+      "url": "https://play.google.com/store/apps/details?id=com.digiroys.digicom",
+      "id": "com.digiroys.digicom"
+    }
+  ],
+  "prefer_related_applications": false,
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+digicom",
+      "url": "/?action=%s"
     }
   ]
 }

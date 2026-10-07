@@ -1952,13 +1952,13 @@ function showLocalNotification(title, body) {
       navigator.serviceWorker.ready.then(reg => {
         reg.showNotification(title, {
           body: body,
-          icon: '/img/icon-192.webp',
-          badge: '/img/badge-72.webp',
+          icon: '/img/logos_notif.png',
+          badge: '/img/badge-72.png',
           vibrate: [200, 100, 200]
         });
       });
     } else {
-      new Notification(title, { body, icon: '/img/icon-192.webp' });
+      new Notification(title, { body, icon: '/img/logos_notif.png' });
     }
   }
 }

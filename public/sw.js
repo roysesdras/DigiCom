@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1401';
+const CACHE_NAME = 'digicom-pwa-v1402';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -18,6 +18,8 @@ const ASSETS_TO_CACHE = [
   '/img/bubble.webp',
   '/img/chat.webp',
   '/img/bot.webp',
+  '/img/logos_notif.png',
+  '/img/logos_notif.webp',
   '/img/icon-192.webp',
   '/img/icon-192.png',
   '/img/icon-512.webp',
@@ -27,6 +29,7 @@ const ASSETS_TO_CACHE = [
   '/img/favicon.webp',
   '/img/favicon.png',
   '/img/badge-72.webp',
+  '/img/badge-72.png',
   '/manifest.json'
 ];
 
@@ -337,8 +340,8 @@ self.addEventListener('push', (event) => {
 
     const options = {
       body: finalBody,
-      icon: new URL(data.icon || '/img/icon-192.webp', self.location.origin).href,
-      badge: new URL(data.badge || '/img/badge-72.webp', self.location.origin).href,
+      icon: new URL(data.icon || '/img/logos_notif.png', self.location.origin).href,
+      badge: new URL(data.badge || '/img/badge-72.png', self.location.origin).href,
       vibrate: isCall
         ? [1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000]
         : (isAnnouncement ? [300, 150, 300] : [200, 100, 200]),
@@ -413,8 +416,8 @@ self.addEventListener('notificationclick', (event) => {
         if (self.registration && targetTag) {
           await self.registration.showNotification(currentTitle, {
             body: updatedBody,
-            icon: event.notification.icon || '/img/icon-192.webp',
-            badge: event.notification.badge || '/img/badge-72.webp',
+            icon: event.notification.icon || '/img/logos_notif.png',
+            badge: event.notification.badge || '/img/badge-72.png',
             tag: targetTag,
             renotify: false,
             data: {

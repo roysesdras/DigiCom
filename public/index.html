@@ -32,11 +32,131 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="dns-prefetch" href="https://meet.digiroys.com">
     <link rel="preconnect" href="https://meet.digiroys.com" crossorigin>
-    <link rel="preload" href="/css/style.min.css?v=1400" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1400">
+    <link rel="preload" href="/css/style.min.css?v=1402" as="style">
+    <style id="splash-critical-style">
+      #app-startup-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999999;
+        background-color: #070b0e;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.4s;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #app-startup-splash.splash-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .splash-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        animation: splashAppear 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .splash-logo-wrap {
+        position: relative;
+        width: 104px;
+        height: 104px;
+        margin-bottom: 1.25rem;
+      }
+      .splash-logo-img {
+        width: 104px;
+        height: 104px;
+        border-radius: 24px;
+        object-fit: contain;
+        filter: drop-shadow(0 0 28px rgba(6, 148, 106, 0.45));
+        animation: splashPulse 2s ease-in-out infinite;
+      }
+      .splash-brand {
+        font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', system-ui, sans-serif;
+        font-size: 1.6rem;
+        font-weight: 700;
+        color: #f1f5f9;
+        letter-spacing: -0.02em;
+        margin-bottom: 0.3rem;
+      }
+      .splash-sub {
+        font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', system-ui, sans-serif;
+        font-size: 0.82rem;
+        color: #06946a;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .splash-loader-track {
+        width: 128px;
+        height: 3px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 999px;
+        margin-top: 1.6rem;
+        overflow: hidden;
+        position: relative;
+      }
+      .splash-loader-bar {
+        width: 40%;
+        height: 100%;
+        background: linear-gradient(90deg, #06946a, #10b981);
+        border-radius: 999px;
+        animation: splashIndeterminate 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      @keyframes splashAppear {
+        0% { transform: scale(0.92); opacity: 0; }
+        100% { transform: scale(1); opacity: 1; }
+      }
+      @keyframes splashPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.03); }
+      }
+      @keyframes splashIndeterminate {
+        0% { transform: translateX(-100%); width: 30%; }
+        50% { transform: translateX(100%); width: 60%; }
+        100% { transform: translateX(300%); width: 30%; }
+      }
+    </style>
+    <link rel="stylesheet" href="/css/style.min.css?v=1402">
   </head>
 
   <body>
+
+    <!-- App Startup Splash Screen (Native Mobile & PWA Experience) -->
+    <div id="app-startup-splash" aria-hidden="true">
+      <div class="splash-inner">
+        <div class="splash-logo-wrap">
+          <img src="/img/logos_notif.png" alt="DigiCom" class="splash-logo-img" width="104" height="104">
+        </div>
+        <div class="splash-brand">DigiCom</div>
+        <div class="splash-sub">Messagerie Souveraine</div>
+        <div class="splash-loader-track">
+          <div class="splash-loader-bar"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function() {
+        function hideStartupSplash() {
+          var s = document.getElementById('app-startup-splash');
+          if (s && !s.classList.contains('splash-hidden')) {
+            s.classList.add('splash-hidden');
+            setTimeout(function() {
+              if (s && s.parentNode) { s.parentNode.removeChild(s); }
+            }, 450);
+          }
+        }
+        if (document.readyState === 'complete') {
+          setTimeout(hideStartupSplash, 400);
+        } else {
+          window.addEventListener('load', function() { setTimeout(hideStartupSplash, 400); });
+          setTimeout(hideStartupSplash, 1200);
+        }
+        window.hideAppStartupSplash = hideStartupSplash;
+      })();
+    </script>
 
     <!-- App Wrapper (Bento Container) -->
     <div class="bento-app">
@@ -3535,11 +3655,11 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1400" defer></script>
-    <script src="/js/idb-store.min.js?v=1400" defer></script>
-    <script src="/js/push-client.min.js?v=1400" defer></script>
-    <script src="/js/webrtc-call.min.js?v=1400" defer></script>
-    <script src="/js/app.min.js?v=1400" defer></script>
+    <script src="/socket.io/socket.io.js?v=1402" defer></script>
+    <script src="/js/idb-store.min.js?v=1402" defer></script>
+    <script src="/js/push-client.min.js?v=1402" defer></script>
+    <script src="/js/webrtc-call.min.js?v=1402" defer></script>
+    <script src="/js/app.min.js?v=1402" defer></script>
   </body>
 
 </html>

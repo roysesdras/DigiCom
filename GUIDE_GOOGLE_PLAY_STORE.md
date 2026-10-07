@@ -59,7 +59,7 @@ Le fichier `assetlinks.json` prouve à Google que vous possédez le site `chat.d
        "namespace": "android_app",
        "package_name": "com.digiroys.digicom",
        "sha256_cert_fingerprints": [
-         "VOTRE_EMPREINTE_SHA256_ICI"
+         "8C:9A:4E:A4:CB:D1:3F:B2:3C:C2:16:CE:D7:20:AC:51:95:27:4F:4B:FE:05:4C:38:6C:DC:09:72:B6:C4:B7:FC"
        ]
      }
    }]
@@ -73,12 +73,12 @@ Le fichier `assetlinks.json` prouve à Google que vous possédez le site `chat.d
 ## 🔹 Étape 4 : Préparer les visuels pour la fiche Play Store
 Google impose des dimensions strictes pour les images de présentation :
 
-| Élément | Dimensions obligatoires | Format |
-| :--- | :--- | :--- |
-| **Icône de l'application** | 512 x 512 px | PNG 32 bits (sans canal alpha / fond opaque) |
-| **Graphique de fonctionnalité (Bannière)** | 1024 x 500 px | JPG ou PNG (24 bits sans alpha) |
-| **Captures d'écran Smartphone** | Min. 2 captures (4 à 8 recommandées), min. 1080 px | Format 16:9 ou 9:16 (ex. 1080 x 2400 px) |
-| **Captures Tablette 7" & 10"** | Optionnel mais valorisant pour le référencement | PNG / JPG |
+| Élément | Dimensions obligatoires | Format | Emplacement généré |
+| :--- | :--- | :--- | :--- |
+| **Icône de l'application** | 512 x 512 px | PNG 32 bits (fond sombre opaque `#070b0e`, sans alpha) | Prêt dans : [`/public/img/playstore-icon-512.png`](file:///root/gestion-vps/digicom/public/img/playstore-icon-512.png) |
+| **Graphique de fonctionnalité (Bannière)** | 1024 x 500 px | JPG ou PNG (24 bits sans alpha) | À fournir ou générer (bannière 1024x500) |
+| **Captures d'écran Smartphone** | Min. 2 captures (4 à 8 recommandées), min. 1080 px | Format 16:9 ou 9:16 (ex. 1080 x 2400 px) | Prêt dans : `/public/img/screen1.jpg`, `screen2.jpg` |
+| **Captures Tablette 7" & 10"** | Optionnel mais valorisant pour le référencement | PNG / JPG | Optionnel |
 
 ---
 

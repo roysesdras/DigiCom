@@ -1342,7 +1342,7 @@ app.post('/api/contacts/request', authenticateToken, async (req, res) => {
     pushService.sendNotificationToUser(targetUser.id, {
       title: 'Nouvelle demande de contact',
       body: `${sender.display_name || sender.username} (@${sender.username}) souhaite vous ajouter à ses contacts.`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       badge: '/img/badge-72.png',
       data: {
         url: '/?openRequests=true',
@@ -1384,7 +1384,7 @@ app.post('/api/contacts/requests/:id/accept', authenticateToken, async (req, res
     pushService.sendNotificationToUser(request.sender_id, {
       title: 'Demande de contact acceptée',
       body: `Votre demande à @${receiver.username} a été acceptée.`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       badge: '/img/badge-72.png',
       data: { url: `/?contact=${receiver.id}` }
     }).catch(e => console.error('[-] Push error for accepted request:', e));
@@ -1422,7 +1422,7 @@ app.post('/api/contacts/requests/:id/reject', authenticateToken, async (req, res
       pushService.sendNotificationToUser(request.sender_id, {
         title: 'Demande de contact refusée',
         body: `Votre demande à @${receiver.username} a été refusée.`,
-        icon: '/img/icon-192.png',
+        icon: '/img/logos_notif.png',
         badge: '/img/badge-72.png',
         data: { url: '/?tab=contacts' }
       }).catch(e => console.error('[-] Push error for rejected request:', e));
@@ -1579,7 +1579,7 @@ app.post('/api/salons/create', authenticateToken, async (req, res) => {
         pushService.sendNotificationToUser(m.id, {
           title: `Nouveau Salon : ${formattedSalonName}`,
           body: `${req.user.displayName || req.user.username} vous a ajouté au Salon "${formattedSalonName}".`,
-          icon: '/img/icon-192.png',
+          icon: '/img/logos_notif.png',
           badge: '/img/badge-72.png',
           data: { url: `/?salon=${salonId}`, channel: 'salon', salonId: salonId }
         }).catch(e => console.error('[-] Push error for salon creation:', e));
@@ -1713,7 +1713,7 @@ app.post('/api/salons/:id/members/add', authenticateToken, async (req, res) => {
         pushService.sendNotificationToUser(uid, {
           title: `Ajouté au Salon : ${formattedSalonName}`,
           body: `${req.user.displayName || req.user.username} vous a ajouté au Salon "${formattedSalonName}".`,
-          icon: '/img/icon-192.png',
+          icon: '/img/logos_notif.png',
           badge: '/img/badge-72.png',
           data: { url: `/?salon=${id}`, channel: 'salon', salonId: id }
         }).catch(e => console.error('[-] Push error:', e));
@@ -1934,7 +1934,7 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
           pushService.sendNotificationToUser(m.id, {
             title: isAssigned ? `Tâche assignée dans #${salonName}` : `Nouvelle Tâche dans #${salonName}`,
             body: isAssigned ? `${creatorName} vous a assigné la tâche : "${title.trim()}"` : `${creatorName} a créé la tâche : "${title.trim()}" (Assignée à: ${assignedName})`,
-            icon: '/img/icon-192.webp',
+            icon: '/img/logos_notif.png',
             tag: `salon-${id}-task-${taskId}`,
             data: { url: `/?salon=${id}`, channel: 'salon', salonId: id, taskId: taskId }
           }).catch(e => console.error('[-] Push error for task:', e));
@@ -1998,7 +1998,7 @@ app.put('/api/salons/:id/tasks/:taskId', authenticateToken, requireSalonMember, 
           pushService.sendNotificationToUser(m.id, {
             title: `Tâche mise à jour dans #${salonName}`,
             body: `${changerName} a passé "${task.title}" à ${statusLabels[status] || status}`,
-            icon: '/img/icon-192.webp',
+            icon: '/img/logos_notif.png',
             tag: `salon-${id}-task-${taskId}`,
             data: { url: `/?salon=${id}`, channel: 'salon', salonId: id, taskId: taskId }
           }).catch(e => console.error('[-] Push error for task status update:', e));
@@ -2164,7 +2164,7 @@ app.post('/api/salons/:id/decisions', authenticateToken, async (req, res) => {
           pushService.sendNotificationToUser(m.id, {
             title: `📌 Décision Actée dans #${salonName}`,
             body: `${creatorName} a enregistré la décision : "${title.trim()}" (Responsable: ${responsibleName})`,
-            icon: '/img/icon-192.png',
+            icon: '/img/logos_notif.png',
             data: { url: `/?salon=${id}`, channel: 'salon', salonId: id }
           }).catch(e => console.error('[-] Push error for decision:', e));
         }
@@ -2356,7 +2356,7 @@ app.post('/api/direct/contracts', authenticateToken, async (req, res) => {
     pushService.sendNotificationToUser(contactId, {
       title: `Micro-Contrat de ${senderName}`,
       body: `Proposition : "${title.trim()}" (${amount || 0} ${currency || 'FCFA'})`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       data: { url: `/?contact=${req.user.id}`, channel: 'direct', contactId: req.user.id }
     }).catch(e => console.error('[-] Push contract error:', e));
 
@@ -2430,7 +2430,7 @@ app.post('/api/direct/contracts/:id/action', authenticateToken, async (req, res)
     pushService.sendNotificationToUser(targetUserId, {
       title: `Micro-Contrat : ${contract.title}`,
       body: actionTextMap[newStatus] || `Mise à jour par ${actorName}`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       data: { url: `/?contact=${req.user.id}`, channel: 'direct', contactId: req.user.id }
     }).catch(e => console.error('[-] Push error:', e));
 
@@ -2528,7 +2528,7 @@ app.post('/api/direct/deadlines', authenticateToken, async (req, res) => {
     pushService.sendNotificationToUser(contactId, {
       title: `Nouvelle Échéance : ${title.trim()}`,
       body: `Planifié par ${senderName} pour le ${new Date(dueDate).toLocaleDateString('fr-FR')}`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       data: { url: `/?contact=${req.user.id}&openDeadlines=true`, channel: 'private', contactId: req.user.id, openDeadlines: true }
     }).catch(e => console.error('[-] Push error:', e));
 
@@ -2699,7 +2699,7 @@ app.post('/api/direct/payments', authenticateToken, async (req, res) => {
     pushService.sendNotificationToUser(contactId, {
       title: `Paiement déclaré par ${senderName}`,
       body: `Montant : ${amount} ${currency || 'FCFA'} (${paymentMethod || 'Mobile Money'}) - Cliquez pour confirmer réception`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       data: { url: `/?contact=${req.user.id}`, channel: 'direct', contactId: req.user.id }
     }).catch(e => console.error('[-] Push error:', e));
 
@@ -2726,7 +2726,7 @@ app.post('/api/direct/payments/:id/confirm', authenticateToken, async (req, res)
     pushService.sendNotificationToUser(contactId, {
       title: `Réception de paiement confirmée`,
       body: `${confirmerName} a confirmé la bonne réception des fonds !`,
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       data: { url: `/?contact=${req.user.id}`, channel: 'direct', contactId: req.user.id }
     }).catch(e => console.error('[-] Push error:', e));
 
@@ -3032,8 +3032,8 @@ app.post('/api/salons/:id/meeting/start', authenticateToken, requireSalonMember,
         pushService.sendNotificationToUser(m.id, {
           title: `Réunion: ${salon.name}`,
           body: `${senderName} a démarré une réunion vidéo. Cliquez pour rejoindre.`,
-          icon: '/img/icon-192.png',
-          badge: '/img/icon-192.png',
+          icon: '/img/logos_notif.png',
+          badge: '/img/logos_notif.png',
           data: {
             url: `/?openSalonMeeting=true&salonId=${id}&roomName=${encodeURIComponent(roomName)}`
           }
@@ -3412,7 +3412,7 @@ app.post('/api/admin/broadcast', authenticateToken, async (req, res) => {
     pushService.sendNotificationToAll({
       title: cleanTitle,
       body: cleanMsg.length > 120 ? cleanMsg.substring(0, 117) + '...' : cleanMsg,
-      icon: '/img/icon-192.webp',
+      icon: '/img/logos_notif.png',
       badge: '/img/badge-72.webp',
       data: {
         type: 'admin_announcement',
@@ -3908,7 +3908,7 @@ app.post('/api/support/guest-message', async (req, res) => {
       pushService.sendNotificationToAdmin({
         title: `Assistance DigiCom - ${cleanName}`,
         body: cleanMessage,
-        icon: '/img/icon-192.png',
+        icon: '/img/logos_notif.png',
         badge: '/img/badge-72.png',
         tag: `support-${senderId}`,
         data: {
@@ -4048,7 +4048,7 @@ app.post('/api/test-notification', authenticateToken, async (req, res) => {
     const result = await pushService.sendNotificationToUser(req.user.id, {
       title: 'DigiCom - Test de notification',
       body: 'Félicitations ! Vos notifications DigiCom fonctionnent parfaitement.',
-      icon: '/img/icon-192.png',
+      icon: '/img/logos_notif.png',
       data: { url: '/' }
     });
     res.json({ success: true, result });
@@ -4536,7 +4536,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   io.to(`user_${senderId}`).emit('private_message', messageRecord);
 
     const senderUser = await db.getUserById(senderId);
-    let senderAvatar = (senderUser && senderUser.avatar_url) ? senderUser.avatar_url : '/img/icon-192.webp';
+    let senderAvatar = (senderUser && senderUser.avatar_url) ? senderUser.avatar_url : '/img/logos_notif.png';
     if (senderAvatar.endsWith('.webp')) {
       const candidatePng = senderAvatar.replace(/\.webp$/, '.png');
       const localCandidate = path.join(uploadsDir, path.basename(candidatePng));
@@ -4679,7 +4679,7 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
 
   for (const member of salonMembers) {
     if (member.id !== senderId && !activeMemberIds.includes(member.id)) {
-      let salonAvatar = (salonRecord && salonRecord.avatar_url) ? salonRecord.avatar_url : '/img/icon-192.webp';
+      let salonAvatar = (salonRecord && salonRecord.avatar_url) ? salonRecord.avatar_url : '/img/logos_notif.png';
       if (salonAvatar.endsWith('.webp')) {
         const candidatePng = salonAvatar.replace(/\.webp$/, '.png');
         const localCandidate = path.join(uploadsDir, path.basename(candidatePng));
@@ -5018,7 +5018,7 @@ io.on('connection', (socket) => {
       pushService.sendNotificationToAdmin({
         title: `SOS Support - ${senderName}`,
         body: courseTitle ? `[${courseTitle}] : ${data.content}` : (typeof data.content === 'string' ? data.content : 'Demande d\'assistance'),
-        icon: '/img/icon-192.webp',
+        icon: '/img/logos_notif.png',
         badge: '/img/badge-72.webp',
         tag: `support-${senderId}`,
         data: {
@@ -5412,7 +5412,7 @@ io.on('connection', (socket) => {
       pushService.sendNotificationToUser(data.targetUserId, {
         title: `Appel ${data.callType === 'video' ? 'Vidéo' : 'Vocal'} Entrant`,
         body: `${resolvedCallerName} vous appelle... Touchez pour répondre.`,
-        icon: callerAvatar || '/img/icon-192.webp',
+        icon: callerAvatar || '/img/logos_notif.png',
         badge: '/img/badge-72.webp',
         data: {
           type: 'call_incoming',
@@ -5477,7 +5477,7 @@ io.on('connection', (socket) => {
         pushService.sendNotificationToUser(data.targetUserId, {
           title: 'Appel Manqué',
           body: `Appel ${data.callType === 'video' ? 'vidéo' : 'vocal'} manqué de ${currentUserName}.`,
-          icon: '/img/icon-192.webp',
+          icon: '/img/logos_notif.png',
           badge: '/img/badge-72.webp',
           data: { url: `/?contact=${encodeURIComponent(currentUserId)}` }
         }).catch(e => console.error('[-] Push error for missed call:', e));
@@ -5722,7 +5722,7 @@ async function checkDailyTaskReminders() {
         pushService.sendNotificationToUser(task.assigned_to, {
           title: `⏰ Rappel de Tâche (Aujourd'hui)`,
           body: `La tâche "${task.title}" est prévue pour aujourd'hui ! Cliquez pour mettre à jour son statut.`,
-          icon: '/img/icon-192.png',
+          icon: '/img/logos_notif.png',
           data: { url: `/?salon=${task.salon_id}`, channel: 'salon', salonId: task.salon_id }
         }).catch(e => console.error('[-] Push error for task reminder:', e));
       }
@@ -5750,7 +5750,7 @@ async function checkDirectDeadlinesReminders() {
       pushService.sendNotificationToUser(item.user1_id, {
         title: `Échéance Partagée avec ${u2Name}`,
         body: `Rappel : "${item.title}" est prévue pour aujourd'hui !`,
-        icon: '/img/icon-192.png',
+        icon: '/img/logos_notif.png',
         data: { url: `/?contact=${item.user2_id}&openDeadlines=true`, channel: 'private', contactId: item.user2_id, openDeadlines: true }
       }).catch(e => console.error('[-] Push deadline error u1:', e));
 
@@ -5758,7 +5758,7 @@ async function checkDirectDeadlinesReminders() {
       pushService.sendNotificationToUser(item.user2_id, {
         title: `Échéance Partagée avec ${u1Name}`,
         body: `Rappel : "${item.title}" est prévue pour aujourd'hui !`,
-        icon: '/img/icon-192.png',
+        icon: '/img/logos_notif.png',
         data: { url: `/?contact=${item.user1_id}&openDeadlines=true`, channel: 'private', contactId: item.user1_id, openDeadlines: true }
       }).catch(e => console.error('[-] Push deadline error u2:', e));
 
