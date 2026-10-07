@@ -203,7 +203,7 @@ async function triggerGuidedTour(force = false) {
   if (!force && localStorage.getItem('digicom_tour_done_v1') === 'true') return;
   try {
     if (typeof window.startDigiComTour !== 'function') {
-      await loadDynamicScript('/js/guided-tour.min.js?v=1403');
+      await loadDynamicScript('/js/guided-tour.min.js?v=1406');
     }
     if (typeof window.startDigiComTour === 'function') {
       window.startDigiComTour(force);
@@ -2222,46 +2222,164 @@ function setupEventListeners() {
       }
     });
 
-    // Edge Swipe Back Gesture on Mobile (WhatsApp / Native Navigation)
+    // Edge Swipe Back Gesture on Mobile (Interactive Fluid Real-Time Drag & Parallax)
     (function initEdgeSwipeBack() {
       let touchStartX = 0;
       let touchStartY = 0;
       let isEdgeSwipe = false;
+      let isSwipingActive = false;
+      let startTime = 0;
+      let chatEl = null;
+      let sidebarEl = null;
+      let isFinishing = false;
 
       window.addEventListener('touchstart', (e) => {
         if (!document.body.classList.contains('mobile-chat-open')) return;
         if (!e.touches || e.touches.length !== 1) return;
+        if (isFinishing) return;
+
         const x = e.touches[0].clientX;
         const y = e.touches[0].clientY;
-        if (x <= 35) {
+
+        // Détection élargie du bord gauche pour plus de souplesse (jusqu'à 45px)
+        if (x <= 45) {
           touchStartX = x;
           touchStartY = y;
+          startTime = Date.now();
           isEdgeSwipe = true;
+          isSwipingActive = false;
+          chatEl = document.querySelector('.bento-chat');
+          sidebarEl = document.querySelector('.bento-sidebar');
         } else {
           isEdgeSwipe = false;
         }
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
-        if (!isEdgeSwipe || !e.touches || e.touches.length !== 1) return;
+        if (!isEdgeSwipe || !e.touches || e.touches.length !== 1 || isFinishing) return;
         const x = e.touches[0].clientX;
         const y = e.touches[0].clientY;
         const diffX = x - touchStartX;
         const diffY = Math.abs(y - touchStartY);
-        if (diffY > diffX && diffY > 30) {
+
+        // Si le geste commence verticalement (défilement de messages), on laisse le scroll naturel
+        if (!isSwipingActive) {
+          if (diffY > diffX && diffY > 18) {
+            isEdgeSwipe = false;
+            return;
+          }
+          if (diffX > 8 && diffX > diffY) {
+            isSwipingActive = true;
+            if (chatEl) {
+              chatEl.style.transition = 'none';
+              chatEl.style.willChange = 'transform';
+            }
+            if (sidebarEl) {
+              sidebarEl.style.transition = 'none';
+              sidebarEl.style.willChange = 'transform, opacity';
+            }
+          }
+        }
+
+        if (isSwipingActive) {
+          if (e.cancelable) e.preventDefault();
+          const screenWidth = window.innerWidth || 360;
+          const clampedDiffX = Math.max(0, diffX);
+          const progress = Math.min(clampedDiffX / screenWidth, 1);
+
+          if (chatEl) {
+            chatEl.style.transform = `translate3d(${clampedDiffX}px, 0, 0)`;
+            chatEl.style.boxShadow = `-8px 0 28px rgba(0, 0, 0, ${0.5 * (1 - progress * 0.4)})`;
+          }
+          if (sidebarEl) {
+            // Parallaxe douce et progressive : glisse de -18% vers 0% avec fondu
+            const parallaxX = -18 * (1 - progress);
+            const sidebarOpacity = 0.85 + (0.15 * progress);
+            sidebarEl.style.transform = `translate3d(${parallaxX}%, 0, 0)`;
+            sidebarEl.style.opacity = `${sidebarOpacity}`;
+          }
+        }
+      }, { passive: false });
+
+      const resetSwipeElements = () => {
+        if (chatEl) {
+          chatEl.style.transform = '';
+          chatEl.style.transition = '';
+          chatEl.style.boxShadow = '';
+          chatEl.style.willChange = '';
+        }
+        if (sidebarEl) {
+          sidebarEl.style.transform = '';
+          sidebarEl.style.transition = '';
+          sidebarEl.style.opacity = '';
+          sidebarEl.style.willChange = '';
+        }
+        isFinishing = false;
+        isEdgeSwipe = false;
+        isSwipingActive = false;
+      };
+
+      window.addEventListener('touchend', (e) => {
+        if (!isEdgeSwipe || isFinishing) return;
+
+        if (isSwipingActive) {
+          const x = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : 0;
+          const diffX = Math.max(0, x - touchStartX);
+          const screenWidth = window.innerWidth || 360;
+          const totalTime = Date.now() - startTime;
+          const velocity = diffX / (totalTime || 1);
+
+          // Seuil de sortie : dépassement de 25% de la largeur ou impulsion rapide de glisse
+          const shouldDismiss = diffX > (screenWidth * 0.25) || (diffX > 45 && velocity > 0.3);
+
+          isFinishing = true;
+
+          if (shouldDismiss) {
+            // Glissement de sortie ultra-souple et soyeux (Apple spring decay)
+            const easeOutCurve = 'cubic-bezier(0.16, 1, 0.3, 1)';
+            if (chatEl) {
+              chatEl.style.transition = `transform 0.36s ${easeOutCurve}, opacity 0.36s ease`;
+              chatEl.style.transform = 'translate3d(100%, 0, 0)';
+            }
+            if (sidebarEl) {
+              sidebarEl.style.transition = `transform 0.36s ${easeOutCurve}, opacity 0.36s ease`;
+              sidebarEl.style.transform = 'translate3d(0, 0, 0)';
+              sidebarEl.style.opacity = '1';
+            }
+
+            setTimeout(() => {
+              const btn = document.getElementById('btn-back-to-contacts');
+              if (btn) btn.click();
+              resetSwipeElements();
+            }, 340);
+          } else {
+            // Retour élastique très souple et moelleux en position de chat ouvert
+            const snapBackCurve = 'cubic-bezier(0.2, 1, 0.35, 1)';
+            if (chatEl) {
+              chatEl.style.transition = `transform 0.34s ${snapBackCurve}, box-shadow 0.34s ease`;
+              chatEl.style.transform = 'translate3d(0, 0, 0)';
+            }
+            if (sidebarEl) {
+              sidebarEl.style.transition = `transform 0.34s ${snapBackCurve}, opacity 0.34s ease`;
+              sidebarEl.style.transform = 'translate3d(-18%, 0, 0)';
+              sidebarEl.style.opacity = '0.85';
+            }
+
+            setTimeout(() => {
+              resetSwipeElements();
+            }, 340);
+          }
+        } else {
           isEdgeSwipe = false;
         }
       }, { passive: true });
 
-      window.addEventListener('touchend', (e) => {
-        if (!isEdgeSwipe) return;
-        const x = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : 0;
-        const diffX = x - touchStartX;
-        if (diffX > 60) {
-          const btn = document.getElementById('btn-back-to-contacts');
-          if (btn) btn.click();
+      window.addEventListener('touchcancel', () => {
+        if (isSwipingActive) {
+          resetSwipeElements();
         }
         isEdgeSwipe = false;
+        isSwipingActive = false;
       }, { passive: true });
     })();
   }
@@ -2373,10 +2491,10 @@ function setupEventListeners() {
     if (scrollBtn) {
       feed.addEventListener('scroll', () => {
         const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-        if (distFromBottom > 180) {
-          scrollBtn.style.display = 'flex';
+        if (distFromBottom > 160) {
+          scrollBtn.classList.add('is-visible');
         } else {
-          scrollBtn.style.display = 'none';
+          scrollBtn.classList.remove('is-visible');
           const badge = document.getElementById('scroll-unread-badge');
           if (badge) {
             badge.textContent = '0';
@@ -2385,11 +2503,6 @@ function setupEventListeners() {
         }
 
         // Infinite scroll upward to load older messages
-        // SAFEGUARDS:
-        // 1. Never trigger during initial chat loading / rendering
-        // 2. Feed must have real scrollable overflow (scrollHeight > clientHeight + 15)
-        // 3. User must be scrolling near the top (scrollTop <= 120) and not resting at the absolute bottom
-        // 4. Cooldown throttle of 600ms between page fetches
         if (!state.isInitialFeedLoading && feed.scrollTop <= 150 && (feed.scrollHeight > feed.clientHeight + 15)) {
           const now = Date.now();
           if (now - (state.lastPaginationScrollTime || 0) > 600) {
@@ -2412,8 +2525,9 @@ function setupEventListeners() {
       }, { passive: true });
 
       scrollBtn.addEventListener('click', () => {
+        if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
         scrollToBottom(true);
-        scrollBtn.style.display = 'none';
+        scrollBtn.classList.remove('is-visible');
         const badge = document.getElementById('scroll-unread-badge');
         if (badge) {
           badge.textContent = '0';
@@ -2657,7 +2771,7 @@ function setupEventListeners() {
       }
 
       if (isGestureSwiping) {
-        currentBubble.style.transition = 'transform 0.28s cubic-bezier(0.18, 0.89, 0.32, 1.28)';
+        currentBubble.style.transition = 'transform 0.32s cubic-bezier(0.16, 1, 0.3, 1)';
         currentBubble.style.transform = 'translateX(0px)';
 
         if (currentIndicator) {
@@ -3424,73 +3538,295 @@ function setupEventListeners() {
     });
   }
 
-  // File & Image Attachment Trigger
+  // WhatsApp-style Attachment Menu & Optimistic File Upload
   const btnAttach = document.getElementById('btn-attach');
-  const fileInput = document.getElementById('file-input');
+  const attachmentMenu = document.getElementById('composer-attachment-menu');
+  const fileInputMedia = document.getElementById('file-input-media');
+  const fileInputDoc = document.getElementById('file-input-doc');
+  const fileInputAudio = document.getElementById('file-input-audio');
+  const fileInputLegacy = document.getElementById('file-input');
 
-  if (btnAttach && fileInput) {
-    btnAttach.addEventListener('click', () => {
-      fileInput.click();
+  const btnAttachMedia = document.getElementById('btn-attach-media');
+  const btnAttachDoc = document.getElementById('btn-attach-document');
+  const btnAttachAudio = document.getElementById('btn-attach-audio');
+  const btnAttachPoll = document.getElementById('btn-attach-poll');
+
+  function toggleAttachmentMenu(show) {
+    if (!attachmentMenu) return;
+    const shouldShow = typeof show === 'boolean' ? show : (attachmentMenu.style.display === 'none' || !attachmentMenu.style.display);
+    if (shouldShow) {
+      attachmentMenu.style.display = 'block';
+      if (navigator.vibrate) try { navigator.vibrate(8); } catch(e) {}
+    } else {
+      attachmentMenu.style.display = 'none';
+    }
+  }
+
+  function hideAttachmentMenu() {
+    if (attachmentMenu) attachmentMenu.style.display = 'none';
+  }
+
+  if (btnAttach) {
+    btnAttach.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleAttachmentMenu();
     });
+  }
 
-    fileInput.addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
+  if (btnAttachMedia && fileInputMedia) {
+    btnAttachMedia.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideAttachmentMenu();
+      fileInputMedia.click();
+    });
+  }
 
-      try {
-        btnAttach.disabled = true;
-        btnAttach.style.opacity = '0.4';
-        btnAttach.style.pointerEvents = 'none';
+  if (btnAttachDoc && fileInputDoc) {
+    btnAttachDoc.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideAttachmentMenu();
+      fileInputDoc.click();
+    });
+  }
 
-        showUploadProgress(`Préparation de ${file.name}...`);
-        let fileToUpload = file;
+  if (btnAttachAudio && fileInputAudio) {
+    btnAttachAudio.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideAttachmentMenu();
+      fileInputAudio.click();
+    });
+  }
 
-        // Compress image or video before uploading to preserve bandwidth and storage
-        if (file.type.startsWith('image/') && file.type !== 'image/gif' && file.type !== 'image/svg+xml') {
-          updateUploadProgressText(`Optimisation de l'image ${file.name}...`);
-          fileToUpload = await compressImage(file, 1600, 0.82);
-        } else if (file.type.startsWith('video/') && file.size > 100 * 1024 * 1024) {
-          updateUploadProgressText(`Compression de la vidéo ${file.name}...`);
-          fileToUpload = await compressVideo(file);
-        }
-
-        updateUploadProgressText(`Envoi de ${file.name} en cours...`);
-        const uploaded = await uploadFile(fileToUpload);
-
-        if (file.type.startsWith('image/')) {
-          sendMessage({
-            type: 'image',
-            url: uploaded.url,
-            fileName: uploaded.fileName,
-            fileSize: uploaded.fileSize
-          });
-        } else if (file.type.startsWith('video/')) {
-          sendMessage({
-            type: 'video',
-            url: uploaded.url,
-            fileName: uploaded.fileName,
-            fileSize: uploaded.fileSize
-          });
-        } else {
-          sendMessage({
-            type: 'file',
-            url: uploaded.url,
-            fileName: uploaded.fileName,
-            fileSize: uploaded.fileSize,
-            mimeType: uploaded.mimeType
-          });
-        }
-      } catch (err) {
-        alert('Erreur lors de l\'envoi du fichier : ' + err.message);
-      } finally {
-        hideUploadProgress();
-        fileInput.value = '';
-        btnAttach.disabled = false;
-        btnAttach.style.opacity = '1';
-        btnAttach.style.pointerEvents = 'auto';
+  if (btnAttachPoll) {
+    btnAttachPoll.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideAttachmentMenu();
+      const btnCreatePoll = document.getElementById('btn-create-poll');
+      if (btnCreatePoll && btnCreatePoll.style.display !== 'none') {
+        btnCreatePoll.click();
+      } else if (state.activeSalon) {
+        if (typeof openCreatePollModal === 'function') openCreatePollModal(state.activeSalon.id);
+      } else {
+        if (typeof showToast === 'function') showToast('Les sondages sont disponibles dans les Salons de groupe.', 'info');
       }
     });
   }
+
+  document.addEventListener('click', (e) => {
+    if (attachmentMenu && attachmentMenu.style.display !== 'none') {
+      if (!attachmentMenu.contains(e.target) && e.target !== btnAttach && !btnAttach.contains(e.target)) {
+        hideAttachmentMenu();
+      }
+    }
+  });
+
+  async function handleOptimisticFileUpload(file) {
+    if (!file) return;
+
+    if (!state.activeContact && !state.activeSalon) {
+      if (typeof showToast === 'function') showToast('Veuillez sélectionner une discussion pour envoyer un fichier.', 'info');
+      return;
+    }
+
+    const tempMsgId = 'temp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    let localPreviewUrl = '';
+    let fileType = 'file';
+
+    if (file.type.startsWith('image/')) {
+      fileType = 'image';
+      try { localPreviewUrl = URL.createObjectURL(file); } catch(e) {}
+    } else if (file.type.startsWith('video/')) {
+      fileType = 'video';
+      try { localPreviewUrl = URL.createObjectURL(file); } catch(e) {}
+    } else if (file.type.startsWith('audio/')) {
+      fileType = 'audio';
+      try { localPreviewUrl = URL.createObjectURL(file); } catch(e) {}
+    } else {
+      fileType = 'file';
+    }
+
+    const optimisticContent = {
+      type: fileType,
+      url: localPreviewUrl || '',
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: file.type,
+      isOptimistic: true
+    };
+
+    let replyData = null;
+    if (state.replyingTo) {
+      replyData = { ...state.replyingTo };
+      cancelReply();
+    }
+    if (replyData) optimisticContent.replyTo = replyData;
+
+    const isConnected = state.socket && state.socket.connected;
+    const isSalon = Boolean(state.activeSalon);
+    const targetId = isSalon ? state.activeSalon.id : state.activeContact.id;
+
+    const tempMsgPayload = {
+      id: tempMsgId,
+      senderId: state.user.id,
+      sender_id: state.user.id,
+      senderName: state.user.displayName || state.user.username,
+      sender_name: state.user.displayName || state.user.username,
+      receiverId: targetId,
+      receiver_id: targetId,
+      channelType: isSalon ? 'salon' : 'direct',
+      channel_type: isSalon ? 'salon' : 'direct',
+      content: optimisticContent,
+      replyTo: replyData,
+      status: 'uploading',
+      timestamp: new Date().toISOString()
+    };
+
+    // Instant WhatsApp feel: immediately add to conversation feed!
+    appendMessageToFeed(tempMsgPayload, false, true);
+
+    try {
+      let fileToUpload = file;
+      if (file.type.startsWith('image/') && file.type !== 'image/gif' && file.type !== 'image/svg+xml') {
+        try {
+          fileToUpload = await compressImage(file, 1600, 0.82);
+        } catch (e) {
+          console.warn('Image pre-compression warning:', e);
+        }
+      } else if (file.type.startsWith('video/') && file.size > 100 * 1024 * 1024) {
+        try {
+          fileToUpload = await compressVideo(file);
+        } catch (e) {
+          console.warn('Video pre-compression warning:', e);
+        }
+      }
+
+      const uploaded = await uploadFile(fileToUpload);
+
+      const realMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+      const finalContent = {
+        type: fileType,
+        url: uploaded.url,
+        fileName: uploaded.fileName || file.name,
+        fileSize: uploaded.fileSize || file.size,
+        mimeType: uploaded.mimeType || file.type
+      };
+      if (replyData) finalContent.replyTo = replyData;
+
+      const realMsgPayload = {
+        id: realMsgId,
+        senderId: state.user.id,
+        sender_id: state.user.id,
+        senderName: state.user.displayName || state.user.username,
+        sender_name: state.user.displayName || state.user.username,
+        receiverId: targetId,
+        receiver_id: targetId,
+        channelType: isSalon ? 'salon' : 'direct',
+        channel_type: isSalon ? 'salon' : 'direct',
+        content: finalContent,
+        replyTo: replyData,
+        status: isConnected ? 'sent' : 'pending',
+        timestamp: tempMsgPayload.timestamp
+      };
+
+      // Smoothly update the rendered DOM row without redraw jerkiness
+      const rowEl = document.getElementById(tempMsgId) || document.querySelector(`[data-msg-id="${tempMsgId}"]`);
+      if (rowEl) {
+        rowEl.id = realMsgId;
+        rowEl.dataset.msgId = realMsgId;
+        const spinner = rowEl.querySelector('.optimistic-upload-spinner');
+        if (spinner) spinner.remove();
+
+        if (fileType === 'image') {
+          const img = rowEl.querySelector('.chat-image-card img');
+          if (img) img.src = uploaded.url;
+          const card = rowEl.querySelector('.chat-image-card');
+          if (card) card.setAttribute('onclick', `openLightbox('${escapeHtml(uploaded.url)}', '${escapeHtml(uploaded.fileName || file.name)}')`);
+        } else if (fileType === 'video') {
+          const vid = rowEl.querySelector('.chat-video-card video');
+          if (vid) vid.src = uploaded.url;
+        } else if (fileType === 'file') {
+          const a = rowEl.querySelector('.chat-file-card');
+          if (a) a.href = uploaded.url;
+        }
+
+        const meta = rowEl.querySelector('.msg-meta');
+        if (meta) {
+          const oldTick = meta.querySelector('.optimistic-upload-indicator, .msg-status-pending');
+          if (oldTick) {
+            oldTick.outerHTML = `
+              <span class="msg-read-receipt msg-status-eye sent" title="Message envoyé">
+                <svg width="12" height="11" viewBox="0 0 12 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1.5 6L4.5 9L10.5 2"/>
+                </svg>
+              </span>
+            `;
+          }
+        }
+      }
+
+      // Persist to IndexedDB
+      if (window.digiStore) {
+        await window.digiStore.saveMessage(realMsgPayload).catch(() => {});
+      }
+
+      // Socket or HTTP fallback emit
+      if (!isSalon && state.activeContact) {
+        if (!state.directMessages[targetId]) state.directMessages[targetId] = [];
+        state.directMessages[targetId].push(realMsgPayload);
+        if (isConnected) {
+          state.socket.emit('private_message', realMsgPayload);
+        } else {
+          if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => {});
+          authFetch('/api/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(realMsgPayload)
+          }).catch(() => {});
+        }
+      } else if (isSalon && state.activeSalon) {
+        if (isConnected) {
+          state.socket.emit('salon_message', realMsgPayload);
+        } else {
+          if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => {});
+          authFetch('/api/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(realMsgPayload)
+          }).catch(() => {});
+        }
+      }
+
+    } catch (err) {
+      console.error('[-] Upload error:', err);
+      const rowEl = document.getElementById(tempMsgId) || document.querySelector(`[data-msg-id="${tempMsgId}"]`);
+      if (rowEl) {
+        const spinner = rowEl.querySelector('.optimistic-upload-spinner');
+        if (spinner) {
+          spinner.innerHTML = `
+            <div class="upload-error-badge" title="Erreur lors de l'envoi : ${escapeHtml(err.message)}">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+            </div>
+          `;
+        }
+      }
+      if (typeof showToast === 'function') showToast(`Échec de l'envoi : ${err.message || 'Erreur réseau'}`, 'error');
+    }
+  }
+
+  // Bind change listener to dedicated and legacy file inputs
+  [fileInputMedia, fileInputDoc, fileInputAudio, fileInputLegacy].forEach(inp => {
+    if (!inp) return;
+    inp.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      handleOptimisticFileUpload(file);
+      inp.value = '';
+    });
+  });
 
   // Voice Note Recording
   const btnRecordVoice = document.getElementById('btn-record-voice');
@@ -4329,7 +4665,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1403';
+      script.src = '/js/admin-dashboard.min.js?v=1406';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -5188,7 +5524,7 @@ async function renderMyQrCode() {
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';
     try {
-      await loadDynamicScript('/js/qrcode.min.js?v=1403');
+      await loadDynamicScript('/js/qrcode.min.js?v=1406');
     } catch (e) {
       console.warn('[-] Unable to load QR code engine:', e);
       qrBox.innerHTML = '<div style="color:#ef4444;font-size:0.85rem;padding:20px;">Erreur de chargement du QR Code</div>';
@@ -5663,8 +5999,14 @@ function renderEyeStatusHtml(isRead, isPending, isRecipientOnline = false, isSal
   `;
 }
 
-function getCleanMessageDisplayText(content) {
-  if (!content) return '';
+function formatConversationPreviewInfo(content) {
+  if (!content) {
+    return {
+      snippet: '',
+      previewHtml: '<span></span>'
+    };
+  }
+
   let parsed = content;
   if (typeof content === 'string') {
     const trimmed = content.trim();
@@ -5674,6 +6016,7 @@ function getCleanMessageDisplayText(content) {
   }
 
   if (typeof parsed === 'object' && parsed !== null) {
+    // 1. Appel vocal (Call Log)
     if (parsed.type === 'call_log' || (parsed.text && typeof parsed.text === 'string' && parsed.text.includes('"type":"call_log"'))) {
       if (parsed.type !== 'call_log' && typeof parsed.text === 'string') {
         try { Object.assign(parsed, JSON.parse(parsed.text)); } catch (e) {}
@@ -5682,34 +6025,147 @@ function getCleanMessageDisplayText(content) {
       const callerIdClean = String(parsed.callerId || '').replace(/^(user_|admin_)/, '');
       const isCallerMe = Boolean(callerIdClean && myIdClean && callerIdClean === myIdClean);
       const isMissed = parsed.status === 'missed';
-      const isCompleted = parsed.status === 'completed';
       const durationSec = Number(parsed.duration || 0);
       const durStr = durationSec > 0 ? ` (${formatDuration(durationSec)})` : '';
 
-      if (isCompleted) {
-        return isCallerMe ? `Appel vocal sortant${durStr}` : `Appel vocal entrant${durStr}`;
-      }
       if (isMissed) {
-        return isCallerMe ? 'Appel vocal sans réponse' : 'Appel vocal manqué';
+        const label = isCallerMe ? 'Appel vocal sans réponse' : 'Appel vocal manqué';
+        const missedSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg call-missed-svg"><line x1="2" y1="2" x2="22" y2="22"/><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.8 19.8 0 0 1-3.12-8.68A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/></svg>`;
+        return {
+          snippet: label,
+          previewHtml: `<span class="preview-media-wrap" style="color: #f87171;">${missedSvg}<span class="preview-media-label">${escapeHtml(label)}</span></span>`
+        };
       }
-      return isCallerMe ? 'Appel vocal sans réponse' : 'Appel vocal refusé';
+      const label = (isCallerMe ? 'Appel vocal sortant' : 'Appel vocal entrant') + durStr;
+      const callSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg call-svg"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${callSvg}<span class="preview-media-label">${escapeHtml(label)}</span></span>`
+      };
     }
-    if (parsed.text) return parsed.text;
-    if (parsed.type === 'direct_contract_card') return `[Micro-Contrat] ${parsed.title || ''}`;
-    if (parsed.type === 'direct_payment_card') return `[Règlement] ${Number(parsed.amount || 0).toLocaleString('fr-FR')} ${parsed.currency || 'FCFA'}`;
-    if (parsed.type === 'decision_announcement' || parsed.isDecisionAnnouncement) return '[Décision] ' + (parsed.title || '');
-    if (parsed.type === 'task_announcement' || parsed.isTaskAnnouncement) return '[Tâche] ' + (parsed.title || '');
-    if (parsed.type === 'task_reminder') return '[Rappel Tâche] ' + (parsed.title || '');
-    if (parsed.type === 'poll' || parsed.pollId) return '[Sondage] ' + (parsed.question || '');
-    if (parsed.type === 'meeting') return '[Réunion] ' + (parsed.title || '');
-    if (parsed.type === 'image') return '[Photo] ' + (parsed.caption || parsed.fileName || '');
-    if (parsed.type === 'video') return '[Vidéo] ' + (parsed.caption || parsed.fileName || '');
-    if (parsed.type === 'audio') return '[Note vocale]';
-    if (parsed.type === 'file') return '[Document] ' + (parsed.fileName || '');
-    if (parsed.title) return parsed.title;
-    return typeof content === 'string' ? content : '';
+
+    // 2. Note vocale (Audio)
+    if (parsed.type === 'audio') {
+      const durSec = Number(parsed.duration || 0);
+      let durText = '';
+      if (durSec > 0) {
+        const m = Math.floor(durSec / 60);
+        const s = Math.floor(durSec % 60);
+        durText = ` (${m}:${s < 10 ? '0' : ''}${s})`;
+      }
+      const label = `Note vocale${durText}`;
+      const micSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg mic-svg"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${micSvg}<span class="preview-media-label">${escapeHtml(label)}</span></span>`
+      };
+    }
+
+    // 3. Photo / Image
+    if (parsed.type === 'image') {
+      const caption = (parsed.caption || '').trim();
+      const label = caption ? `Photo · ${caption}` : 'Photo';
+      const photoSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg photo-svg"><rect width="18" height="18" x="3" y="3" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${photoSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 4. Vidéo
+    if (parsed.type === 'video') {
+      const caption = (parsed.caption || '').trim();
+      const label = caption ? `Vidéo · ${caption}` : 'Vidéo';
+      const videoSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg video-svg"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${videoSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 5. Document / PDF / Fichier
+    if (parsed.type === 'file') {
+      const fileName = (parsed.fileName || '').trim();
+      const isPdf = fileName.toLowerCase().endsWith('.pdf') || (parsed.mimeType && parsed.mimeType.includes('pdf'));
+      const label = fileName ? (isPdf ? `PDF · ${fileName}` : `Document · ${fileName}`) : (isPdf ? 'PDF' : 'Document');
+      const docSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg doc-svg"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+      const truncated = label.length > 30 ? label.substring(0, 30) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${docSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 6. Sondage
+    if (parsed.type === 'poll' || parsed.pollId) {
+      const q = (parsed.question || '').trim();
+      const label = q ? `Sondage · ${q}` : 'Sondage';
+      const pollSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg poll-svg"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${pollSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 7. Réunion
+    if (parsed.type === 'meeting') {
+      const label = (parsed.title || '').trim() ? `Réunion · ${parsed.title}` : 'Réunion';
+      const meetingSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg meeting-svg"><rect width="14" height="12" x="2" y="6" rx="2"/><polygon points="22 8 16 12 22 16 22 8"/></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${meetingSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 8. Tâche
+    if (parsed.type === 'task_announcement' || parsed.isTaskAnnouncement || parsed.type === 'task') {
+      const label = (parsed.title || '').trim() ? `Tâche · ${parsed.title}` : 'Tâche';
+      const taskSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg task-svg"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${taskSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 9. Décision
+    if (parsed.type === 'decision_announcement' || parsed.isDecisionAnnouncement) {
+      const label = (parsed.title || '').trim() ? `Décision · ${parsed.title}` : 'Décision';
+      const decSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg decision-svg"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${decSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
+    // 10. Texte direct dans l'objet
+    if (parsed.text) {
+      const raw = String(parsed.text);
+      const snippet = raw.length > 34 ? raw.substring(0, 34) + '...' : raw;
+      return {
+        snippet,
+        previewHtml: `<span>${escapeHtml(snippet)}</span>`
+      };
+    }
   }
-  return String(parsed);
+
+  // 11. Texte simple
+  const raw = String(content || '');
+  const snippet = raw.length > 34 ? raw.substring(0, 34) + '...' : raw;
+  return {
+    snippet,
+    previewHtml: `<span>${escapeHtml(snippet)}</span>`
+  };
+}
+
+function getCleanMessageDisplayText(content) {
+  if (!content) return '';
+  return formatConversationPreviewInfo(content).snippet;
 }
 
 function getLastMessageInfo(type, id, item) {
@@ -5761,19 +6217,19 @@ function getLastMessageInfo(type, id, item) {
 
   const isMe = Boolean(state.user && senderId && (String(senderId) === String(state.user.id) || String(senderId).startsWith('admin_')));
 
-  let text = '';
+  let previewMeta = { snippet: '', previewHtml: '<span></span>' };
   if (content !== null && content !== undefined) {
-    text = getCleanMessageDisplayText(content);
+    previewMeta = formatConversationPreviewInfo(content);
   }
 
-  const snippet = text.length > 32 ? text.substring(0, 32) + '...' : text;
   const timeStr = formatConversationTime(timestamp);
 
   const isRecipientOnline = (type === 'contact' || type === 'support') ? isUserOnline(id) : false;
   const isSalon = type === 'salon';
 
   return {
-    snippet,
+    snippet: previewMeta.snippet,
+    previewHtml: previewMeta.previewHtml,
     timestamp: timestamp ? new Date(timestamp).getTime() : 0,
     timeStr,
     isMe,
@@ -5795,6 +6251,90 @@ function sortConversationsWithPin(items) {
     return timeB - timeA;
   });
 }
+
+window.openAvatarPreviewDialog = function(name, url, initial, type, id, e) {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const dialog = document.getElementById('avatar-quick-dialog');
+  const titleEl = document.getElementById('avatar-dialog-title');
+  const imgEl = document.getElementById('avatar-dialog-img');
+  const fallbackEl = document.getElementById('avatar-dialog-fallback');
+  const btnChat = document.getElementById('avatar-action-chat');
+  const btnCall = document.getElementById('avatar-action-call');
+
+  if (!dialog) return;
+
+  window._currentAvatarPreview = { name, url, initial, type, id };
+
+  if (titleEl) titleEl.textContent = name || 'Contact';
+
+  if (url) {
+    if (imgEl) {
+      imgEl.src = url;
+      imgEl.style.display = 'block';
+    }
+    if (fallbackEl) fallbackEl.style.display = 'none';
+  } else {
+    if (imgEl) imgEl.style.display = 'none';
+    if (fallbackEl) {
+      fallbackEl.textContent = initial || '?';
+      fallbackEl.style.display = 'flex';
+    }
+  }
+
+  // Action Chat
+  if (btnChat) {
+    btnChat.onclick = () => {
+      window.closeAvatarPreviewDialog();
+      if (type === 'contact') {
+        const c = (state.contacts || []).find(item => String(item.id) === String(id));
+        if (c) selectContact(c);
+      } else if (type === 'salon') {
+        const s = (state.salons || []).find(item => String(item.id) === String(id));
+        if (s) selectSalon(s);
+      } else if (type === 'support') {
+        if (typeof window.openSupportConversationBySenderId === 'function') {
+          window.openSupportConversationBySenderId(id);
+        }
+      }
+    };
+  }
+
+  // Action Appel Audio
+  if (btnCall) {
+    if (type === 'contact') {
+      btnCall.style.display = 'flex';
+      btnCall.onclick = () => {
+        window.closeAvatarPreviewDialog();
+        const c = (state.contacts || []).find(item => String(item.id) === String(id));
+        if (c) selectContact(c);
+        setTimeout(() => {
+          if (typeof startAudioCall === 'function') startAudioCall();
+        }, 320);
+      };
+    } else {
+      btnCall.style.display = 'none';
+    }
+  }
+
+  dialog.style.display = 'flex';
+  if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+};
+
+window.closeAvatarPreviewDialog = function() {
+  const dialog = document.getElementById('avatar-quick-dialog');
+  if (dialog) dialog.style.display = 'none';
+  window._currentAvatarPreview = null;
+};
+
+window.zoomAvatarFull = function() {
+  if (window._currentAvatarPreview && window._currentAvatarPreview.url) {
+    const { url, name } = window._currentAvatarPreview;
+    window.closeAvatarPreviewDialog();
+    if (typeof window.openLightbox === 'function') {
+      window.openLightbox(url, name);
+    }
+  }
+};
 
 function renderConversationCardHtml({ type, id, title, avatarInitial, avatarUrl, isOnline, isActive, unreadCount, categoryTag, categoryClass, lastInfo }) {
   const eyeHtml = lastInfo.isMe ? renderEyeStatusHtml(lastInfo.isRead, lastInfo.isPending, lastInfo.isRecipientOnline, lastInfo.isSalon) : '';
@@ -5822,8 +6362,10 @@ function renderConversationCardHtml({ type, id, title, avatarInitial, avatarUrl,
     ? `<img src="${escapeHtml(avatarUrl)}" class="contact-avatar-img" alt="${escapeHtml(title)}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${avatarInitial}</span>`
     : `<span>${avatarInitial}</span>`;
 
+  const avatarClickAttr = `onclick="event.stopPropagation(); window.openAvatarPreviewDialog('${escapeHtml(title).replace(/'/g, "\\'")}', '${avatarUrl ? escapeHtml(avatarUrl).replace(/'/g, "\\'") : ''}', '${escapeHtml(avatarInitial)}', '${type}', '${id}', event)"`;
+
   return `
-    <div class="${avatarClass}">
+    <div class="${avatarClass}" ${avatarClickAttr} title="Voir la photo de profil">
       ${avatarContentHtml}
       ${badgeOnline}
     </div>
@@ -5839,7 +6381,7 @@ function renderConversationCardHtml({ type, id, title, avatarInitial, avatarUrl,
       <div class="contact-row-bottom">
         <div class="${previewClass}">
           ${eyeHtml}
-          <span>${escapeHtml(lastInfo.snippet || '')}</span>
+          ${lastInfo.previewHtml || `<span>${escapeHtml(lastInfo.snippet || '')}</span>`}
         </div>
         ${unreadBadgeHtml}
       </div>
@@ -6484,6 +7026,12 @@ function selectContact(contact) {
     } else {
       avatarEl.textContent = initial;
     }
+    avatarEl.style.cursor = 'pointer';
+    avatarEl.title = 'Voir la photo de profil';
+    avatarEl.onclick = (e) => {
+      e.stopPropagation();
+      window.openAvatarPreviewDialog(contact.display_name || contact.username, avUrl || '', initial, 'contact', contact.id, e);
+    };
   }
   const nameEl = document.getElementById('active-contact-name');
   if (nameEl) {
@@ -6745,6 +7293,8 @@ function formatMessageDateGroup(dateStr) {
 window.startReply = function(msgId, senderName, content) {
   let previewText = '';
   let contentType = 'text';
+  let mediaUrl = '';
+  let fileName = '';
 
   let parsed = content;
   if (typeof content === 'string') {
@@ -6765,23 +7315,41 @@ window.startReply = function(msgId, senderName, content) {
   }
 
   if (parsed && typeof parsed === 'object') {
+    contentType = parsed.type || 'text';
+    mediaUrl = parsed.url || '';
+    fileName = parsed.fileName || '';
+
     if (parsed.type === 'image') {
-      previewText = 'Photo';
-      contentType = 'image';
+      previewText = parsed.text || 'Photo';
     } else if (parsed.type === 'video') {
-      previewText = 'Vidéo';
-      contentType = 'video';
+      previewText = parsed.text || 'Vidéo';
     } else if (parsed.type === 'audio') {
-      previewText = 'Note vocale';
-      contentType = 'audio';
+      const dur = parseFloat(parsed.duration || 0);
+      previewText = dur > 0 ? `Note vocale (${formatDuration(dur)})` : 'Note vocale';
     } else if (parsed.type === 'file') {
-      previewText = `Fichier: ${parsed.fileName || 'Document'}`;
-      contentType = 'file';
+      previewText = parsed.fileName || 'Document';
     } else {
       previewText = parsed.text || '';
     }
   } else {
     previewText = String(content || '');
+  }
+
+  // If no mediaUrl directly in parsed, try to look up in DOM message row
+  if (!mediaUrl && msgId) {
+    const row = document.getElementById(msgId) || document.querySelector(`[data-msg-id="${msgId}"]`);
+    if (row) {
+      const img = row.querySelector('.chat-image-card img');
+      if (img && img.src) {
+        mediaUrl = img.src;
+        if (contentType === 'text') contentType = 'image';
+      }
+      const vid = row.querySelector('.chat-video-card video');
+      if (vid && vid.src) {
+        mediaUrl = vid.src;
+        if (contentType === 'text') contentType = 'video';
+      }
+    }
   }
 
   // Remove any leftover JSON syntax from preview text
@@ -6798,15 +7366,43 @@ window.startReply = function(msgId, senderName, content) {
     id: msgId,
     senderName: senderName || 'Membre',
     previewText: previewText.length > 80 ? previewText.substring(0, 80) + '...' : previewText,
-    type: contentType
+    type: contentType,
+    mediaUrl: mediaUrl,
+    fileName: fileName
   };
 
   const replyBar = document.getElementById('chat-reply-bar');
   const replySender = document.getElementById('reply-sender-name');
   const replyText = document.getElementById('reply-text-preview');
+  const replyThumbWrapper = document.getElementById('reply-thumb-wrapper');
+  const replyThumbImg = document.getElementById('reply-thumb-img');
+
   if (replyBar && replySender && replyText) {
     replySender.textContent = `Répondre à ${state.replyingTo.senderName}`;
-    replyText.textContent = state.replyingTo.previewText;
+
+    let iconSvg = '';
+    if (contentType === 'image') {
+      iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
+    } else if (contentType === 'video') {
+      iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
+    } else if (contentType === 'audio') {
+      iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
+    } else if (contentType === 'file') {
+      iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+    }
+
+    replyText.innerHTML = `${iconSvg}<span>${escapeHtml(state.replyingTo.previewText)}</span>`;
+
+    if (replyThumbWrapper && replyThumbImg) {
+      if (mediaUrl && (contentType === 'image' || contentType === 'video')) {
+        replyThumbImg.src = mediaUrl;
+        replyThumbWrapper.style.display = 'flex';
+      } else {
+        replyThumbWrapper.style.display = 'none';
+        replyThumbImg.src = '';
+      }
+    }
+
     replyBar.style.display = 'flex';
   }
 
@@ -6820,6 +7416,10 @@ window.cancelReply = function() {
   state.replyingTo = null;
   const replyBar = document.getElementById('chat-reply-bar');
   if (replyBar) replyBar.style.display = 'none';
+  const replyThumbWrapper = document.getElementById('reply-thumb-wrapper');
+  const replyThumbImg = document.getElementById('reply-thumb-img');
+  if (replyThumbWrapper) replyThumbWrapper.style.display = 'none';
+  if (replyThumbImg) replyThumbImg.src = '';
 };
 
 window.scrollToMessage = function(targetMsgId) {
@@ -7620,16 +8220,62 @@ function getOnlyEmojisCount(str) {
   return matches ? matches.length : 0;
 }
 
+function getMessageSenderInfo(msg, isMe, isSalon) {
+  if (isMe) {
+    const u = state.user || {};
+    const name = u.display_name || u.name || u.username || 'Vous';
+    const avatar = u.avatar_url || u.avatarUrl || u.avatar || null;
+    const initial = (name.trim()[0] || 'V').toUpperCase();
+    return { name, avatar, initial };
+  }
+
+  const senderId = String(msg.senderId || msg.sender_id || '');
+  let avatar = msg.senderAvatarUrl || msg.sender_avatar_url || msg.senderAvatar || msg.avatar_url || msg.avatarUrl || null;
+  let name = msg.senderName || msg.sender_name || '';
+
+  if (!isSalon && !avatar && state.activeContact) {
+    avatar = state.activeContact.avatar_url || state.activeContact.avatarUrl || state.activeContact.avatar || null;
+    if (!name) name = state.activeContact.display_name || state.activeContact.name || state.activeContact.username || '';
+  }
+
+  if (!avatar && state.activeContact && String(state.activeContact.id) === senderId) {
+    avatar = state.activeContact.avatar_url || state.activeContact.avatarUrl || state.activeContact.avatar || null;
+    if (!name) name = state.activeContact.display_name || state.activeContact.name || state.activeContact.username || '';
+  }
+
+  if (!avatar && Array.isArray(state.contacts)) {
+    const c = state.contacts.find(x => String(x.id) === senderId);
+    if (c) {
+      avatar = c.avatar_url || c.avatarUrl || c.avatar || null;
+      if (!name) name = c.display_name || c.name || c.username || '';
+    }
+  }
+
+  if (!avatar && state.activeSalon && state.salonMembers) {
+    const members = state.salonMembers[state.activeSalon.id] || [];
+    const m = members.find(x => String(x.id || x.userId || x.user_id) === senderId);
+    if (m) {
+      avatar = m.avatar_url || m.avatarUrl || m.avatar || null;
+      if (!name) name = m.display_name || m.name || m.username || '';
+    }
+  }
+
+  if (!name) name = msg.senderName || msg.sender_name || 'Contact';
+  const initial = (name.trim()[0] || '?').toUpperCase();
+  return { name, avatar, initial };
+}
+
 function createMessageRowElement(msg, isSos = false) {
   const currentUserId = state.user ? String(state.user.id || '') : '';
   const msgSenderId = String(msg.senderId || msg.sender_id || '');
   const isMe = currentUserId !== '' && msgSenderId !== '' && currentUserId === msgSenderId;
+  const isSalon = Boolean(msg.channel_type === 'salon' || msg.channelType === 'salon' || (state.activeSalon && state.activeTab === 'salons'));
+  const senderInfo = getMessageSenderInfo(msg, isMe, isSalon);
   const row = document.createElement('div');
   const msgId = msg.id || 'msg_' + Date.now();
   row.id = msgId;
   row.dataset.msgId = msgId;
-  const rawSender = isMe ? 'Vous' : (msg.senderName || msg.sender_name || 'Contact');
-  row.dataset.sender = rawSender;
+  row.dataset.sender = senderInfo.name;
   row.dataset.timestamp = msg.timestamp || '';
   row._msgContent = msg.content;
 
@@ -7666,21 +8312,90 @@ function createMessageRowElement(msg, isSos = false) {
     parsedContent.replyTo = msg.replyTo;
   }
 
-  // Quoted reply box if replying to another message
+  // Quoted reply box if replying to another message (WhatsApp Rich Preview)
   let quotedReplyHtml = '';
   if (parsedContent && parsedContent.replyTo) {
     let replySender = parsedContent.replyTo.senderName || 'Membre';
     let replyText = parsedContent.replyTo.previewText || parsedContent.replyTo.text || '';
+    let replyType = parsedContent.replyTo.type || 'text';
+    let replyMediaUrl = parsedContent.replyTo.mediaUrl || parsedContent.replyTo.url || '';
+
+    // If no mediaUrl directly in replyTo, search for it in current messages or DOM
+    if (!replyMediaUrl && parsedContent.replyTo.id) {
+      const activeList = (state.activeContact ? state.directMessages[state.activeContact.id] : state.activeSalon ? state.salonMessages[state.activeSalon.id] : []) || [];
+      const found = activeList.find(m => m.id === parsedContent.replyTo.id);
+      if (found && found.content) {
+        let fContent = typeof found.content === 'object' ? found.content : null;
+        if (!fContent && typeof found.content === 'string') {
+          try { fContent = JSON.parse(found.content); } catch (e) {}
+        }
+        if (fContent) {
+          if (fContent.url) replyMediaUrl = fContent.url;
+          if (fContent.type) replyType = fContent.type;
+        }
+      }
+      if (!replyMediaUrl) {
+        const origRow = document.getElementById(parsedContent.replyTo.id) || document.querySelector(`[data-msg-id="${parsedContent.replyTo.id}"]`);
+        if (origRow) {
+          const imgEl = origRow.querySelector('.chat-image-card img');
+          if (imgEl && imgEl.src) {
+            replyMediaUrl = imgEl.src;
+            replyType = 'image';
+          }
+          const vidEl = origRow.querySelector('.chat-video-card video');
+          if (vidEl && vidEl.src) {
+            replyMediaUrl = vidEl.src;
+            replyType = 'video';
+          }
+        }
+      }
+    }
+
     if (typeof replyText === 'string' && (replyText.startsWith('{"') || replyText.startsWith('{&quot;'))) {
       try {
         const inner = JSON.parse(replyText.replace(/&quot;/g, '"'));
         replyText = inner.text || inner.previewText || 'Message';
+        if (inner.type) replyType = inner.type;
+        if (inner.url && !replyMediaUrl) replyMediaUrl = inner.url;
       } catch (e) {}
     }
+
+    let mediaIconSvg = '';
+    if (replyType === 'image') {
+      mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
+    } else if (replyType === 'video') {
+      mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
+    } else if (replyType === 'audio') {
+      mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
+    } else if (replyType === 'file') {
+      mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+    }
+
+    let thumbHtml = '';
+    if (replyMediaUrl && (replyType === 'image' || replyType === 'video')) {
+      thumbHtml = `
+        <div class="quoted-media-thumb">
+          <img src="${escapeHtml(sanitizeMediaUrl(replyMediaUrl))}" alt="Aperçu" loading="lazy">
+        </div>
+      `;
+    } else if (replyType === 'file') {
+      thumbHtml = `
+        <div class="quoted-media-thumb quoted-file-thumb">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+        </div>
+      `;
+    }
+
     quotedReplyHtml = `
-      <div class="msg-quoted-reply" onclick="scrollToMessage('${escapeHtml(parsedContent.replyTo.id)}')">
-        <div class="quoted-author">${escapeHtml(replySender)}</div>
-        <div class="quoted-text">${escapeHtml(replyText)}</div>
+      <div class="msg-quoted-reply ${thumbHtml ? 'has-media-thumb' : ''}" onclick="scrollToMessage('${escapeHtml(parsedContent.replyTo.id)}')">
+        <div class="quoted-reply-left">
+          <div class="quoted-author">${escapeHtml(replySender)}</div>
+          <div class="quoted-text">${mediaIconSvg}<span>${escapeHtml(replyText)}</span></div>
+        </div>
+        ${thumbHtml}
       </div>
     `;
   }
@@ -7692,10 +8407,15 @@ function createMessageRowElement(msg, isSos = false) {
     const fn = escapeHtml(parsedContent.fileName || 'Image');
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
+    const isUploading = Boolean(msg.status === 'uploading');
     bodyHtml = `
       <div class="chat-image-card" onclick="openLightbox('${escapedUrl}', '${fn}')" style="position: relative;">
         <img src="${escapedUrl}" alt="${fn}" loading="lazy">
-        ${!isMe ? `
+        ${isUploading ? `
+        <div class="optimistic-upload-spinner" title="Envoi en cours...">
+          <div class="spinner-ring-wa"></div>
+        </div>` : ''}
+        ${!isMe && !isUploading ? `
         <a href="${escapedUrl}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -7709,10 +8429,15 @@ function createMessageRowElement(msg, isSos = false) {
     const fn = escapeHtml(parsedContent.fileName || 'Video');
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
+    const isUploading = Boolean(msg.status === 'uploading');
     bodyHtml = `
       <div class="chat-video-card" style="position: relative;">
         <video src="${escapedUrl}" controls preload="metadata" playsinline class="chat-video-player"></video>
-        ${!isMe ? `
+        ${isUploading ? `
+        <div class="optimistic-upload-spinner" title="Envoi en cours...">
+          <div class="spinner-ring-wa"></div>
+        </div>` : ''}
+        ${!isMe && !isUploading ? `
         <a href="${escapedUrl}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger la vidéo">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -7726,8 +8451,9 @@ function createMessageRowElement(msg, isSos = false) {
     const fn = escapeHtml(parsedContent.fileName || 'Document');
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
+    const isUploading = Boolean(msg.status === 'uploading');
     bodyHtml = `
-      <a href="${escapedUrl}" download="${fn}" class="chat-file-card" target="_blank" rel="noopener">
+      <a href="${escapedUrl}" download="${fn}" class="chat-file-card" target="_blank" rel="noopener" style="position: relative;">
         <div class="file-icon-box">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -7738,7 +8464,10 @@ function createMessageRowElement(msg, isSos = false) {
           <div class="file-name">${fn}</div>
           <div class="file-size">${formatBytes(parsedContent.fileSize)}</div>
         </div>
-        ${!isMe ? `
+        ${isUploading ? `
+        <div class="optimistic-upload-spinner doc-spinner" title="Envoi en cours...">
+          <div class="spinner-ring-wa"></div>
+        </div>` : (!isMe ? `
         <div class="file-download-btn" onclick="handleMediaDownload(event, this);" title="Télécharger le fichier">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -7746,7 +8475,7 @@ function createMessageRowElement(msg, isSos = false) {
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
           <span>Télécharger</span>
-        </div>` : ''}
+        </div>` : '')}
       </a>
     `;
   } else if (parsedContent && parsedContent.type === 'audio') {
@@ -7755,6 +8484,11 @@ function createMessageRowElement(msg, isSos = false) {
     const durationFormatted = audioDur > 0 ? formatDuration(audioDur) : '0:00';
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
+
+    const voiceAvatarImg = senderInfo.avatar 
+      ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" class="voice-avatar-img" onerror="this.onerror=null; this.replaceWith(Object.assign(document.createElement('div'), {className: 'voice-avatar-initial', textContent: '${senderInfo.initial}'}));">`
+      : `<div class="voice-avatar-initial">${senderInfo.initial}</div>`;
+
     bodyHtml = `
       <div class="chat-voice-note" id="box_${audioId}">
         <audio id="${audioId}" src="${escapedUrl}" data-duration="${audioDur}" preload="metadata" playsinline webkit-playsinline
@@ -7763,6 +8497,18 @@ function createMessageRowElement(msg, isSos = false) {
           onended="resetAudioPlayback('${audioId}')">
         </audio>
         
+        <div class="voice-avatar-wrapper" title="${escapeHtml(senderInfo.name)}">
+          ${voiceAvatarImg}
+          <div class="voice-avatar-mic-badge">
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </div>
+        </div>
+
         <button type="button" class="voice-play-btn" onclick="toggleAudioPlay('${audioId}')" title="Lire / Pause" aria-label="Lire la note vocale">
           <svg id="icon_play_${audioId}" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
             <polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -7774,7 +8520,7 @@ function createMessageRowElement(msg, isSos = false) {
         </button>
         
         <div class="voice-main-content">
-          <div class="voice-progress-container" onclick="seekAudio(event, '${audioId}')">
+          <div class="voice-progress-container" onclick="seekAudio(event, '${audioId}')" onpointerdown="window.initVoiceScrubber && window.initVoiceScrubber(this, '${audioId}')">
             <div class="voice-progress-bar">
               <div class="voice-progress-fill" id="fill_${audioId}"></div>
               <div class="voice-progress-thumb" id="thumb_${audioId}"></div>
@@ -8230,7 +8976,6 @@ function createMessageRowElement(msg, isSos = false) {
     </span>
   `;
 
-  const isSalon = Boolean(msg.channel_type === 'salon' || msg.channelType === 'salon' || (state.activeSalon && state.activeTab === 'salons'));
   const currentSalonId = (msg.channel_type === 'salon' || msg.channelType === 'salon')
     ? (msg.receiver_id || msg.receiverId || (state.activeSalon ? state.activeSalon.id : ''))
     : (state.activeSalon ? state.activeSalon.id : '');
@@ -8238,7 +8983,16 @@ function createMessageRowElement(msg, isSos = false) {
   const readCount = isRead ? Math.max(rawReadCount, 1) : 0;
 
   let readIndicatorHtml = '';
-  if (isPending) {
+  if (msg.status === 'uploading') {
+    readIndicatorHtml = `
+      <span class="optimistic-upload-indicator" title="Envoi en cours...">
+        <svg class="spin-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8696a0" stroke-width="2.5">
+          <circle cx="12" cy="12" r="9" stroke-opacity="0.3"></circle>
+          <path d="M12 3a9 9 0 0 1 9 9" stroke="#00a884"></path>
+        </svg>
+      </span>
+    `;
+  } else if (isPending) {
     readIndicatorHtml = pendingClockHtml;
   } else if (isSalon && currentSalonId) {
     if (isRead) {
@@ -8340,20 +9094,68 @@ function createMessageRowElement(msg, isSos = false) {
     </div>
   ` : '';
 
-  row.innerHTML = `
-    <span class="msg-sender">${escapeHtml(rawSender)}</span>
-    <div style="display: inline-flex; align-items: center; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%;">
-      ${actionsHtml}
-      <div class="msg-bubble ${bubbleTypeClass}">
-        ${forwardedBadgeHtml}
-        ${auditBadgeHtml}
-        ${quotedReplyHtml}
-        ${bodyHtml}
-        ${metaHtml}
-        ${reactionsBadgeHtml}
+  if (!isSalon) {
+    // 1-on-1 private chat: purely clean bubbles, no sender name floating above or below (WhatsApp style)
+    row.innerHTML = `
+      <div style="display: inline-flex; align-items: center; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%;">
+        ${actionsHtml}
+        <div class="msg-bubble ${bubbleTypeClass}">
+          ${forwardedBadgeHtml}
+          ${auditBadgeHtml}
+          ${quotedReplyHtml}
+          ${bodyHtml}
+          ${metaHtml}
+          ${reactionsBadgeHtml}
+        </div>
       </div>
-    </div>
-  `;
+    `;
+  } else {
+    // Salon (group chat):
+    if (isMe) {
+      // My own messages in Salon: no "Vous", no avatar, clean bubble on the right
+      row.innerHTML = `
+        <div style="display: inline-flex; align-items: center; gap: 0.25rem; flex-direction: row; width: fit-content; max-width: 100%;">
+          ${actionsHtml}
+          <div class="msg-bubble ${bubbleTypeClass}">
+            ${forwardedBadgeHtml}
+            ${auditBadgeHtml}
+            ${quotedReplyHtml}
+            ${bodyHtml}
+            ${metaHtml}
+            ${reactionsBadgeHtml}
+          </div>
+        </div>
+      `;
+    } else {
+      // Other members in Salon: display member's circular avatar on the side + their colored name at top of bubble
+      const salonAvatarHtml = `
+        <div class="salon-msg-avatar" title="${escapeHtml(senderInfo.name)}"${senderInfo.avatar ? ` onclick="openLightbox('${escapeHtml(senderInfo.avatar)}', '${escapeHtml(senderInfo.name)}')"` : ''}>
+          ${senderInfo.avatar
+            ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'salon-avatar-initial\\'>${senderInfo.initial}</div>';">`
+            : `<div class="salon-avatar-initial">${senderInfo.initial}</div>`
+          }
+        </div>
+      `;
+
+      row.innerHTML = `
+        <div style="display: flex; align-items: flex-end; gap: 6px; width: fit-content; max-width: 100%;">
+          ${salonAvatarHtml}
+          <div style="display: inline-flex; align-items: center; gap: 0.25rem; flex-direction: row-reverse; width: fit-content; max-width: 100%;">
+            ${actionsHtml}
+            <div class="msg-bubble ${bubbleTypeClass}">
+              <div class="salon-sender-name">${escapeHtml(senderInfo.name)}</div>
+              ${forwardedBadgeHtml}
+              ${auditBadgeHtml}
+              ${quotedReplyHtml}
+              ${bodyHtml}
+              ${metaHtml}
+              ${reactionsBadgeHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  }
 
   if (parsedContent && parsedContent.type === 'audio') {
     const audioEl = row.querySelector('audio');
@@ -8527,6 +9329,14 @@ function setupAudioPlayer(audioId) {
   const pauseIcon = document.getElementById('icon_pause_' + audioId);
 
   if (!audio) return;
+
+  const box = document.getElementById('box_' + audioId);
+  if (box) {
+    const container = box.querySelector('.voice-progress-container');
+    if (container && window.initVoiceScrubber) {
+      window.initVoiceScrubber(container, audioId);
+    }
+  }
 
   const updateDuration = () => {
     if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
@@ -8703,9 +9513,56 @@ window.cycleAudioSpeed = function(audioId) {
   }
 };
 
+window.initVoiceScrubber = function(container, audioId) {
+  if (!container || container._scrubberAttached) return;
+  container._scrubberAttached = true;
+  let isDragging = false;
+
+  const doSeek = (e) => {
+    const audio = document.getElementById(audioId);
+    const bar = container.querySelector('.voice-progress-bar');
+    if (!audio || !bar) return;
+    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
+    if (!dur || !isFinite(dur) || dur <= 0) return;
+
+    const rect = bar.getBoundingClientRect();
+    const clientX = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+    const clickX = clientX - rect.left;
+    const pct = Math.max(0, Math.min(1, clickX / rect.width));
+    audio.currentTime = pct * dur;
+    updateAudioProgress(audioId);
+  };
+
+  container.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    isDragging = true;
+    container.classList.add('is-scrubbing');
+    try { container.setPointerCapture(e.pointerId); } catch (err) {}
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) {} }
+    doSeek(e);
+  });
+
+  container.addEventListener('pointermove', (e) => {
+    if (!isDragging) return;
+    doSeek(e);
+  });
+
+  const stopDragging = (e) => {
+    if (!isDragging) return;
+    isDragging = false;
+    container.classList.remove('is-scrubbing');
+    try { if (e && e.pointerId) container.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (navigator.vibrate) { try { navigator.vibrate(5); } catch (err) {} }
+  };
+
+  container.addEventListener('pointerup', stopDragging);
+  container.addEventListener('pointercancel', stopDragging);
+};
+
 window.seekAudio = function(event, audioId) {
   const audio = document.getElementById(audioId);
-  const bar = event.currentTarget.querySelector('.voice-progress-bar');
+  const container = event.currentTarget;
+  const bar = container ? container.querySelector('.voice-progress-bar') : null;
   if (!audio || !bar) return;
 
   const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
