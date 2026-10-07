@@ -203,7 +203,7 @@ async function triggerGuidedTour(force = false) {
   if (!force && localStorage.getItem('digicom_tour_done_v1') === 'true') return;
   try {
     if (typeof window.startDigiComTour !== 'function') {
-      await loadDynamicScript('/js/guided-tour.min.js?v=1131');
+      await loadDynamicScript('/js/guided-tour.min.js?v=1403');
     }
     if (typeof window.startDigiComTour === 'function') {
       window.startDigiComTour(force);
@@ -4329,7 +4329,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1400';
+      script.src = '/js/admin-dashboard.min.js?v=1403';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -5188,7 +5188,7 @@ async function renderMyQrCode() {
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';
     try {
-      await loadDynamicScript('/js/qrcode.min.js?v=1131');
+      await loadDynamicScript('/js/qrcode.min.js?v=1403');
     } catch (e) {
       console.warn('[-] Unable to load QR code engine:', e);
       qrBox.innerHTML = '<div style="color:#ef4444;font-size:0.85rem;padding:20px;">Erreur de chargement du QR Code</div>';
