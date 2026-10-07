@@ -109,7 +109,7 @@ Google impose des dimensions strictes pour les images de présentation :
 
 ### 5. URL de suppression de compte (Obligation Google Play 2024)
 Google impose une URL où un utilisateur peut demander la suppression de son compte sans forcément avoir l'app installée.
-* Lien : `https://digicom.digiroys.com/#faq` ou formulaire dédié.
+* **URL officielle conforme :** `https://digicom.digiroys.com/suppression-compte`
 
 ---
 

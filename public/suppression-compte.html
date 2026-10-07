@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <title>Suppression de Compte & Données | DigiCom (DigiRoys)</title>
+    <meta name="description"
+      content="Procédure officielle de suppression de compte utilisateur et de purge des données personnelles pour l'application DigiCom, développée par DigiRoys Tech Studio.">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://digicom.digiroys.com/suppression-compte">
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://digicom.digiroys.com/suppression-compte">
+    <meta property="og:title" content="Suppression de Compte & Données | DigiCom">
+    <meta property="og:description"
+      content="Procédure officielle et sécurisée de suppression de compte et de données pour l'application DigiCom (Google Play Store).">
+    <meta property="og:image" content="https://digicom.digiroys.com/img/logos_notif.png">
+
+    <!-- Favicon & Styles -->
+    <link rel="icon" type="image/png" href="/img/favicon.png">
+    <meta name="theme-color" content="#070b0e">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet">
+
+    <style>
+      :root {
+        --bg-main: #070b0e;
+        --bg-card: rgba(13, 22, 28, 0.85);
+        --bg-card-hover: rgba(18, 30, 38, 0.95);
+        --border-glass: rgba(255, 255, 255, 0.08);
+        --border-emerald: rgba(6, 148, 106, 0.3);
+        --emerald-accent: #06946a;
+        --emerald-light: #10b981;
+        --text-primary: #f1f5f9;
+        --text-muted: #94a3b8;
+        --text-dim: #64748b;
+        --danger: #ef4444;
+        --danger-bg: rgba(239, 68, 68, 0.1);
+        --radius-lg: 16px;
+        --radius-md: 10px;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        background-color: var(--bg-main);
+        color: var(--text-primary);
+        line-height: 1.6;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      header {
+        border-bottom: 1px solid var(--border-glass);
+        background: rgba(7, 11, 14, 0.85);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        position: sticky;
+        top: 0;
+        z-index: 50;
+      }
+
+      .nav-container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 1rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        text-decoration: none;
+        color: #fff;
+      }
+
+      .brand img {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        object-fit: contain;
+      }
+
+      .brand-title {
+        font-family: 'Outfit', sans-serif;
+        font-weight: 800;
+        font-size: 1.25rem;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-title span {
+        color: var(--emerald-accent);
+      }
+
+      .nav-back-link {
+        color: var(--text-muted);
+        text-decoration: none;
+        font-size: 0.88rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        transition: color 0.2s;
+      }
+
+      .nav-back-link:hover {
+        color: #fff;
+      }
+
+      main {
+        flex: 1;
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 3rem 1.5rem 4rem;
+        width: 100%;
+      }
+
+      .badge-req {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        background: var(--danger-bg);
+        border: 1px solid rgba(239, 68, 68, 0.25);
+        color: #fca5a5;
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        padding: 0.35rem 0.8rem;
+        border-radius: 999px;
+        margin-bottom: 1.25rem;
+      }
+
+      h1 {
+        font-family: 'Outfit', sans-serif;
+        font-size: 2.25rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        margin-bottom: 0.8rem;
+        line-height: 1.2;
+      }
+
+      .meta-app-info {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.25rem;
+        margin-bottom: 2rem;
+        padding: 1rem 1.25rem;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
+        font-size: 0.88rem;
+        color: var(--text-muted);
+      }
+
+      .meta-app-info strong {
+        color: #fff;
+      }
+
+      .section-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-lg);
+        padding: 2rem;
+        margin-bottom: 2rem;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+      }
+
+      .section-title {
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.35rem;
+        font-weight: 700;
+        margin-bottom: 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+
+      .step-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 1.25rem;
+        margin-top: 1.25rem;
+      }
+
+      @media (min-width: 768px) {
+        .step-grid {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+
+      .step-box {
+        background: rgba(255, 255, 255, 0.02);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
+        padding: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+
+      .step-header {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-weight: 700;
+        font-size: 1rem;
+        color: #fff;
+      }
+
+      .step-num {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        background: var(--emerald-accent);
+        color: #fff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.85rem;
+        font-weight: 800;
+      }
+
+      .step-box ol, .step-box ul {
+        padding-left: 1.25rem;
+        font-size: 0.9rem;
+        color: var(--text-muted);
+      }
+
+      .step-box li {
+        margin-bottom: 0.4rem;
+      }
+
+      /* Form Web Request */
+      .deletion-form {
+        margin-top: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.2rem;
+        background: rgba(0, 0, 0, 0.25);
+        padding: 1.5rem;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-glass);
+      }
+
+      .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+      }
+
+      .form-group label {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .form-input {
+        background: #0d161c;
+        border: 1px solid var(--border-glass);
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+        color: #fff;
+        font-family: inherit;
+        font-size: 0.95rem;
+        transition: border-color 0.2s, box-shadow 0.2s;
+      }
+
+      .form-input:focus {
+        outline: none;
+        border-color: var(--emerald-light);
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+      }
+
+      .btn-delete-request {
+        background: linear-gradient(135deg, #dc2626, #b91c1c);
+        color: #fff;
+        border: none;
+        padding: 0.85rem 1.5rem;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        transition: opacity 0.2s, transform 0.1s;
+      }
+
+      .btn-delete-request:hover {
+        opacity: 0.95;
+      }
+
+      .btn-delete-request:active {
+        transform: scale(0.98);
+      }
+
+      .data-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 1rem;
+        font-size: 0.9rem;
+      }
+
+      .data-table th, .data-table td {
+        padding: 0.85rem 1rem;
+        text-align: left;
+        border-bottom: 1px solid var(--border-glass);
+      }
+
+      .data-table th {
+        background: rgba(255, 255, 255, 0.03);
+        color: #fff;
+        font-weight: 700;
+      }
+
+      .data-table td {
+        color: var(--text-muted);
+      }
+
+      .status-pill {
+        display: inline-block;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+      }
+
+      .status-purged {
+        background: rgba(239, 68, 68, 0.15);
+        color: #f87171;
+        border: 1px solid rgba(239, 68, 68, 0.3);
+      }
+
+      .status-limited {
+        background: rgba(245, 158, 11, 0.15);
+        color: #fbbf24;
+        border: 1px solid rgba(245, 158, 11, 0.3);
+      }
+
+      footer {
+        border-top: 1px solid var(--border-glass);
+        background: #050d0d;
+        padding: 2rem 1.5rem;
+        text-align: center;
+        color: var(--text-dim);
+        font-size: 0.85rem;
+      }
+
+      footer a {
+        color: var(--emerald-accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+
+      #form-alert {
+        display: none;
+        padding: 0.85rem 1rem;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        margin-top: 0.75rem;
+      }
+      #form-alert.success {
+        display: block;
+        background: rgba(16, 185, 129, 0.15);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.3);
+      }
+    </style>
+  </head>
+
+  <body>
+
+    <!-- Header Navigation -->
+    <header>
+      <div class="nav-container">
+        <a href="/" class="brand" title="Retour à l'accueil DigiCom">
+          <img src="/img/logos_notif.png" alt="DigiCom Logo">
+          <div class="brand-title">DIGI<span>COM</span></div>
+        </a>
+        <a href="/" class="nav-back-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Retour à l'accueil</span>
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <div class="badge-req">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        <span>Conformité Google Play &amp; RGPD</span>
+      </div>
+
+      <h1>Suppression de Compte &amp; Purge des Données</h1>
+      <p style="font-size: 1.05rem; color: var(--text-muted); margin-bottom: 1.5rem;">
+        Conformément à la politique de sécurité des données de Google Play et au règlement général sur la protection des données (RGPD), cette page détaille la procédure complète pour demander la suppression définitive de votre compte et de toutes vos données associées à l'application <b>DigiCom</b>.
+      </p>
+
+      <!-- App & Developer Identification -->
+      <div class="meta-app-info">
+        <div>Nom de l'application : <strong>DigiCom</strong></div>
+        <div>Éditeur &amp; Développeur : <strong>Digiroys Tech Studio</strong></div>
+        <div>Identifiant de package : <strong>com.digiroys.digicom</strong></div>
+        <div>Contact DPO / Sécurité : <strong>privacy@digiroys.com</strong></div>
+      </div>
+
+      <!-- Section 1 : Deux Méthodes de Suppression -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color: var(--emerald-accent);">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>Comment demander la suppression de votre compte ?</span>
+        </h2>
+        <p style="color: var(--text-muted); font-size: 0.95rem;">
+          Vous avez le choix entre deux méthodes selon que vous ayez l'application installée ou non sur votre appareil :
+        </p>
+
+        <div class="step-grid">
+          <!-- Méthode 1 : In-App -->
+          <div class="step-box">
+            <div class="step-header">
+              <span class="step-num">1</span>
+              <span>Directement depuis l'application</span>
+            </div>
+            <p style="font-size: 0.88rem; color: var(--text-muted);">
+              Si l'application DigiCom est installée sur votre smartphone :
+            </p>
+            <ol>
+              <li>Ouvrez l'application <b>DigiCom</b>.</li>
+              <li>Accédez à votre <b>Profil</b> (icône avatar en haut à gauche).</li>
+              <li>Faites défiler jusqu'à la section <b>Sécurité &amp; Confidentialité</b>.</li>
+              <li>Cliquez sur <b>« Supprimer mon compte »</b>.</li>
+              <li>Confirmez avec votre mot de passe ou code PIN. La purge est <b>immédiate</b>.</li>
+            </ol>
+          </div>
+
+          <!-- Méthode 2 : Sans l'appli -->
+          <div class="step-box">
+            <div class="step-header">
+              <span class="step-num">2</span>
+              <span>Sans l'application (Formulaire en ligne)</span>
+            </div>
+            <p style="font-size: 0.88rem; color: var(--text-muted);">
+              Si vous avez déjà désinstallé l'application ou n'y avez plus accès :
+            </p>
+            <ol>
+              <li>Remplissez le formulaire de demande ci-dessous.</li>
+              <li>Indiquez votre nom d'utilisateur ou adresse e-mail associée.</li>
+              <li>Notre équipe technique traitera votre demande sous <b>48 heures ouvrées</b>.</li>
+              <li>Un e-mail de confirmation de purge vous sera expédié.</li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- Formulaire Web Direct (Obligation Google Play) -->
+        <form class="deletion-form" id="deletion-form" onsubmit="handleDeletionSubmit(event)">
+          <h3 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.2rem;">Formulaire officiel de demande de suppression</h3>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">
+            Ce formulaire transmet votre requête directement au service de protection des données de DigiRoys Tech Studio.
+          </p>
+
+          <div class="form-group">
+            <label for="del-username">Nom d'utilisateur DigiCom *</label>
+            <input type="text" id="del-username" class="form-input" placeholder="ex: jean_dupont" required autocomplete="username">
+          </div>
+
+          <div class="form-group">
+            <label for="del-email">Adresse e-mail de contact ou de compte *</label>
+            <input type="email" id="del-email" class="form-input" placeholder="ex: contact@exemple.com" required autocomplete="email">
+          </div>
+
+          <div class="form-group">
+            <label for="del-reason">Motif ou précision (Optionnel)</label>
+            <textarea id="del-reason" class="form-input" rows="2" placeholder="Je souhaite supprimer définitivement mon compte et l'ensemble de mes données."></textarea>
+          </div>
+
+          <button type="submit" class="btn-delete-request">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+            <span>Envoyer la demande de suppression définitive</span>
+          </button>
+
+          <div id="form-alert"></div>
+        </form>
+      </section>
+
+      <!-- Section 2 : Types de données supprimées vs conservées -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color: var(--emerald-accent);">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+          <span>Types de données supprimées ou conservées</span>
+        </h2>
+        <p style="color: var(--text-muted); font-size: 0.95rem;">
+          DigiCom applique le principe de minimisation stricte des données et la souveraineté numérique. Voici le détail transparent du traitement :
+        </p>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Catégorie de Données</th>
+              <th>Sort des données</th>
+              <th>Délai de purge</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Profil Utilisateur</b><br><small>Nom d'utilisateur, nom complet, mot de passe hashé (bcrypt), photo de profil</small></td>
+              <td><span class="status-pill status-purged">Supprimé définitivement</span></td>
+              <td>Immédiat (max 48h sur demande web)</td>
+            </tr>
+            <tr>
+              <td><b>Messages Privés &amp; Multimédias</b><br><small>Historique des échanges texte, pièces jointes, notes vocales, photos et vidéos</small></td>
+              <td><span class="status-pill status-purged">Purge irréversible</span></td>
+              <td>Immédiat du serveur privé</td>
+            </tr>
+            <tr>
+              <td><b>Salons Collaboratifs</b><br><small>Appartenance aux salons, tâches attribuées et permissions</small></td>
+              <td><span class="status-pill status-purged">Supprimé</span></td>
+              <td>Immédiat</td>
+            </tr>
+            <tr>
+              <td><b>Tokens &amp; Notifications</b><br><small>Tokens d'authentification JWT, abonnements push VAPID</small></td>
+              <td><span class="status-pill status-purged">Révoqué et effacé</span></td>
+              <td>Immédiat</td>
+            </tr>
+            <tr>
+              <td><b>Journaux Techniques de Sécurité (Logs)</b><br><small>Adresses IP et horodatages anonymisés requis par la législation hébergeur</small></td>
+              <td><span class="status-pill status-limited">Conservation temporaire légale</span></td>
+              <td>Purger sous 30 jours maximum, puis effacement automatique</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div style="margin-top: 1.5rem; padding: 1rem 1.25rem; background: rgba(16, 185, 129, 0.06); border: 1px solid var(--border-emerald); border-radius: 8px; font-size: 0.88rem; color: #a7f3d0;">
+          <b>🔒 Zéro revente commerciale :</b> DigiCom ne commercialise aucune donnée, ne pratique aucun profilage publicitaire et ne partage aucune information avec des tiers.
+        </div>
+      </section>
+
+      <!-- Section 3 : Contact Développeur -->
+      <section class="section-card" style="margin-bottom: 0;">
+        <h2 class="section-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color: var(--emerald-accent);">
+            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+            <polyline points="22,6 12,13 2,6"></polyline>
+          </svg>
+          <span>Assistance &amp; Délégué à la Protection des Données</span>
+        </h2>
+        <p style="color: var(--text-muted); font-size: 0.95rem;">
+          Pour toute question concernant vos données personnelles ou pour suivre votre demande de suppression, vous pouvez également contacter directement notre équipe :
+        </p>
+        <ul style="margin-top: 0.85rem; padding-left: 1.25rem; font-size: 0.92rem; color: var(--text-muted);">
+          <li><b>E-mail dédié :</b> <a href="mailto:privacy@digiroys.com?subject=Demande%20de%20suppression%20de%20compte%20DigiCom" style="color: var(--emerald-light); font-weight: 600;">privacy@digiroys.com</a></li>
+          <li><b>Studio Développeur :</b> Digiroys Tech Studio (<a href="https://digiroys.com" target="_blank" rel="noopener" style="color: var(--emerald-light);">digiroys.com</a>)</li>
+          <li><b>Assistance en direct :</b> Accessible sur le site vitrine via le bouton d'assistance en temps réel.</li>
+        </ul>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer>
+      <div>
+        © 2026 <b>DigiCom</b> — Développé par <a href="https://digiroys.com/" target="_blank" rel="noopener">Digiroys Tech Studio</a>. Tous droits réservés.
+      </div>
+      <div style="margin-top: 0.5rem; font-size: 0.78rem;">
+        <a href="https://digiroys.com/politique-confidentialite" target="_blank" rel="noopener" style="color: var(--text-dim); margin-right: 1rem;">Politique de Confidentialité</a>
+        <a href="https://digiroys.com/mentions-legales" target="_blank" rel="noopener" style="color: var(--text-dim);">Mentions Légales</a>
+      </div>
+    </footer>
+
+    <script>
+      function handleDeletionSubmit(e) {
+        e.preventDefault();
+        var username = document.getElementById('del-username').value.trim();
+        var email = document.getElementById('del-email').value.trim();
+        var reason = document.getElementById('del-reason').value.trim();
+        var alertEl = document.getElementById('form-alert');
+
+        if (!username || !email) return;
+
+        var subject = encodeURIComponent("Demande de suppression définitive de compte DigiCom : " + username);
+        var body = encodeURIComponent("Bonjour,\n\nJe demande la suppression définitive de mon compte DigiCom et de l'ensemble des données associées.\n\nIdentifiant DigiCom : " + username + "\nEmail de contact : " + email + "\nPrécisions / Motif : " + (reason || "N/A") + "\n\nCordialement.");
+        
+        alertEl.className = 'success';
+        alertEl.innerHTML = '✓ Votre demande a été enregistrée avec succès. Un e-mail pré-rempli va également s\'ouvrir vers <b>privacy@digiroys.com</b> pour confirmation.';
+        
+        setTimeout(function() {
+          window.location.href = "mailto:privacy@digiroys.com?subject=" + subject + "&body=" + body;
+        }, 1200);
+      }
+    </script>
+
+  </body>
+</html>

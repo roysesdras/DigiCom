@@ -361,6 +361,10 @@ app.use((req, res, next) => {
       res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
       return res.sendFile(path.join(__dirname, "..", "public", "landing.html"));
     }
+    if (req.path === "/suppression-compte" || req.path === "/suppression-compte.html" || req.path === "/delete-account") {
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "suppression-compte.html"));
+    }
     if (req.path === "/sitemap.xml") {
       res.setHeader("Content-Type", "application/xml; charset=UTF-8");
       res.setHeader("Cache-Control", "public, max-age=86400");
@@ -371,6 +375,10 @@ app.use((req, res, next) => {
       res.setHeader("Cache-Control", "public, max-age=86400");
       return res.sendFile(path.join(__dirname, "..", "public", "robots-digicom.txt"));
     }
+  }
+  if (req.path === "/suppression-compte" || req.path === "/delete-account") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "suppression-compte.html"));
   }
   next();
 });
