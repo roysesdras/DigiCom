@@ -32,131 +32,23 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="dns-prefetch" href="https://meet.digiroys.com">
     <link rel="preconnect" href="https://meet.digiroys.com" crossorigin>
-    <link rel="preload" href="/css/style.min.css?v=1409" as="style">
-    <style id="splash-critical-style">
-      #app-startup-splash {
-        position: fixed;
-        inset: 0;
-        z-index: 9999999;
-        background-color: #070b0e;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.4s;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      #app-startup-splash.splash-hidden {
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-      }
-      .splash-inner {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        text-align: center;
-        animation: splashAppear 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-      }
-      .splash-logo-wrap {
-        position: relative;
-        width: 104px;
-        height: 104px;
-        margin-bottom: 1.25rem;
-      }
-      .splash-logo-img {
-        width: 104px;
-        height: 104px;
-        border-radius: 24px;
-        object-fit: contain;
-        filter: drop-shadow(0 0 28px rgba(6, 148, 106, 0.45));
-        animation: splashPulse 2s ease-in-out infinite;
-      }
-      .splash-brand {
-        font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', system-ui, sans-serif;
-        font-size: 1.6rem;
-        font-weight: 700;
-        color: #f1f5f9;
-        letter-spacing: -0.02em;
-        margin-bottom: 0.3rem;
-      }
-      .splash-sub {
-        font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', system-ui, sans-serif;
-        font-size: 0.82rem;
-        color: #06946a;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      .splash-loader-track {
-        width: 128px;
-        height: 3px;
-        background: rgba(255, 255, 255, 0.08);
-        border-radius: 999px;
-        margin-top: 1.6rem;
-        overflow: hidden;
-        position: relative;
-      }
-      .splash-loader-bar {
-        width: 40%;
-        height: 100%;
-        background: linear-gradient(90deg, #06946a, #10b981);
-        border-radius: 999px;
-        animation: splashIndeterminate 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-      }
-      @keyframes splashAppear {
-        0% { transform: scale(0.92); opacity: 0; }
-        100% { transform: scale(1); opacity: 1; }
-      }
-      @keyframes splashPulse {
-        0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.03); }
-      }
-      @keyframes splashIndeterminate {
-        0% { transform: translateX(-100%); width: 30%; }
-        50% { transform: translateX(100%); width: 60%; }
-        100% { transform: translateX(300%); width: 30%; }
-      }
-    </style>
-    <link rel="stylesheet" href="/css/style.min.css?v=1409">
+    <link rel="preload" href="/css/style.min.css?v=1420" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1420">
+    <script>
+      window.hideAppStartupSplash = function() {};
+      try {
+        var activeC = localStorage.getItem('digicom_active_contact');
+        var activeS = localStorage.getItem('digicom_active_salon');
+        if (activeC || activeS) {
+          document.documentElement.classList.add('mobile-chat-open', 'app-launching');
+        } else {
+          document.documentElement.classList.add('app-launching');
+        }
+      } catch (e) {}
+    </script>
   </head>
 
   <body>
-
-    <!-- App Startup Splash Screen (Native Mobile & PWA Experience) -->
-    <div id="app-startup-splash" aria-hidden="true">
-      <div class="splash-inner">
-        <div class="splash-logo-wrap">
-          <img src="/img/logos_notif.png" alt="DigiCom" class="splash-logo-img" width="104" height="104">
-        </div>
-        <div class="splash-brand">DigiCom</div>
-        <div class="splash-sub">Messagerie Souveraine</div>
-        <div class="splash-loader-track">
-          <div class="splash-loader-bar"></div>
-        </div>
-      </div>
-    </div>
-    <script>
-      (function() {
-        function hideStartupSplash() {
-          var s = document.getElementById('app-startup-splash');
-          if (s && !s.classList.contains('splash-hidden')) {
-            s.classList.add('splash-hidden');
-            setTimeout(function() {
-              if (s && s.parentNode) { s.parentNode.removeChild(s); }
-            }, 450);
-          }
-        }
-        if (document.readyState === 'complete') {
-          setTimeout(hideStartupSplash, 400);
-        } else {
-          window.addEventListener('load', function() { setTimeout(hideStartupSplash, 400); });
-          setTimeout(hideStartupSplash, 1200);
-        }
-        window.hideAppStartupSplash = hideStartupSplash;
-      })();
-    </script>
 
     <!-- App Wrapper (Bento Container) -->
     <div class="bento-app">
@@ -383,7 +275,7 @@
                       <line x1="20" y1="8" x2="20" y2="14"></line>
                       <line x1="17" y1="11" x2="23" y2="11"></line>
                     </svg>
-                    <span>Connexions &amp; Contacts</span>
+                    <span>Partager &amp; se faire des amis</span>
                     <span class="dropdown-item-badge" id="sidebar-menu-item-contacts-badge"
                       style="display: none;">0</span>
                   </span>
@@ -515,6 +407,16 @@
             </div>
           </div>
         </footer>
+
+        <!-- WhatsApp-style Floating Action Button (FAB) to Add Contacts / Share Link -->
+        <button type="button" class="sidebar-fab-add-contact" id="btn-fab-add-contact" onclick="window.openAddContactModal();" title="Partager &amp; se faire des amis" aria-label="Partager &amp; se faire des amis">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <line x1="20" y1="8" x2="20" y2="14"></line>
+            <line x1="23" y1="11" x2="17" y2="11"></line>
+          </svg>
+        </button>
       </aside>
 
       <!-- Right Panel: Active Conversation (Bento Card 2) -->
@@ -2023,7 +1925,7 @@
                 <line x1="23" y1="11" x2="17" y2="11"></line>
               </svg>
             </div>
-            <h3>Connexions &amp; Contacts</h3>
+            <h3>Ajouter des Contacts</h3>
           </div>
           <button type="button" class="btn-close" id="btn-close-add-contact-modal" aria-label="Fermer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -2075,7 +1977,7 @@
               <span class="qr-user-label">Votre carte de contact :</span>
               <strong id="my-username-tag" class="qr-username-text">@...</strong>
             </div>
-            <p class="qr-subtitle">Faites scanner ce QR Code ou partagez votre lien pour vous connecter instantanément.
+            <p class="qr-subtitle">Copiez et partagez votre lien ou faites scanner le code QR pour vous connecter avec vos proches.
             </p>
             <div class="qr-action-buttons">
               <button type="button" class="btn-copy-username" id="btn-copy-my-username" title="Copier mon pseudo">
@@ -3677,7 +3579,7 @@
 
         <div class="about-modal-body">
           <div class="about-section">
-            <div class="about-badge-tag">Plateforme Souveraine</div>
+            <div class="about-badge-tag">Plateforme Souveraine • v1420</div>
             <p class="about-lead">
               <strong>DigiCom</strong> (Digital Communication) est une plateforme souveraine de communication privée et collaborative, pensée pour offrir une expérience fluide, confidentielle et avec <strong>zéro distraction</strong>. Conçue comme une alternative indépendante et éthique aux messageries grand public, DigiCom garantit la protection intégrale de vos échanges en s'affranchissant des serveurs tiers et des géants du web.
             </p>
@@ -3759,11 +3661,11 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1409" defer></script>
-    <script src="/js/idb-store.min.js?v=1409" defer></script>
-    <script src="/js/push-client.min.js?v=1409" defer></script>
-    <script src="/js/webrtc-call.min.js?v=1409" defer></script>
-    <script src="/js/app.min.js?v=1409" defer></script>
+    <script src="/socket.io/socket.io.js?v=1420" defer></script>
+    <script src="/js/idb-store.min.js?v=1420" defer></script>
+    <script src="/js/push-client.min.js?v=1420" defer></script>
+    <script src="/js/webrtc-call.min.js?v=1420" defer></script>
+    <script src="/js/app.min.js?v=1420" defer></script>
   </body>
 
 </html>

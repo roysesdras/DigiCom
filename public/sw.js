@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1409';
+const CACHE_NAME = 'digicom-pwa-v1420';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -199,6 +199,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       try {
+        const cache = await caches.open(CACHE_NAME);
         // Exact match respecting version queries (?v=...)
         let cachedResponse = await cache.match(event.request);
         if (!cachedResponse && !url.search) {

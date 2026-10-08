@@ -172,6 +172,7 @@ body {
   flex-shrink: 0;
   box-shadow: none;
   overflow: hidden;
+  position: relative;
 }
 
 /* Top App Title Bar (WhatsApp Style Header) */
@@ -208,6 +209,38 @@ body {
   position: relative;
   z-index: 30;
   margin-top: auto;
+}
+
+/* WhatsApp-Style Floating Action Button (FAB) for Contacts */
+.sidebar-fab-add-contact {
+  position: absolute;
+  right: 1.15rem;
+  bottom: calc(62px + 14px);
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #00a884;
+  color: #111b21;
+  border: none;
+  box-shadow: 0 4px 14px rgba(0, 168, 132, 0.42), 0 2px 6px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 35;
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.18s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sidebar-fab-add-contact:hover {
+  transform: scale(1.08);
+  box-shadow: 0 6px 18px rgba(0, 168, 132, 0.55), 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+
+.sidebar-fab-add-contact:active {
+  transform: scale(0.94);
+  box-shadow: 0 2px 8px rgba(0, 168, 132, 0.4);
 }
 
 .sidebar-bottom-bar .brand-box {
@@ -1246,6 +1279,39 @@ input[type="search"] {
   line-height: 1.5;
 }
 
+.btn-empty-return-mobile {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+  padding: 0.65rem 1.25rem;
+  border-radius: 9999px;
+  background: var(--emerald, #10b981);
+  color: #fff;
+  border: none;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.3);
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-empty-return-mobile:hover {
+  background: var(--emerald-light, #34d399);
+  color: #0b1216;
+}
+
+.btn-empty-return-mobile:active {
+  transform: scale(0.96);
+}
+
+@media (max-width: 900px) {
+  .btn-empty-return-mobile {
+    display: inline-flex;
+  }
+}
+
 .message-row {
   display: flex;
   flex-direction: column;
@@ -1878,10 +1944,10 @@ input[type="search"] {
 }
 
 .quoted-media-thumb {
-  width: 76px;
-  min-width: 76px;
+  width: 56px;
+  min-width: 56px;
   align-self: stretch;
-  min-height: 62px;
+  min-height: 52px;
   border-radius: 0 6px 6px 0;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.35);
@@ -2195,9 +2261,9 @@ input[type="search"] {
 }
 
 .reply-bar-thumb-wrapper {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
   border-radius: 6px;
   overflow: hidden;
   margin: 0 0.5rem;
@@ -4094,23 +4160,35 @@ input[type="search"] {
     transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.36s ease;
   }
 
+  /* Disable transitions while app is launching to avoid any blank slide animation */
+  html.app-launching .bento-sidebar,
+  html.app-launching .bento-chat,
+  body.app-launching .bento-sidebar,
+  body.app-launching .bento-chat {
+    transition: none !important;
+  }
+
   /* Active Chat State on Mobile: Slide Chat in smoothly, sidebar retreats with parallax */
+  html.mobile-chat-open .bento-sidebar,
   body.mobile-chat-open .bento-sidebar {
     transform: translateX(-18%);
     opacity: 0.85;
     pointer-events: none;
   }
 
+  html.mobile-chat-open .bento-chat,
   body.mobile-chat-open .bento-chat {
     transform: translateX(0);
     opacity: 1;
     pointer-events: auto;
   }
 
+  html.mobile-chat-open .btn-back,
   body.mobile-chat-open .btn-back {
     display: flex;
   }
 
+  html.mobile-chat-open.selection-mode-active .btn-back,
   body.mobile-chat-open.selection-mode-active .btn-back {
     display: none !important;
   }

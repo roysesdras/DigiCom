@@ -46,6 +46,121 @@ function saveArchivedConversations() {
   } catch (e) {}
 }
 
+window.autoResizeInput = function(el) {
+  const target = el || document.getElementById('message-input');
+  if (!target) return;
+  target.style.height = 'auto';
+  const scrollH = target.scrollHeight;
+  if (scrollH > 0) {
+    target.style.height = Math.min(scrollH, 140) + 'px';
+  }
+};
+
+function getActiveDraftStorageKey() {
+  if (state.activeContact && state.activeContact.id) {
+    return `digicom_draft_contact_${state.activeContact.id}`;
+  }
+  if (state.activeSalon && state.activeSalon.id) {
+    return `digicom_draft_salon_${state.activeSalon.id}`;
+  }
+  return null;
+}
+
+function saveActiveDraft() {
+  if (state.editingMessage) return;
+  const key = getActiveDraftStorageKey();
+  if (!key) return;
+  const input = document.getElementById('message-input');
+  if (!input) return;
+  const val = input.value;
+  try {
+    if (val && val.trim().length > 0) {
+      localStorage.setItem(key, val);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch (e) {}
+}
+window.saveActiveDraft = saveActiveDraft;
+
+function openMobileChat() {
+  document.body.classList.add('mobile-chat-open');
+  if (document.documentElement) {
+    document.documentElement.classList.add('mobile-chat-open');
+  }
+}
+
+function closeMobileChat() {
+  document.body.classList.remove('mobile-chat-open');
+  if (document.documentElement) {
+    document.documentElement.classList.remove('mobile-chat-open');
+  }
+  const chatEl = document.querySelector('.bento-chat');
+  const sidebarEl = document.querySelector('.bento-sidebar');
+  if (chatEl) {
+    chatEl.style.transform = '';
+    chatEl.style.transition = '';
+    chatEl.style.boxShadow = '';
+    chatEl.style.willChange = '';
+  }
+  if (sidebarEl) {
+    sidebarEl.style.transform = '';
+    sidebarEl.style.transition = '';
+    sidebarEl.style.opacity = '';
+    sidebarEl.style.willChange = '';
+  }
+}
+
+function isMobileChatOpen() {
+  return document.body.classList.contains('mobile-chat-open') ||
+         Boolean(document.documentElement && document.documentElement.classList.contains('mobile-chat-open'));
+}
+
+window.openMobileChat = openMobileChat;
+window.closeMobileChat = closeMobileChat;
+window.isMobileChatOpen = isMobileChatOpen;
+
+function restoreActiveDraft() {
+  const input = document.getElementById('message-input');
+  if (!input) return;
+  if (state.editingMessage) return;
+  const key = getActiveDraftStorageKey();
+  let draft = '';
+  if (key) {
+    try {
+      draft = localStorage.getItem(key) || '';
+    } catch (e) {}
+  }
+  input.value = draft;
+  if (typeof window.autoResizeInput === 'function') {
+    window.autoResizeInput(input);
+  }
+  if (typeof window.updateComposerButtons === 'function') {
+    window.updateComposerButtons();
+  }
+}
+window.restoreActiveDraft = restoreActiveDraft;
+
+function clearActiveDraft() {
+  const key = getActiveDraftStorageKey();
+  if (key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {}
+  }
+}
+window.clearActiveDraft = clearActiveDraft;
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    saveActiveDraft();
+  }
+});
+window.addEventListener('pagehide', saveActiveDraft);
+window.addEventListener('beforeunload', saveActiveDraft);
+window.addEventListener('freeze', saveActiveDraft);
+
+
 // Voice recording state
 let voiceRecorder = {
   mediaRecorder: null,
@@ -269,13 +384,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   if ('serviceWorker' in navigator) {
-    let refreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!refreshing) {
-        refreshing = true;
-        console.log('[+] New version detected. Auto-refreshing app...');
-        window.location.reload();
-      }
+      // Seamless background update: DO NOT trigger window.location.reload()
+      // to prevent kicking user out of active conversations during app resume or updates.
+      console.log('[+] Service Worker controller updated cleanly in background.');
     });
 
     navigator.serviceWorker.ready.then((reg) => {
@@ -487,20 +599,21 @@ async function initAppInterface() {
   // Initialize Socket.io
   initSocket();
 
-  // Load Contacts and Salons in parallel for 2x faster startup on mobile
-  await Promise.all([
-    loadContacts().catch(() => {}),
-    loadSalons().catch(() => {})
-  ]);
-
-  // Load Pending Contact Requests
-  loadPendingContactRequests();
-
-  if (state.user && state.user.role === 'admin') {
-    await loadSupportConversations();
+  // 1. Instant Cache-First Local Storage Hydration (< 1ms, zero network wait)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const cachedContacts = localStorage.getItem('digicom_cached_contacts');
+      if (cachedContacts && (!state.contacts || state.contacts.length === 0)) {
+        state.contacts = JSON.parse(cachedContacts);
+      }
+      const cachedSalons = localStorage.getItem('digicom_cached_salons');
+      if (cachedSalons && (!state.salons || state.salons.length === 0)) {
+        state.salons = JSON.parse(cachedSalons);
+      }
+    } catch (e) {}
   }
 
-  // Render initial active tab
+  // 2. Render initial active tab immediately without waiting for server network
   await switchTab(state.activeTab || 'all');
 
   // Check for incoming call deep link in URL params
@@ -524,7 +637,7 @@ async function initAppInterface() {
     }, 600);
   }
 
-  // Handle URL deep links on cold start (?salon=... &msg=..., ?contact=..., ?support=...)
+  // 3. Instant restoration of active chat or URL deep links
   const coldSalon = urlParams.get('salon') || urlParams.get('salonId');
   const coldContact = urlParams.get('contact') || urlParams.get('contactId');
   const coldSender = urlParams.get('sender') || urlParams.get('senderId');
@@ -541,11 +654,39 @@ async function initAppInterface() {
       messageId: coldMsg,
       focusInput: urlParams.get('focus') === '1'
     });
-  } else if (localStorage.getItem('digicom_active_contact') && window.innerWidth > 900) {
+  } else if (localStorage.getItem('digicom_active_contact')) {
     const savedContactId = localStorage.getItem('digicom_active_contact');
-    const found = state.contacts.find(c => String(c.id) === String(savedContactId));
-    if (found) selectContact(found);
+    const found = (state.contacts || []).find(c => String(c.id) === String(savedContactId));
+    if (found) {
+      await selectContact(found);
+    }
+  } else if (localStorage.getItem('digicom_active_salon')) {
+    const savedSalonId = localStorage.getItem('digicom_active_salon');
+    const found = (state.salons || []).find(s => String(s.id) === String(savedSalonId));
+    if (found) {
+      await selectSalon(found);
+    }
   }
+
+  // Remove startup transition lock once initial render is established
+  setTimeout(() => {
+    if (document.documentElement) document.documentElement.classList.remove('app-launching');
+    if (document.body) document.body.classList.remove('app-launching');
+    if (!state.activeContact && !state.activeSalon && !state.activeSupportSession) {
+      closeMobileChat();
+    }
+  }, 280);
+
+  // 4. Background Silent Server Sync (Stale-While-Revalidate - non-blocking)
+  Promise.all([
+    loadContacts().catch(() => {}),
+    loadSalons().catch(() => {})
+  ]).then(() => {
+    loadPendingContactRequests();
+    if (state.user && state.user.role === 'admin') {
+      loadSupportConversations().catch(() => {});
+    }
+  }).catch(() => {});
 
   // Mobile Viewport Scroll Lock & Dynamic --vh Height Protector for Chrome Standalone PWA
   function enforceViewportAlignment() {
@@ -673,7 +814,7 @@ async function navigateToTarget(targetData) {
       found = { id: salonId, name: salonName };
     }
     await selectSalon(found);
-    document.body.classList.add('mobile-chat-open');
+    openMobileChat();
     if (messageId) {
       highlightAndScrollMessage(messageId);
     }
@@ -681,7 +822,11 @@ async function navigateToTarget(targetData) {
       setTimeout(() => {
         const inp = document.getElementById('message-input');
         if (inp) {
-          inp.focus({ preventScroll: true });
+          inp.focus();
+          scrollToBottom(false);
+          setTimeout(() => scrollToBottom(false), 80);
+          setTimeout(() => scrollToBottom(false), 250);
+          setTimeout(() => scrollToBottom(false), 500);
         }
       }, 300);
     }
@@ -701,7 +846,7 @@ async function navigateToTarget(targetData) {
       found = { id: rawContactId, username: senderName, display_name: senderName };
     }
     selectContact(found);
-    document.body.classList.add('mobile-chat-open');
+    openMobileChat();
     if (messageId) {
       highlightAndScrollMessage(messageId);
     }
@@ -709,7 +854,11 @@ async function navigateToTarget(targetData) {
       setTimeout(() => {
         const inp = document.getElementById('message-input');
         if (inp) {
-          inp.focus({ preventScroll: true });
+          inp.focus();
+          scrollToBottom(false);
+          setTimeout(() => scrollToBottom(false), 80);
+          setTimeout(() => scrollToBottom(false), 250);
+          setTimeout(() => scrollToBottom(false), 500);
         }
       }, 300);
     }
@@ -2191,8 +2340,9 @@ function setupEventListeners() {
   const btnBack = document.getElementById('btn-back-to-contacts');
   if (btnBack) {
     btnBack.addEventListener('click', () => {
+      if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
       if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
-      document.body.classList.remove('mobile-chat-open');
+      closeMobileChat();
       if (typeof syncActiveChatToServiceWorker === 'function') {
         syncActiveChatToServiceWorker({ clear: true });
       }
@@ -2205,9 +2355,16 @@ function setupEventListeners() {
         }
       }
       localStorage.removeItem('digicom_active_contact');
+      localStorage.removeItem('digicom_active_salon');
       state.activeContact = null;
       state.activeSalon = null;
       cancelReply();
+      const inputEl = document.getElementById('message-input');
+      if (inputEl) {
+        inputEl.value = '';
+        if (typeof window.autoResizeInput === 'function') window.autoResizeInput(inputEl);
+        if (typeof window.updateComposerButtons === 'function') window.updateComposerButtons();
+      }
       showEmptyFeed(true);
       if (typeof renderCurrentActiveTabFeed === 'function') {
         renderCurrentActiveTabFeed();
@@ -2234,7 +2391,7 @@ function setupEventListeners() {
       let isFinishing = false;
 
       window.addEventListener('touchstart', (e) => {
-        if (!document.body.classList.contains('mobile-chat-open')) return;
+        if (!isMobileChatOpen()) return;
         if (!e.touches || e.touches.length !== 1) return;
         if (isFinishing) return;
 
@@ -3320,10 +3477,15 @@ function setupEventListeners() {
   const btnSend = document.getElementById('btn-send');
 
   function autoResizeInput(el) {
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+    const target = el || msgInput;
+    if (!target) return;
+    target.style.height = 'auto';
+    const scrollH = target.scrollHeight;
+    if (scrollH > 0) {
+      target.style.height = Math.min(scrollH, 140) + 'px';
+    }
   }
+  window.autoResizeInput = autoResizeInput;
 
   function updateComposerButtons() {
     if (!msgInput) return;
@@ -3336,6 +3498,7 @@ function setupEventListeners() {
       if (btnSend) btnSend.style.display = 'none';
     }
   }
+  window.updateComposerButtons = updateComposerButtons;
 
   function handleSend() {
     const text = (msgInput.value || '').trim();
@@ -3345,6 +3508,9 @@ function setupEventListeners() {
     msgInput.value = '';
     autoResizeInput(msgInput);
     updateComposerButtons();
+    if (typeof window.clearActiveDraft === 'function') {
+      window.clearActiveDraft();
+    }
     sendMessage(text);
 
     // Auto-scroll feed immediately to bottom across rendering frames
@@ -3377,6 +3543,9 @@ function setupEventListeners() {
     msgInput.addEventListener('input', () => {
       autoResizeInput(msgInput);
       updateComposerButtons();
+      if (typeof window.saveActiveDraft === 'function') {
+        window.saveActiveDraft();
+      }
       handleMessageInputMention();
       const now = Date.now();
       if (state.socket && now - lastTypingEmit > 1500) {
@@ -3414,6 +3583,8 @@ function setupEventListeners() {
 
     msgInput.addEventListener('click', () => {
       handleMessageInputMention();
+      setTimeout(() => scrollToBottom(false), 80);
+      setTimeout(() => scrollToBottom(false), 250);
     });
 
     // Dismiss OS push notifications for current conversation immediately upon user interaction
@@ -3424,7 +3595,12 @@ function setupEventListeners() {
         dismissPushNotificationForChat({ salonId: state.activeSalon.id });
       }
     };
-    msgInput.addEventListener('focus', dismissActiveOnInteraction);
+    msgInput.addEventListener('focus', () => {
+      dismissActiveOnInteraction();
+      setTimeout(() => scrollToBottom(false), 60);
+      setTimeout(() => scrollToBottom(false), 200);
+      setTimeout(() => scrollToBottom(false), 450);
+    });
     msgInput.addEventListener('input', dismissActiveOnInteraction);
     msgInput.addEventListener('touchstart', dismissActiveOnInteraction, { passive: true });
     window.addEventListener('pointerdown', () => {
@@ -4455,12 +4631,19 @@ function setupEventListeners() {
   const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
   const formExactSearch = document.getElementById('form-exact-contact-search');
 
+  window.openAddContactModal = function() {
+    showModal('add-contact-modal');
+    switchAddContactModalTab('qr');
+    loadPendingContactRequests();
+  };
+
+  const btnFabAddContact = document.getElementById('btn-fab-add-contact');
+  if (btnFabAddContact) {
+    btnFabAddContact.addEventListener('click', window.openAddContactModal);
+  }
+
   if (btnAddContact && addContactModal) {
-    btnAddContact.addEventListener('click', () => {
-      showModal('add-contact-modal');
-      switchAddContactModalTab('qr');
-      loadPendingContactRequests();
-    });
+    btnAddContact.addEventListener('click', window.openAddContactModal);
   }
 
   const sidebarBtnAddContact = document.getElementById('sidebar-menu-item-contacts');
@@ -4717,6 +4900,7 @@ function setupEventListeners() {
       localStorage.removeItem('digicom_token');
       localStorage.removeItem('digicom_user');
       localStorage.removeItem('digicom_active_contact');
+      localStorage.removeItem('digicom_active_salon');
       window.location.reload();
     });
   }
@@ -5057,6 +5241,9 @@ function insertEmojiAtCursor(emoji) {
     btnVoice.style.display = 'none';
     btnSend.style.display = 'flex';
   }
+  if (typeof window.saveActiveDraft === 'function') {
+    window.saveActiveDraft();
+  }
 }
 
 // ---------------- UPLOAD PROGRESS INDICATORS ----------------
@@ -5378,11 +5565,20 @@ async function stopAndSendVoiceRecording() {
 }
 
 async function loadContacts() {
+  if ((!state.contacts || state.contacts.length === 0) && typeof localStorage !== 'undefined') {
+    try {
+      const cached = localStorage.getItem('digicom_cached_contacts');
+      if (cached) state.contacts = JSON.parse(cached);
+    } catch (e) {}
+  }
   try {
     const res = await authFetch('/api/contacts');
     if (res.ok) {
       const data = await res.json();
       state.contacts = data.contacts || [];
+      if (typeof localStorage !== 'undefined') {
+        try { localStorage.setItem('digicom_cached_contacts', JSON.stringify(state.contacts)); } catch (e) {}
+      }
       if (window.digiStore) {
         window.digiStore.saveContacts(state.contacts).catch(() => {});
       }
@@ -6961,6 +7157,13 @@ function showEmptyFeed(show, text = 'Choisissez un contact dans la liste pour d�
         </div>
         <h3>Messagerie Privée Sécurisée</h3>
         <p>${escapeHtml(text)}</p>
+        <button type="button" class="btn-empty-return-mobile" onclick="if(typeof window.closeMobileChat==='function'){window.closeMobileChat();}const b=document.getElementById('btn-back-to-contacts');if(b)b.click();">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>Retour aux discussions</span>
+        </button>
       </div>
     `;
     if (composer) composer.style.display = 'none';
@@ -6971,6 +7174,7 @@ function showEmptyFeed(show, text = 'Choisissez un contact dans la liste pour d�
 
 function selectContact(contact) {
   if (!contact) return;
+  if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
   if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
   state.isInitialFeedLoading = true;
 
@@ -7008,7 +7212,7 @@ function selectContact(contact) {
   }
 
   // Open mobile chat view
-  document.body.classList.add('mobile-chat-open');
+  openMobileChat();
 
   // Immediately clear feed container so no messages from previous contact remain visible
   const feed = document.getElementById('messages-feed');
@@ -7048,6 +7252,9 @@ function selectContact(contact) {
   const inputEl = document.getElementById('message-input');
   if (inputEl) {
     inputEl.placeholder = `Écrire à ${contact.display_name || contact.username}...`;
+  }
+  if (typeof window.restoreActiveDraft === 'function') {
+    window.restoreActiveDraft();
   }
 
   // Show composer and 1-on-1 call actions
@@ -7462,8 +7669,37 @@ window.startEdit = function(msgId, plainText) {
 
   const input = document.getElementById('message-input');
   if (input) {
+    // Preserve any draft that was currently typed before editing started
+    if (!state.preEditDraftText && input.value && input.value.trim().length > 0) {
+      state.preEditDraftText = input.value;
+    }
     input.value = plainText;
     input.focus({ preventScroll: true });
+
+    // Place cursor at the end of the text
+    try {
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    } catch (e) {}
+
+    // Instantly auto-resize textarea to fit multiline content seamlessly
+    if (typeof window.autoResizeInput === 'function') {
+      window.autoResizeInput(input);
+    }
+    requestAnimationFrame(() => {
+      if (typeof window.autoResizeInput === 'function') {
+        window.autoResizeInput(input);
+      }
+    });
+    setTimeout(() => {
+      if (typeof window.autoResizeInput === 'function') {
+        window.autoResizeInput(input);
+      }
+    }, 40);
+
+    if (typeof window.updateComposerButtons === 'function') {
+      window.updateComposerButtons();
+    }
   }
 };
 
@@ -7473,7 +7709,15 @@ window.cancelEdit = function() {
   if (editBar) editBar.style.display = 'none';
   const input = document.getElementById('message-input');
   if (input) {
-    input.value = '';
+    const restoredText = state.preEditDraftText || '';
+    state.preEditDraftText = null;
+    input.value = restoredText;
+    if (typeof window.autoResizeInput === 'function') {
+      window.autoResizeInput(input);
+    }
+    if (typeof window.updateComposerButtons === 'function') {
+      window.updateComposerButtons();
+    }
   }
 };
 
@@ -7976,7 +8220,7 @@ function scrollToBottom(smooth = false) {
   }
 }
 
-// Adapt to mobile virtual keyboard height changes (only when keyboard genuinely opens and user is already at bottom)
+// Adapt to mobile virtual keyboard height changes (keep latest messages visible above keyboard)
 if (window.visualViewport) {
   let prevViewportHeight = window.visualViewport.height;
   window.visualViewport.addEventListener('resize', () => {
@@ -7986,14 +8230,15 @@ if (window.visualViewport) {
 
     const feed = document.getElementById('messages-feed');
     const msgInput = document.getElementById('message-input');
-    const isInputFocused = msgInput && document.activeElement === msgInput;
+    const isInputFocused = msgInput && (document.activeElement === msgInput || isMobileChatOpen());
 
-    // Only scroll to bottom if keyboard opened (height shrank significantly > 120px) AND user was already reading at the bottom
-    if (feed && heightDiff > 120 && isInputFocused) {
-      const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-      if (distFromBottom < 120) {
-        feed.scrollTop = feed.scrollHeight;
-      }
+    // When virtual keyboard opens (viewport height shrank by > 60px) and chat is active
+    if (feed && heightDiff > 60 && isInputFocused) {
+      scrollToBottom(false);
+      requestAnimationFrame(() => scrollToBottom(false));
+      setTimeout(() => scrollToBottom(false), 80);
+      setTimeout(() => scrollToBottom(false), 200);
+      setTimeout(() => scrollToBottom(false), 450);
     }
   });
 }
@@ -9616,6 +9861,7 @@ async function sendMessage(contentPayload) {
         body: JSON.stringify({ newContent: cleanText })
       }).catch(() => {});
     }
+    state.preEditDraftText = null;
     cancelEdit();
     return;
   }
@@ -9867,6 +10113,7 @@ if (!window._digiOutboxIntervalBound) {
 }
 
 async function switchTab(tab) {
+  if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
   if (tab !== 'salons' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeSalon && state.socket) {
     state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
     state.activeSalon = null;
@@ -10168,7 +10415,7 @@ window.openSupportConversationBySenderId = async function(senderId) {
   state.activeSupportSession = senderId;
   state.activeContact = null;
   state.activeSalon = null;
-  document.body.classList.add('mobile-chat-open');
+  openMobileChat();
 
   const mainChat = document.getElementById('main-chat');
   if (mainChat) mainChat.classList.add('mobile-active');
@@ -10743,11 +10990,20 @@ function renderSalonMembersChecklist() {
 }
 
 async function loadSalons() {
+  if ((!state.salons || state.salons.length === 0) && typeof localStorage !== 'undefined') {
+    try {
+      const cached = localStorage.getItem('digicom_cached_salons');
+      if (cached) state.salons = JSON.parse(cached);
+    } catch (e) {}
+  }
   try {
     const res = await authFetch('/api/salons');
     if (res.ok) {
       const data = await res.json();
       state.salons = data.salons || [];
+      if (typeof localStorage !== 'undefined') {
+        try { localStorage.setItem('digicom_cached_salons', JSON.stringify(state.salons)); } catch (e) {}
+      }
       const newSalonCounts = {};
       state.salons.forEach(s => {
         if (s.unread_count !== undefined && (!state.activeSalon || String(state.activeSalon.id) !== String(s.id))) {
@@ -10867,6 +11123,7 @@ function updateSalonBlockedComposerState(isBlocked, salonName = '') {
 }
 
 async function selectSalon(salon) {
+  if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
   state.isInitialFeedLoading = true;
   if (state.socket) {
     if (state.activeContact) {
@@ -10897,7 +11154,7 @@ async function selectSalon(salon) {
   localStorage.removeItem('digicom_active_contact');
   localStorage.setItem('digicom_active_salon', salon.id);
 
-  document.body.classList.add('mobile-chat-open');
+  openMobileChat();
 
   const formattedName = formatSalonName(salon.name);
 
@@ -10933,6 +11190,9 @@ async function selectSalon(salon) {
 
   // Reset composer state
   updateSalonBlockedComposerState(false, formattedName);
+  if (typeof window.restoreActiveDraft === 'function') {
+    window.restoreActiveDraft();
+  }
 
   // Show composer and hide 1-on-1 call buttons (calls are 1-to-1)
   const composer = document.getElementById('chat-input-area');
@@ -11552,6 +11812,8 @@ async function openSalonInfoModal(salonId) {
               if (delRes.ok) {
                 hideModal('salon-info-modal');
                 state.activeSalon = null;
+                localStorage.removeItem('digicom_active_salon');
+                closeMobileChat();
                 showEmptyFeed(true);
                 await loadSalons();
               }
@@ -11574,6 +11836,8 @@ async function openSalonInfoModal(salonId) {
               if (res.ok) {
                 hideModal('salon-info-modal');
                 state.activeSalon = null;
+                localStorage.removeItem('digicom_active_salon');
+                closeMobileChat();
                 showEmptyFeed(true);
                 await loadSalons();
                 if (typeof showToast === 'function') showToast('Vous avez quitté le Salon.');
@@ -14219,6 +14483,9 @@ window.insertPinToComposer = function(content) {
   if (input) {
     input.value = (input.value ? input.value + '\n' : '') + content;
     input.focus();
+    if (typeof window.autoResizeInput === 'function') window.autoResizeInput(input);
+    if (typeof window.updateComposerButtons === 'function') window.updateComposerButtons();
+    if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
     if (window.closeModal) window.closeModal('modal-direct-privacy');
     if (typeof showToast === 'function') showToast('Mémo inséré dans le message');
   }
