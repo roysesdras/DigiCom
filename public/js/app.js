@@ -2379,166 +2379,7 @@ function setupEventListeners() {
       }
     });
 
-    // Edge Swipe Back Gesture on Mobile (Interactive Fluid Real-Time Drag & Parallax)
-    (function initEdgeSwipeBack() {
-      let touchStartX = 0;
-      let touchStartY = 0;
-      let isEdgeSwipe = false;
-      let isSwipingActive = false;
-      let startTime = 0;
-      let chatEl = null;
-      let sidebarEl = null;
-      let isFinishing = false;
-
-      window.addEventListener('touchstart', (e) => {
-        if (!isMobileChatOpen()) return;
-        if (!e.touches || e.touches.length !== 1) return;
-        if (isFinishing) return;
-
-        const x = e.touches[0].clientX;
-        const y = e.touches[0].clientY;
-
-        // Détection élargie du bord gauche pour plus de souplesse (jusqu'à 45px)
-        if (x <= 45) {
-          touchStartX = x;
-          touchStartY = y;
-          startTime = Date.now();
-          isEdgeSwipe = true;
-          isSwipingActive = false;
-          chatEl = document.querySelector('.bento-chat');
-          sidebarEl = document.querySelector('.bento-sidebar');
-        } else {
-          isEdgeSwipe = false;
-        }
-      }, { passive: true });
-
-      window.addEventListener('touchmove', (e) => {
-        if (!isEdgeSwipe || !e.touches || e.touches.length !== 1 || isFinishing) return;
-        const x = e.touches[0].clientX;
-        const y = e.touches[0].clientY;
-        const diffX = x - touchStartX;
-        const diffY = Math.abs(y - touchStartY);
-
-        // Si le geste commence verticalement (défilement de messages), on laisse le scroll naturel
-        if (!isSwipingActive) {
-          if (diffY > diffX && diffY > 18) {
-            isEdgeSwipe = false;
-            return;
-          }
-          if (diffX > 8 && diffX > diffY) {
-            isSwipingActive = true;
-            if (chatEl) {
-              chatEl.style.transition = 'none';
-              chatEl.style.willChange = 'transform';
-            }
-            if (sidebarEl) {
-              sidebarEl.style.transition = 'none';
-              sidebarEl.style.willChange = 'transform, opacity';
-            }
-          }
-        }
-
-        if (isSwipingActive) {
-          if (e.cancelable) e.preventDefault();
-          const screenWidth = window.innerWidth || 360;
-          const clampedDiffX = Math.max(0, diffX);
-          const progress = Math.min(clampedDiffX / screenWidth, 1);
-
-          if (chatEl) {
-            chatEl.style.transform = `translate3d(${clampedDiffX}px, 0, 0)`;
-            chatEl.style.boxShadow = `-8px 0 28px rgba(0, 0, 0, ${0.5 * (1 - progress * 0.4)})`;
-          }
-          if (sidebarEl) {
-            // Parallaxe douce et progressive : glisse de -18% vers 0% avec fondu
-            const parallaxX = -18 * (1 - progress);
-            const sidebarOpacity = 0.85 + (0.15 * progress);
-            sidebarEl.style.transform = `translate3d(${parallaxX}%, 0, 0)`;
-            sidebarEl.style.opacity = `${sidebarOpacity}`;
-          }
-        }
-      }, { passive: false });
-
-      const resetSwipeElements = () => {
-        if (chatEl) {
-          chatEl.style.transform = '';
-          chatEl.style.transition = '';
-          chatEl.style.boxShadow = '';
-          chatEl.style.willChange = '';
-        }
-        if (sidebarEl) {
-          sidebarEl.style.transform = '';
-          sidebarEl.style.transition = '';
-          sidebarEl.style.opacity = '';
-          sidebarEl.style.willChange = '';
-        }
-        isFinishing = false;
-        isEdgeSwipe = false;
-        isSwipingActive = false;
-      };
-
-      window.addEventListener('touchend', (e) => {
-        if (!isEdgeSwipe || isFinishing) return;
-
-        if (isSwipingActive) {
-          const x = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : 0;
-          const diffX = Math.max(0, x - touchStartX);
-          const screenWidth = window.innerWidth || 360;
-          const totalTime = Date.now() - startTime;
-          const velocity = diffX / (totalTime || 1);
-
-          // Seuil de sortie : dépassement de 25% de la largeur ou impulsion rapide de glisse
-          const shouldDismiss = diffX > (screenWidth * 0.25) || (diffX > 45 && velocity > 0.3);
-
-          isFinishing = true;
-
-          if (shouldDismiss) {
-            // Glissement de sortie ultra-souple et soyeux (Apple spring decay)
-            const easeOutCurve = 'cubic-bezier(0.16, 1, 0.3, 1)';
-            if (chatEl) {
-              chatEl.style.transition = `transform 0.36s ${easeOutCurve}, opacity 0.36s ease`;
-              chatEl.style.transform = 'translate3d(100%, 0, 0)';
-            }
-            if (sidebarEl) {
-              sidebarEl.style.transition = `transform 0.36s ${easeOutCurve}, opacity 0.36s ease`;
-              sidebarEl.style.transform = 'translate3d(0, 0, 0)';
-              sidebarEl.style.opacity = '1';
-            }
-
-            setTimeout(() => {
-              const btn = document.getElementById('btn-back-to-contacts');
-              if (btn) btn.click();
-              resetSwipeElements();
-            }, 340);
-          } else {
-            // Retour élastique très souple et moelleux en position de chat ouvert
-            const snapBackCurve = 'cubic-bezier(0.2, 1, 0.35, 1)';
-            if (chatEl) {
-              chatEl.style.transition = `transform 0.34s ${snapBackCurve}, box-shadow 0.34s ease`;
-              chatEl.style.transform = 'translate3d(0, 0, 0)';
-            }
-            if (sidebarEl) {
-              sidebarEl.style.transition = `transform 0.34s ${snapBackCurve}, opacity 0.34s ease`;
-              sidebarEl.style.transform = 'translate3d(-18%, 0, 0)';
-              sidebarEl.style.opacity = '0.85';
-            }
-
-            setTimeout(() => {
-              resetSwipeElements();
-            }, 340);
-          }
-        } else {
-          isEdgeSwipe = false;
-        }
-      }, { passive: true });
-
-      window.addEventListener('touchcancel', () => {
-        if (isSwipingActive) {
-          resetSwipeElements();
-        }
-        isEdgeSwipe = false;
-        isSwipingActive = false;
-      }, { passive: true });
-    })();
+    // Edge Swipe Back Gesture on Mobile has been disabled to prevent conflict with Swipe-to-Reply (back arrow at top remains sole return action)
   }
 
   // Context Menu Action Listeners
@@ -2749,7 +2590,7 @@ function setupEventListeners() {
         }
         return;
       }
-    });
+    }, true);
 
     // 2. Single context menu delegation (desktop right-click & long-press fallback)
     feed.addEventListener('contextmenu', (e) => {
@@ -2790,7 +2631,20 @@ function setupEventListeners() {
 
     const onGlobalGestureStart = (target, clientX, clientY) => {
       if (!target) return;
-      if (target.closest('button') || target.closest('a') || target.closest('audio') || target.closest('.chat-video-player') || target.closest('input')) return;
+      if (
+        target.closest('input') ||
+        target.closest('textarea') ||
+        target.closest('audio') ||
+        target.closest('.voice-progress-container') ||
+        target.closest('.voice-play-btn') ||
+        target.closest('.voice-speed-badge') ||
+        target.closest('.chat-video-player') ||
+        target.closest('.msg-actions') ||
+        target.closest('.media-download-overlay') ||
+        target.closest('.btn-join-salon-meeting-card') ||
+        target.closest('.btn-contract-btn') ||
+        target.closest('.btn-task-card-action')
+      ) return;
       const row = target.closest('.message-row');
       if (!row) return;
 
@@ -2843,25 +2697,32 @@ function setupEventListeners() {
       }, 280);
     };
 
-    const onGlobalGestureMove = (clientX, clientY) => {
+    const onGlobalGestureMove = (clientX, clientY, e) => {
       if (!activeGestureRow || !activeGestureBubble) return;
       const deltaX = clientX - gestureStartX;
       const deltaY = clientY - gestureStartY;
+      const absX = Math.abs(deltaX);
+      const absY = Math.abs(deltaY);
 
-      if (Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6) {
+      if (absX > 6 || absY > 6) {
         clearTimeout(gestureLongPressTimer);
         if (activeGestureBubble && !isGestureSwiping) {
           activeGestureBubble.classList.remove('is-pressing');
         }
       }
 
+      // Smooth direction locking: require at least 8px horizontal or 12px vertical to lock direction
+      // (prevents 1px micro vertical jitter from accidentally locking out horizontal swipe)
       if (gestureDirLocked === null) {
-        if (Math.abs(deltaY) > Math.abs(deltaX)) {
-          gestureDirLocked = true;
-        } else if (Math.abs(deltaX) > 7 && Math.abs(deltaX) > Math.abs(deltaY)) {
+        if (absX >= 8 && absX > absY) {
           clearTimeout(gestureLongPressTimer);
           gestureDirLocked = false;
           isGestureSwiping = true;
+          if (activeGestureBubble) {
+            activeGestureBubble.classList.remove('is-pressing');
+          }
+        } else if (absY >= 12 && absY > absX) {
+          gestureDirLocked = true;
           if (activeGestureBubble) {
             activeGestureBubble.classList.remove('is-pressing');
           }
@@ -2871,9 +2732,10 @@ function setupEventListeners() {
       if (gestureDirLocked === true) return;
 
       if (isGestureSwiping) {
+        if (e && e.cancelable) e.preventDefault();
         clearTimeout(gestureLongPressTimer);
         const isSwipeRight = deltaX >= 0;
-        const dampedX = Math.sign(deltaX) * Math.min(Math.abs(deltaX) * 0.58, 65);
+        const dampedX = Math.sign(deltaX) * Math.min(absX * 0.65, 75);
         activeGestureBubble.style.transform = `translateX(${dampedX}px)`;
 
         if (gestureIndicatorEl) {
@@ -2890,12 +2752,13 @@ function setupEventListeners() {
           gestureIndicatorEl.style.top = `${bubbleTop}px`;
 
           const absDamped = Math.abs(dampedX);
-          const progress = Math.min(absDamped / 38, 1);
+          const progress = Math.min(absDamped / 28, 1);
           const scale = 0.4 + (progress * 0.6);
           gestureIndicatorEl.style.opacity = progress;
           gestureIndicatorEl.style.transform = `translateY(-50%) scale(${scale})`;
 
-          if (absDamped >= 40) {
+          // Trigger reply readiness at 28px damped (snappy and responsive)
+          if (absDamped >= 28) {
             gestureIndicatorEl.classList.add('swipe-active');
             if (!hasGestureVibrated) {
               hasGestureVibrated = true;
@@ -2928,6 +2791,7 @@ function setupEventListeners() {
       }
 
       if (isGestureSwiping) {
+        window.preventSyntheticClickUntil = Date.now() + 500;
         currentBubble.style.transition = 'transform 0.32s cubic-bezier(0.16, 1, 0.3, 1)';
         currentBubble.style.transform = 'translateX(0px)';
 
@@ -2961,6 +2825,12 @@ function setupEventListeners() {
       gestureIndicatorEl = null;
     };
 
+    feed.addEventListener('dragstart', (e) => {
+      if (e.target.closest('.message-row')) {
+        e.preventDefault();
+      }
+    });
+
     feed.addEventListener('touchstart', (e) => {
       if (e.touches && e.touches[0]) {
         onGlobalGestureStart(e.target, e.touches[0].clientX, e.touches[0].clientY);
@@ -2969,9 +2839,9 @@ function setupEventListeners() {
 
     feed.addEventListener('touchmove', (e) => {
       if (e.touches && e.touches[0]) {
-        onGlobalGestureMove(e.touches[0].clientX, e.touches[0].clientY);
+        onGlobalGestureMove(e.touches[0].clientX, e.touches[0].clientY, e);
       }
-    }, { passive: true });
+    }, { passive: false });
 
     feed.addEventListener('touchend', onGlobalGestureEnd, { passive: true });
     feed.addEventListener('touchcancel', onGlobalGestureEnd, { passive: true });
@@ -2982,7 +2852,7 @@ function setupEventListeners() {
     });
 
     window.addEventListener('mousemove', (e) => {
-      onGlobalGestureMove(e.clientX, e.clientY);
+      onGlobalGestureMove(e.clientX, e.clientY, e);
     });
 
     window.addEventListener('mouseup', () => {
@@ -3609,9 +3479,7 @@ function setupEventListeners() {
       }
     }, { passive: true });
 
-    // Enter key handling (Line break on Mobile, Send on Desktop) + Mentions autocomplete navigation
-    const isTouchMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(max-width: 768px)').matches;
-
+    // Enter key handling (Line break on Mobile virtual keyboards, Send on Desktop) + Mentions autocomplete navigation
     msgInput.addEventListener('keydown', (e) => {
       const popover = document.getElementById('mentions-popover');
       if (popover && popover.style.display !== 'none' && state.currentMentionList && state.currentMentionList.length > 0) {
@@ -3640,19 +3508,23 @@ function setupEventListeners() {
       }
 
       if (e.key === 'Enter') {
-        if (isTouchMobile) {
-          // On mobile touch keyboards, Enter inserts a newline for multiline text
-          setTimeout(() => autoResizeInput(msgInput), 0);
-          return;
-        }
+        // Distinguish mobile virtual keyboard from desktop:
+        // A device is considered mobile virtual keyboard only if screen width <= 768px AND it is a mobile device
+        const isMobileScreen = window.matchMedia('(max-width: 768px)').matches && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || ('ontouchstart' in window));
 
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
-          // On desktop, Shift+Enter inserts a newline
+          // Shift+Enter inserts a newline
           setTimeout(() => autoResizeInput(msgInput), 0);
           return;
         }
 
-        // On desktop, plain Enter sends the message
+        if (isMobileScreen) {
+          // On mobile touch virtual keyboard, plain Enter inserts a newline
+          setTimeout(() => autoResizeInput(msgInput), 0);
+          return;
+        }
+
+        // On desktop, plain Enter sends the message immediately
         e.preventDefault();
         handleSend();
       }
@@ -3922,7 +3794,10 @@ function setupEventListeners() {
           if (vid) vid.src = uploaded.url;
         } else if (fileType === 'file') {
           const a = rowEl.querySelector('.chat-file-card');
-          if (a) a.href = uploaded.url;
+          if (a) {
+            if (a.href) a.href = uploaded.url;
+            a.dataset.url = uploaded.url;
+          }
         }
 
         const meta = rowEl.querySelector('.msg-meta');
@@ -8321,7 +8196,7 @@ function linkifyText(text) {
     .replace(/\n{3,}/g, '\n\n');
   const urlRegex = /(https?:\/\/[^\s]+)/g;
   let escaped = escapeHtml(normalized).replace(urlRegex, (url) => {
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link">${url}</a>`;
+    return `<span class="chat-link" data-url="${url}" role="link" tabindex="0" onclick="handleChatLinkClick(event, this)">${url}</span>`;
   });
 
   // Highlight @username mentions
@@ -8374,11 +8249,13 @@ async function fetchLinkPreview(url) {
 
 function buildLinkPreviewCard(data) {
   if (!data || (!data.title && !data.image && !data.description)) return null;
-  const card = document.createElement('a');
-  card.href = data.url;
-  card.target = '_blank';
-  card.rel = 'noopener noreferrer';
+  const card = document.createElement('div');
+  card.dataset.url = data.url;
+  card.setAttribute('role', 'link');
+  card.setAttribute('tabindex', '0');
+  card.setAttribute('onclick', 'handleChatLinkClick(event, this)');
   card.className = 'link-preview-card';
+  card.style.cursor = 'pointer';
 
   let imageHtml = '';
   if (data.image) {
@@ -8407,8 +8284,8 @@ async function attachLinkPreviews(rowEl) {
       bubble.classList.contains('audio-bubble')) return;
   if (bubble.querySelector('.link-preview-card') || bubble.querySelector('.link-preview-loading')) return;
 
-  const linkEl = bubble.querySelector('a.chat-link');
-  let url = linkEl ? linkEl.getAttribute('href') : null;
+  const linkEl = bubble.querySelector('.chat-link');
+  let url = linkEl ? (linkEl.dataset.url || linkEl.getAttribute('href')) : null;
   if (!url) {
     const metaEl = bubble.querySelector('.msg-meta');
     const tempText = metaEl ? bubble.innerText.replace(metaEl.innerText, '') : bubble.innerText;
@@ -8698,7 +8575,7 @@ function createMessageRowElement(msg, isSos = false) {
     const escapedUrl = escapeHtml(safeUrl);
     const isUploading = Boolean(msg.status === 'uploading');
     bodyHtml = `
-      <a href="${escapedUrl}" download="${fn}" class="chat-file-card" target="_blank" rel="noopener" style="position: relative;">
+      <div class="chat-file-card" data-url="${escapedUrl}" data-fn="${fn}" onclick="handleFileCardClick(event, this)" role="button" tabindex="0" style="position: relative; cursor: pointer;">
         <div class="file-icon-box">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -8721,7 +8598,7 @@ function createMessageRowElement(msg, isSos = false) {
           </svg>
           <span>Télécharger</span>
         </div>` : '')}
-      </a>
+      </div>
     `;
   } else if (parsedContent && parsedContent.type === 'audio') {
     const audioId = 'audio_' + Math.random().toString(36).substr(2, 9);
@@ -9615,8 +9492,54 @@ function setupAudioPlayer(audioId) {
 let globalAudioCtx = null;
 let currentBufferSource = null;
 
+window.handleChatLinkClick = function(event, linkEl) {
+  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    return;
+  }
+  if (event) event.stopPropagation();
+  const url = typeof linkEl === 'string' ? linkEl : (linkEl.dataset ? linkEl.dataset.url : linkEl.getAttribute('href'));
+  if (url) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+};
+
+window.handleFileCardClick = function(event, cardEl) {
+  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    return;
+  }
+  const url = cardEl.dataset.url;
+  const fn = cardEl.dataset.fn || 'Document';
+  if (!url) return;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fn;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
 window.handleMediaDownload = function(event, btnEl) {
   if (event) event.stopPropagation();
+  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+    return;
+  }
+  const parentCard = btnEl.closest('.chat-file-card') || btnEl.closest('.chat-image-card') || btnEl.closest('.chat-video-card');
+  const url = (parentCard && parentCard.dataset.url) || (btnEl.parentElement && btnEl.parentElement.href) || (btnEl.dataset && btnEl.dataset.url);
+  const fn = (parentCard && parentCard.dataset.fn) || 'Fichier';
+  if (url) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fn;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
   if (btnEl) {
     btnEl.classList.add('downloaded');
     const span = btnEl.querySelector('span');
@@ -9821,6 +9744,9 @@ window.seekAudio = function(event, audioId) {
 };
 
 window.openLightbox = function(url, fileName = '') {
+  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+    return;
+  }
   const lightbox = document.getElementById('image-lightbox');
   const img = document.getElementById('lightbox-img');
   const downloadBtn = document.getElementById('btn-download-lightbox');

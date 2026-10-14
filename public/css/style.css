@@ -1323,6 +1323,13 @@ input[type="search"] {
   touch-action: pan-y;
 }
 
+.message-row,
+.message-row * {
+  -webkit-user-drag: none !important;
+  user-drag: none !important;
+  touch-action: pan-y !important;
+}
+
 /* Swipe to Reply Gesture Indicator */
 .swipe-reply-indicator {
   position: absolute;
@@ -1338,7 +1345,7 @@ input[type="search"] {
   justify-content: center;
   opacity: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 25 !important;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1508,6 +1515,11 @@ input[type="search"] {
   transition: opacity 0.2s ease;
   text-decoration: none;
   max-width: 320px;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none !important;
+  touch-action: pan-y !important;
 }
 
 .link-preview-card:hover {
@@ -1520,6 +1532,9 @@ input[type="search"] {
   object-fit: cover;
   display: block;
   border-radius: 10px 10px 0 0;
+  pointer-events: none !important;
+  -webkit-user-drag: none !important;
+  user-drag: none !important;
 }
 
 .link-preview-image-placeholder {
@@ -1532,6 +1547,7 @@ input[type="search"] {
   border-radius: 10px 10px 0 0;
   color: rgba(255, 255, 255, 0.2);
   font-size: 1.6rem;
+  pointer-events: none !important;
 }
 
 .link-preview-body {
@@ -1539,6 +1555,10 @@ input[type="search"] {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  pointer-events: auto;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  touch-action: pan-y !important;
 }
 
 .link-preview-domain {
@@ -3046,6 +3066,12 @@ input[type="search"] {
   max-width: 320px;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
   transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+  cursor: pointer;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none !important;
+  touch-action: pan-y !important;
 }
 
 .chat-file-card:hover {
@@ -3482,6 +3508,12 @@ input[type="search"] {
   text-underline-offset: 3px;
   word-break: break-all;
   transition: var(--transition-smooth);
+  cursor: pointer;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none !important;
+  touch-action: pan-y !important;
 }
 
 .message-row.me .chat-link {

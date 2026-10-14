@@ -236,7 +236,7 @@ const logger = require('./logger');
 
 let activeChatCheckerFn = null;
 const lastPushTimestamps = new Map(); // userId -> timestamp
-const PUSH_THROTTLE_MS = 2500; // 2.5s minimum gap between pushes per user for regular messages
+const PUSH_THROTTLE_MS = 500; // 500ms minimum gap to prevent double-click duplicates without dropping normal chat messages
 
 function setActiveChatChecker(fn) {
   activeChatCheckerFn = fn;
