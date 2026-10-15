@@ -29,11 +29,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="dns-prefetch" href="https://meet.digiroys.com">
-    <link rel="preconnect" href="https://meet.digiroys.com" crossorigin>
-    <link rel="preload" href="/css/style.min.css?v=1425" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1425">
+    <link rel="preload" href="/css/style.min.css?v=1432" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1432">
     <script>
       window.hideAppStartupSplash = function() {};
       try {
@@ -499,26 +496,6 @@
           </div>
 
           <div class="chat-header-actions" id="chat-header-actions">
-            <!-- Direct 1-on-1 Call Actions (Audio & Video on same row) -->
-            <div class="chat-header-call-actions" id="chat-header-call-actions" style="display: none;">
-              <button type="button" class="action-btn btn-call" id="btn-start-audio-call" title="Appel Audio"
-                aria-label="Appel Audio">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round" stroke-linejoin="round">
-                  <path
-                    d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z">
-                  </path>
-                </svg>
-              </button>
-              <button type="button" class="action-btn btn-call" id="btn-start-video-call" title="Appel Vidéo"
-                aria-label="Appel Vidéo" style="display: none;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="23 7 16 12 23 17 23 7"></polygon>
-                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-                </svg>
-              </button>
-            </div>
 
             <!-- In-Chat Search Icon Button (On same line as call & video) -->
             <button type="button" class="action-btn" id="btn-chat-search"
@@ -545,26 +522,6 @@
 
               <!-- Dropdown Menu Sheet -->
               <div class="chat-more-dropdown" id="chat-more-dropdown-menu" style="display: none;">
-                <button type="button" class="dropdown-item" id="menu-item-meeting"
-                  onclick="window.startSalonMeeting && window.startSalonMeeting(); window.closeChatMoreMenu && window.closeChatMoreMenu();"
-                  style="display: none;">
-                  <span class="dropdown-item-left">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                      stroke-linecap="round" stroke-linejoin="round">
-                      <polygon points="23 7 16 12 23 17 23 7"></polygon>
-                      <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-                    </svg>
-                    <span>Réunion vidéo du salon</span>
-                  </span>
-                  <span class="btn-item-info" data-info-key="meeting" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="12" y1="16" x2="12" y2="12"></line>
-                      <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                    </svg>
-                  </span>
-                </button>
-
                 <button type="button" class="dropdown-item" id="menu-item-files"
                   onclick="window.openSalonFilesDrawer && window.openSalonFilesDrawer(); window.closeChatMoreMenu && window.closeChatMoreMenu();"
                   style="display: none;">
@@ -628,25 +585,6 @@
                   </span>
                 </button>
 
-                <button type="button" class="dropdown-item" id="menu-item-refresh"
-                  onclick="window.refreshActiveChat && window.refreshActiveChat(); window.closeChatMoreMenu && window.closeChatMoreMenu();">
-                  <span class="dropdown-item-left">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                      stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="23 4 23 10 17 10"></polyline>
-                      <polyline points="1 20 1 14 7 14"></polyline>
-                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                    </svg>
-                    <span>Actualiser la discussion</span>
-                  </span>
-                  <span class="btn-item-info" data-info-key="refresh" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="12" y1="16" x2="12" y2="12"></line>
-                      <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                    </svg>
-                  </span>
-                </button>
 
                 <!-- 5 Salon Modules Dropdown Items (SVG Only, Zero Border) -->
                 <button type="button" class="dropdown-item" id="menu-item-salon-tasks"
@@ -970,6 +908,17 @@
             <p>Choisissez un contact dans la liste pour démarrer votre échange 100% privé.</p>
           </div>
         </div>
+
+        <!-- Floating Refresh Chat Button (right above Scroll-To-Bottom) -->
+        <button type="button" class="btn-refresh-chat" id="btn-refresh-chat" title="Actualiser la discussion"
+          aria-label="Actualiser la discussion" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
 
         <!-- WhatsApp Floating Scroll-To-Bottom Button -->
         <button type="button" class="btn-scroll-bottom" id="btn-scroll-bottom" title="Aller au dernier message"
@@ -1342,12 +1291,6 @@
             </svg>
             <span>Message</span>
           </button>
-          <button type="button" class="avatar-action-btn" id="avatar-action-call" title="Appeler">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
-            </svg>
-            <span>Appel</span>
-          </button>
           <button type="button" class="avatar-action-btn" id="avatar-action-zoom" title="Voir en grand" onclick="window.zoomAvatarFull()">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
@@ -1512,7 +1455,7 @@
                 aria-label="Afficher le PIN">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                  <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1595,7 +1538,7 @@
                   aria-label="Afficher">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                    <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
                   </svg>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1618,7 +1561,7 @@
                   aria-label="Afficher">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                    <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
                   </svg>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1673,7 +1616,7 @@
                   title="Afficher" aria-label="Afficher">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                    <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
                   </svg>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1696,7 +1639,7 @@
                   aria-label="Afficher">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                    <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
                   </svg>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1766,7 +1709,7 @@
                 aria-label="Afficher">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                  <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1788,7 +1731,7 @@
                 aria-label="Afficher">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                  <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1811,7 +1754,7 @@
                 aria-label="Afficher">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round" class="eye-icon-show">
-                  <path d="M1 12s4-8 11-8 11 8 11 8 -4 8 -11 8 -11-8z"></path>
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -2557,143 +2500,6 @@
       </div>
     </div>
 
-    <!-- MODAL: Incoming Call Overlay (WhatsApp Style) -->
-    <div class="modal-backdrop modal-call-backdrop" id="call-incoming-modal">
-      <div class="glass-modal call-card whatsapp-call-card">
-        <div class="call-e2ee-header">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
-          <span>Appel chiffré de bout en bout</span>
-        </div>
-        <div class="call-avatar-stage">
-          <div class="call-pulse-wave"></div>
-          <div class="call-pulse-wave delay-1"></div>
-          <div class="call-avatar-pulse" id="incoming-call-avatar">?</div>
-        </div>
-        <div class="call-info-box">
-          <h3 class="call-user-name" id="incoming-call-name">Correspondant</h3>
-          <div class="call-status-label" id="incoming-call-type">Appel entrant...</div>
-        </div>
-        <div class="call-action-buttons">
-          <button type="button" class="btn-call-action btn-reject" id="btn-reject-call" title="Refuser">
-            <div class="call-btn-circle-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
-                <line x1="1" y1="1" x2="23" y2="23"></line>
-              </svg>
-            </div>
-            <span>Refuser</span>
-          </button>
-          <button type="button" class="btn-call-action btn-accept" id="btn-accept-call" title="Accepter">
-            <div class="call-btn-circle-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
-              </svg>
-            </div>
-            <span>Répondre</span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- MODAL: Active Direct Call Screen (100% Pure WebRTC Native WhatsApp Engine) -->
-    <div class="modal-backdrop modal-call-backdrop" id="active-call-modal" style="display: none;">
-      <div class="active-call-container whatsapp-call-screen" id="active-call-container">
-        <audio id="remote-audio" autoplay playsinline style="position: absolute; width: 1px; height: 1px; opacity: 0.01; pointer-events: none;"></audio>
-
-        <!-- Top Status Bar -->
-        <div class="call-screen-topbar">
-          <div class="call-e2ee-badge">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            <span>Appel chiffré de bout en bout</span>
-          </div>
-          <h2 class="call-screen-username" id="active-call-name">Correspondant</h2>
-          <div class="call-screen-timer" id="active-call-timer">Appel en cours...</div>
-        </div>
-
-        <!-- Video Call Stage (Remote Fullscreen + Local PIP) -->
-        <div class="call-video-stage" id="call-video-stage" style="display: none;">
-          <video id="remote-video" class="remote-video-fullscreen" autoplay playsinline></video>
-          <video id="local-video" class="local-video-pip" autoplay playsinline muted></video>
-        </div>
-
-        <!-- Audio Call Central Stage -->
-        <div class="call-audio-stage" id="call-audio-stage">
-          <div class="call-avatar-stage call-avatar-stage-lg">
-            <div class="call-pulse-wave wave-lg"></div>
-            <div class="call-pulse-wave wave-lg delay-1"></div>
-            <div class="call-avatar-circle" id="active-call-avatar">?</div>
-          </div>
-        </div>
-
-        <!-- Bottom Controls Dock (Pure Minimal WhatsApp Style) -->
-        <div class="call-controls-dock" id="call-controls-dock">
-          <!-- Toggle Mute Mic -->
-          <button type="button" class="call-dock-btn" id="btn-toggle-mic" title="Couper / Activer le micro" aria-label="Couper le micro">
-            <svg id="icon-mic-on" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-              <line x1="12" y1="19" x2="12" y2="23"></line>
-              <line x1="8" y1="23" x2="16" y2="23"></line>
-            </svg>
-            <svg id="icon-mic-off" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
-              <line x1="1" y1="1" x2="23" y2="23"></line>
-              <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path>
-              <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path>
-              <line x1="12" y1="19" x2="12" y2="23"></line>
-              <line x1="8" y1="23" x2="16" y2="23"></line>
-            </svg>
-          </button>
-
-          <!-- Toggle Camera (Hidden for audio prototype) -->
-          <button type="button" class="call-dock-btn" id="btn-toggle-video" title="Caméra" aria-label="Caméra" style="display: none;">
-            <svg id="icon-cam-on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="23 7 16 12 23 17 23 7"></polygon>
-              <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-            </svg>
-            <svg id="icon-cam-off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
-              <line x1="1" y1="1" x2="23" y2="23"></line>
-              <path d="M21 21l-3.5-3.5M23 7l-7 5v2m0 4l-4.5-3.21"></path>
-              <path d="M1 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-.58 1.41"></path>
-            </svg>
-          </button>
-
-          <!-- Flip Camera (Hidden for audio prototype) -->
-          <button type="button" class="call-dock-btn" id="btn-switch-cam" title="Changer de caméra" aria-label="Changer de caméra" style="display: none;">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M20 10c0-4.418-3.582-8-8-8s-8 3.582-8 8c0 2.052.776 3.926 2.058 5.344L4 18h6v-6l-2.293 2.293C6.717 13.197 6 11.69 6 10c0-3.309 2.691-6 6-6s6 2.691 6 6c0 1.69-.717 3.197-1.707 4.293L14 12v6h6l-2.058-2.656C19.224 13.926 20 12.052 20 10z"></path>
-            </svg>
-          </button>
-
-          <!-- Speaker / Mains-libres Toggle -->
-          <button type="button" class="call-dock-btn" id="btn-toggle-speaker" title="Mode Mains-libres / Écouteur" aria-label="Haut-parleur">
-            <!-- Loudspeaker active (sound waves) -->
-            <svg id="icon-speaker-on" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-            </svg>
-            <!-- Earpiece / regular speaker (no waves) -->
-            <svg id="icon-speaker-off" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-            </svg>
-          </button>
-
-          <!-- Hangup Button (Red) -->
-          <button type="button" class="call-dock-btn btn-call-hangup" id="btn-end-call" title="Raccrocher" aria-label="Raccrocher">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
-              <line x1="1" y1="1" x2="23" y2="23"></line>
-            </svg>
-          </button>
-        </div>
-      </div>
-    </div>
 
     <!-- MODAL: Salon Tasks & Kanban Board -->
     <div class="modal-backdrop" id="modal-salon-tasks" style="display: none;">
@@ -3252,10 +3058,6 @@
           </div>
         </div>
 
-        <div style="font-size: 0.76rem; color: var(--text-dim, #94a3b8); line-height: 1.4;">
-          Note : Les appels vocaux et vidéo continuent d'afficher l'identité de l'appelant pour vous permettre de
-          décrocher.
-        </div>
       </div>
     </div>
 
@@ -3579,7 +3381,7 @@
 
         <div class="about-modal-body">
           <div class="about-section">
-            <div class="about-badge-tag">Plateforme Souveraine • v1425</div>
+            <div class="about-badge-tag">Plateforme Souveraine • v1432</div>
             <p class="about-lead">
               <strong>DigiCom</strong> (Digital Communication) est une plateforme souveraine de communication privée et collaborative, pensée pour offrir une expérience fluide, confidentielle et avec <strong>zéro distraction</strong>. Conçue comme une alternative indépendante et éthique aux messageries grand public, DigiCom garantit la protection intégrale de vos échanges en s'affranchissant des serveurs tiers et des géants du web.
             </p>
@@ -3615,7 +3417,6 @@
             <ul class="about-features-list">
               <li><strong>Messagerie instantanée directe :</strong> Envoi instantané avec horodatage et accusés précis (envoyé, distribué, lu).</li>
               <li><strong>Notes vocales haute définition :</strong> Enregistrement avec pré-écoute, contrôle de vitesse de lecture et onde dynamique.</li>
-              <li><strong>Appels audio et vidéo chiffrés :</strong> Communications en direct de haute qualité propulsées par le protocole WebRTC.</li>
               <li><strong>Partage de médias optimisé :</strong> Photos, vidéos et documents avec compression automatique locale pour préserver la bande passante.</li>
               <li><strong>Discrétion renforcée :</strong> Rappel et suppression de messages pour tous en temps réel, masquage d'écran anti-regards indiscrets.</li>
             </ul>
@@ -3661,11 +3462,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1425" defer></script>
-    <script src="/js/idb-store.min.js?v=1425" defer></script>
-    <script src="/js/push-client.min.js?v=1425" defer></script>
-    <script src="/js/webrtc-call.min.js?v=1425" defer></script>
-    <script src="/js/app.min.js?v=1425" defer></script>
+    <script src="/socket.io/socket.io.js?v=1432" defer></script>
+    <script src="/js/idb-store.min.js?v=1432" defer></script>
+    <script src="/js/push-client.min.js?v=1432" defer></script>
+    <script src="/js/app.min.js?v=1432" defer></script>
   </body>
 
 </html>

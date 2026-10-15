@@ -69,7 +69,6 @@ async function buildMinifiedAssets() {
   // 2. Minify JS (Safe compression, mangle: false -> 100% exact identifier preservation)
   const jsFiles = [
     'js/app.js',
-    'js/webrtc-call.js',
     'js/idb-store.js',
     'js/push-client.js',
     'js/guided-tour.js',

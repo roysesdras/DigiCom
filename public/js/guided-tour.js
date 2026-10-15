@@ -52,7 +52,7 @@
       targetId: 'btn-push-toggle',
       icon: ICONS.notifications,
       title: 'Notifications Instantanées',
-      description: 'Activez la cloche en bas pour recevoir vos alertes de messages et appels même lorsque l\'application est fermée.',
+      description: 'Activez la cloche en bas pour recevoir vos alertes de messages même lorsque l\'application est fermée.',
       placement: 'top'
     },
     {

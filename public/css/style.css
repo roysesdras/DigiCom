@@ -4423,6 +4423,53 @@ input[type="search"] {
   100% { transform: scale(1); }
 }
 
+/* WhatsApp Floating Refresh-Chat Button (Positioned directly above Scroll-To-Bottom) */
+.btn-refresh-chat {
+  position: absolute;
+  right: 1.35rem;
+  bottom: 134px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #202c33;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #aebac1;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 30;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-refresh-chat:hover {
+  background: #2a3942;
+  color: #10b981;
+  transform: scale(1.08) translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+.btn-refresh-chat:active {
+  transform: scale(0.92);
+  transition: transform 0.08s ease;
+}
+
+.btn-refresh-chat.is-refreshing {
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.45);
+  pointer-events: none;
+}
+
+.btn-refresh-chat.is-refreshing svg {
+  animation: refreshSpin 0.75s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes refreshSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
 @media (max-width: 768px) {
   .bento-chat {
     background-size: 380px;
@@ -4430,6 +4477,12 @@ input[type="search"] {
   .btn-scroll-bottom {
     right: 0.85rem;
     bottom: 74px;
+    width: 38px;
+    height: 38px;
+  }
+  .btn-refresh-chat {
+    right: 0.85rem;
+    bottom: 122px;
     width: 38px;
     height: 38px;
   }

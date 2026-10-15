@@ -28,21 +28,23 @@ let state = {
   replyingTo: null,      // { id, senderName, previewText, type }
   editingMessage: null,  // { id, text }
   processedMsgIds: new Set(),
-  pinned: new Set(JSON.parse(localStorage.getItem('digicom_pinned') || '[]')),
-  archived: new Set(JSON.parse(localStorage.getItem('digicom_archived') || '[]'))
+  pinned: new Set(),
+  archived: new Set()
 };
 
 window.state = state;
 
 function savePinnedConversations() {
   try {
-    localStorage.setItem('digicom_pinned', JSON.stringify(Array.from(state.pinned)));
+    const key = state.user && state.user.id ? `digicom_pinned_${state.user.id}` : 'digicom_pinned';
+    localStorage.setItem(key, JSON.stringify(Array.from(state.pinned)));
   } catch (e) {}
 }
 
 function saveArchivedConversations() {
   try {
-    localStorage.setItem('digicom_archived', JSON.stringify(Array.from(state.archived)));
+    const key = state.user && state.user.id ? `digicom_archived_${state.user.id}` : 'digicom_archived';
+    localStorage.setItem(key, JSON.stringify(Array.from(state.archived)));
   } catch (e) {}
 }
 
@@ -318,7 +320,7 @@ async function triggerGuidedTour(force = false) {
   if (!force && localStorage.getItem('digicom_tour_done_v1') === 'true') return;
   try {
     if (typeof window.startDigiComTour !== 'function') {
-      await loadDynamicScript('/js/guided-tour.min.js?v=1406');
+      await loadDynamicScript('/js/guided-tour.min.js?v=1432');
     }
     if (typeof window.startDigiComTour === 'function') {
       window.startDigiComTour(force);
@@ -602,40 +604,42 @@ async function initAppInterface() {
   // 1. Instant Cache-First Local Storage Hydration (< 1ms, zero network wait)
   if (typeof localStorage !== 'undefined') {
     try {
-      const cachedContacts = localStorage.getItem('digicom_cached_contacts');
-      if (cachedContacts && (!state.contacts || state.contacts.length === 0)) {
-        state.contacts = JSON.parse(cachedContacts);
-      }
-      const cachedSalons = localStorage.getItem('digicom_cached_salons');
-      if (cachedSalons && (!state.salons || state.salons.length === 0)) {
-        state.salons = JSON.parse(cachedSalons);
+      // Clean up stale unscoped legacy caches immediately
+      localStorage.removeItem('digicom_cached_contacts');
+      localStorage.removeItem('digicom_cached_salons');
+
+      const uId = state.user && state.user.id;
+      if (uId) {
+        const uPinned = localStorage.getItem(`digicom_pinned_${uId}`);
+        if (uPinned) state.pinned = new Set(JSON.parse(uPinned));
+        const uArchived = localStorage.getItem(`digicom_archived_${uId}`);
+        if (uArchived) state.archived = new Set(JSON.parse(uArchived));
+
+        const cachedContacts = localStorage.getItem(`digicom_cached_contacts_${uId}`);
+        if (cachedContacts && (!state.contacts || state.contacts.length === 0)) {
+          state.contacts = JSON.parse(cachedContacts);
+        }
+        const cachedSalons = localStorage.getItem(`digicom_cached_salons_${uId}`);
+        if (cachedSalons && (!state.salons || state.salons.length === 0)) {
+          state.salons = JSON.parse(cachedSalons);
+        }
       }
     } catch (e) {}
   }
 
-  // 2. Render initial active tab immediately without waiting for server network
+  // If no cached contacts/salons in storage yet, fetch them from server before initial render
+  const hasLocalFeedData = (state.contacts && state.contacts.length > 0) || (state.salons && state.salons.length > 0);
+  if (!hasLocalFeedData) {
+    await Promise.all([
+      loadContacts().catch(() => {}),
+      loadSalons().catch(() => {})
+    ]);
+  }
+
+  // 2. Render initial active tab immediately
   await switchTab(state.activeTab || 'all');
 
-  // Check for incoming call deep link in URL params
   const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('openCall') === 'true' || urlParams.get('callerId')) {
-    const callerId = urlParams.get('callerId');
-    const callerName = urlParams.get('callerName') || 'Correspondant';
-    const callType = urlParams.get('callType') || 'audio';
-    const act = urlParams.get('action');
-
-    setTimeout(() => {
-      if (window.triggerIncomingCallUI) {
-        window.triggerIncomingCallUI({
-          callerId,
-          callerName,
-          callType,
-          autoAnswer: act === 'answer',
-          autoReject: act === 'reject'
-        });
-      }
-    }, 600);
-  }
 
   // 3. Instant restoration of active chat or URL deep links
   const coldSalon = urlParams.get('salon') || urlParams.get('salonId');
@@ -677,16 +681,23 @@ async function initAppInterface() {
     }
   }, 280);
 
-  // 4. Background Silent Server Sync (Stale-While-Revalidate - non-blocking)
-  Promise.all([
-    loadContacts().catch(() => {}),
-    loadSalons().catch(() => {})
-  ]).then(() => {
+  // 4. Background Silent Server Sync (Stale-While-Revalidate if local cache was already present)
+  if (hasLocalFeedData) {
+    Promise.all([
+      loadContacts().catch(() => {}),
+      loadSalons().catch(() => {})
+    ]).then(() => {
+      loadPendingContactRequests();
+      if (state.user && state.user.role === 'admin') {
+        loadSupportConversations().catch(() => {});
+      }
+    }).catch(() => {});
+  } else {
     loadPendingContactRequests();
     if (state.user && state.user.role === 'admin') {
       loadSupportConversations().catch(() => {});
     }
-  }).catch(() => {});
+  }
 
   // Mobile Viewport Scroll Lock & Dynamic --vh Height Protector for Chrome Standalone PWA
   function enforceViewportAlignment() {
@@ -1009,9 +1020,6 @@ function initSocket() {
     }
     if (state.salons && state.salons.length > 0) {
       state.salons.forEach(s => state.socket.emit('join_salon', s.id));
-    }
-    if (window.bindSocketWebRTC) {
-      window.bindSocketWebRTC(state.socket);
     }
     flushOutbox();
   });
@@ -2474,14 +2482,70 @@ function setupEventListeners() {
   const scrollBtn = document.getElementById('btn-scroll-bottom');
   const btnRefreshChat = document.getElementById('btn-refresh-chat');
 
-  if (btnRefreshChat) {
-    btnRefreshChat.addEventListener('click', () => {
+  // Floating Refresh-Chat Button & Universal Active Chat Synchronizer
+  async function refreshActiveChat() {
+    const btn = document.getElementById('btn-refresh-chat');
+    if (btn && btn.classList.contains('is-refreshing')) return;
+    if (btn) btn.classList.add('is-refreshing');
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+
+    try {
       if (state.activeContact) {
-        btnRefreshChat.style.transform = 'rotate(180deg)';
-        btnRefreshChat.style.transition = 'transform 0.4s ease';
-        setTimeout(() => { btnRefreshChat.style.transform = ''; }, 400);
-        loadDirectHistory(state.activeContact.id);
+        if (state.socket) {
+          state.socket.emit('enter_active_chat', { partnerId: state.activeContact.id });
+          state.socket.emit('mark_read', { senderId: state.activeContact.id });
+        }
+        await loadDirectHistory(state.activeContact.id);
+        if (typeof window.loadPinnedMessageForActiveChat === 'function') {
+          await window.loadPinnedMessageForActiveChat();
+        }
+        updateActiveContactStatus();
+        if (typeof window.showToast === 'function') {
+          window.showToast('Discussion actualisée', 'info');
+        }
+      } else if (state.activeSalon) {
+        if (state.socket) {
+          state.socket.emit('join_salon', state.activeSalon.id);
+          state.socket.emit('salon_mark_read', { salonId: state.activeSalon.id });
+        }
+        await loadSalonHistory(state.activeSalon.id);
+        if (typeof window.loadPinnedMessageForActiveChat === 'function') {
+          await window.loadPinnedMessageForActiveChat();
+        }
+        if (typeof window.showToast === 'function') {
+          window.showToast('Salon actualisé', 'info');
+        }
+      } else if (state.activeSupportSession) {
+        if (typeof loadSupportHistory === 'function') {
+          await loadSupportHistory(state.activeSupportSession);
+        }
+        if (typeof window.showToast === 'function') {
+          window.showToast('Discussion actualisée', 'info');
+        }
+      } else {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Aucune discussion active à actualiser', 'info');
+        }
       }
+    } catch (err) {
+      console.error('[-] Error in refreshActiveChat:', err);
+      if (typeof window.showToast === 'function') {
+        window.showToast('Erreur lors de l\'actualisation', 'error');
+      }
+    } finally {
+      if (btn) {
+        setTimeout(() => {
+          btn.classList.remove('is-refreshing');
+        }, 700);
+      }
+    }
+  }
+  window.refreshActiveChat = refreshActiveChat;
+
+  if (btnRefreshChat) {
+    btnRefreshChat.addEventListener('click', (e) => {
+      e.stopPropagation();
+      refreshActiveChat();
     });
   }
 
@@ -2947,33 +3011,6 @@ function setupEventListeners() {
         } catch (e) {}
       }
 
-      if (notifData.type === 'call_incoming' || notifData.callerId) {
-        const callerContactId = notifData.callerId || notifData.contactId || notifData.senderId;
-        if (callerContactId) {
-          try {
-            await navigateToTarget({ contactId: callerContactId });
-          } catch (e) {
-            console.warn('[-] Error navigating to caller contact:', e);
-          }
-        }
-        if (window.triggerIncomingCallUI) {
-          window.triggerIncomingCallUI({
-            callerId: callerContactId,
-            callerName: notifData.callerName || 'Correspondant',
-            callType: notifData.callType || 'audio',
-            autoAnswer: act === 'answer' || eventData.callAction === 'answer',
-            autoReject: act === 'reject' || eventData.callAction === 'reject'
-          });
-        }
-        return;
-      }
-
-      if (eventData.type === 'CALL_REJECTED_FROM_SW') {
-        if (window.cleanupWebRTCCall) {
-          window.cleanupWebRTCCall();
-        }
-        return;
-      }
 
       if (notifData.type === 'admin_announcement' || (targetUrl && targetUrl.includes('announcement'))) {
         if (window.showAdminAnnouncementModal) {
@@ -3936,10 +3973,20 @@ function setupEventListeners() {
         if (!res.ok) throw new Error(data.error || 'Erreur lors de l\'initialisation');
 
         state.user = data.user;
+        state.contacts = [];
+        state.salons = [];
+        state.directMessages = {};
+        state.activeContact = null;
+        state.activeSalon = null;
+        state.pinned = new Set();
+        state.archived = new Set();
         if (data.token) {
           localStorage.setItem('digicom_token', data.token);
         }
         localStorage.setItem('digicom_user', JSON.stringify(data.user));
+        if (window.digiStore) {
+          try { await window.digiStore.clearAllStores(); } catch (e) {}
+        }
 
         hideModals();
         initAppInterface();
@@ -3971,15 +4018,24 @@ function setupEventListeners() {
       if (!res.ok) throw new Error(data.error || 'Identifiants invalides');
 
       state.user = data.user;
+      state.contacts = [];
+      state.salons = [];
+      state.directMessages = {};
+      state.activeContact = null;
+      state.activeSalon = null;
+      state.supportMessages = {};
+      state.activeSupportSession = null;
+      state.pinned = new Set();
+      state.archived = new Set();
       if (data.token) {
         localStorage.setItem('digicom_token', data.token);
       }
       localStorage.setItem('digicom_user', JSON.stringify(data.user));
 
-      state.directMessages = {};
-      state.activeContact = null;
-      state.supportMessages = {};
-      state.activeSupportSession = null;
+      if (window.digiStore) {
+        try { await window.digiStore.clearAllStores(); } catch (e) {}
+      }
+
       hideModals();
       initAppInterface();
     } catch (err) {
@@ -4480,15 +4536,24 @@ function setupEventListeners() {
         }
 
         state.user = data.user;
+        state.contacts = [];
+        state.salons = [];
+        state.directMessages = {};
+        state.activeContact = null;
+        state.activeSalon = null;
+        state.supportMessages = {};
+        state.activeSupportSession = null;
+        state.pinned = new Set();
+        state.archived = new Set();
         if (data.token) {
           localStorage.setItem('digicom_token', data.token);
         }
         localStorage.setItem('digicom_user', JSON.stringify(data.user));
 
-        state.directMessages = {};
-        state.activeContact = null;
-        state.supportMessages = {};
-        state.activeSupportSession = null;
+        if (window.digiStore) {
+          try { await window.digiStore.clearAllStores(); } catch (e) {}
+        }
+
         hideModals();
         initAppInterface();
       } catch (err) {
@@ -4723,7 +4788,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1406';
+      script.src = '/js/admin-dashboard.min.js?v=1432';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -4772,10 +4837,20 @@ function setupEventListeners() {
       try {
         await authFetch('/api/logout', { method: 'POST' });
       } catch (e) {}
-      localStorage.removeItem('digicom_token');
-      localStorage.removeItem('digicom_user');
-      localStorage.removeItem('digicom_active_contact');
-      localStorage.removeItem('digicom_active_salon');
+
+      // Completely wipe all DigiCom storage keys to guarantee isolation
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('digicom_')) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+      } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+
       window.location.reload();
     });
   }
@@ -4792,14 +4867,7 @@ function setupEventListeners() {
     };
   }
 
-  const menuItemMeeting = document.getElementById('menu-item-meeting');
-  if (menuItemMeeting) {
-    menuItemMeeting.addEventListener('click', () => {
-      if (typeof startSalonMeeting === 'function') startSalonMeeting();
-      else if (window.startSalonMeeting) window.startSalonMeeting();
-      if (window.closeChatMoreMenu) window.closeChatMoreMenu();
-    });
-  }
+
 
   const menuItemFiles = document.getElementById('menu-item-files');
   if (menuItemFiles) {
@@ -4832,8 +4900,7 @@ function setupEventListeners() {
   const menuItemRefresh = document.getElementById('menu-item-refresh');
   if (menuItemRefresh) {
     menuItemRefresh.addEventListener('click', () => {
-      if (typeof refreshActiveChat === 'function') refreshActiveChat();
-      else if (window.refreshActiveChat) window.refreshActiveChat();
+      if (typeof window.refreshActiveChat === 'function') window.refreshActiveChat();
       if (window.closeChatMoreMenu) window.closeChatMoreMenu();
     });
   }
@@ -5440,9 +5507,10 @@ async function stopAndSendVoiceRecording() {
 }
 
 async function loadContacts() {
-  if ((!state.contacts || state.contacts.length === 0) && typeof localStorage !== 'undefined') {
+  const uId = state.user && state.user.id;
+  if ((!state.contacts || state.contacts.length === 0) && typeof localStorage !== 'undefined' && uId) {
     try {
-      const cached = localStorage.getItem('digicom_cached_contacts');
+      const cached = localStorage.getItem(`digicom_cached_contacts_${uId}`);
       if (cached) state.contacts = JSON.parse(cached);
     } catch (e) {}
   }
@@ -5451,14 +5519,14 @@ async function loadContacts() {
     if (res.ok) {
       const data = await res.json();
       state.contacts = data.contacts || [];
-      if (typeof localStorage !== 'undefined') {
-        try { localStorage.setItem('digicom_cached_contacts', JSON.stringify(state.contacts)); } catch (e) {}
+      if (typeof localStorage !== 'undefined' && uId) {
+        try { localStorage.setItem(`digicom_cached_contacts_${uId}`, JSON.stringify(state.contacts)); } catch (e) {}
       }
       if (window.digiStore) {
-        window.digiStore.saveContacts(state.contacts).catch(() => {});
+        window.digiStore.saveContacts(uId, state.contacts).catch(() => {});
       }
     } else if (window.digiStore) {
-      state.contacts = await window.digiStore.getContacts();
+      state.contacts = await window.digiStore.getContacts(uId);
     }
   } catch (err) {
     if (err.name !== 'AbortError') {
@@ -5466,7 +5534,7 @@ async function loadContacts() {
     }
     if (window.digiStore) {
       try {
-        state.contacts = await window.digiStore.getContacts();
+        state.contacts = await window.digiStore.getContacts(uId);
       } catch (e) {}
     }
   }
@@ -5595,7 +5663,7 @@ async function renderMyQrCode() {
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';
     try {
-      await loadDynamicScript('/js/qrcode.min.js?v=1406');
+      await loadDynamicScript('/js/qrcode.min.js?v=1432');
     } catch (e) {
       console.warn('[-] Unable to load QR code engine:', e);
       qrBox.innerHTML = '<div style="color:#ef4444;font-size:0.85rem;padding:20px;">Erreur de chargement du QR Code</div>';
@@ -6330,7 +6398,6 @@ window.openAvatarPreviewDialog = function(name, url, initial, type, id, e) {
   const imgEl = document.getElementById('avatar-dialog-img');
   const fallbackEl = document.getElementById('avatar-dialog-fallback');
   const btnChat = document.getElementById('avatar-action-chat');
-  const btnCall = document.getElementById('avatar-action-call');
 
   if (!dialog) return;
 
@@ -6370,22 +6437,6 @@ window.openAvatarPreviewDialog = function(name, url, initial, type, id, e) {
     };
   }
 
-  // Action Appel Audio
-  if (btnCall) {
-    if (type === 'contact') {
-      btnCall.style.display = 'flex';
-      btnCall.onclick = () => {
-        window.closeAvatarPreviewDialog();
-        const c = (state.contacts || []).find(item => String(item.id) === String(id));
-        if (c) selectContact(c);
-        setTimeout(() => {
-          if (typeof startAudioCall === 'function') startAudioCall();
-        }, 320);
-      };
-    } else {
-      btnCall.style.display = 'none';
-    }
-  }
 
   dialog.style.display = 'flex';
   if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
@@ -7045,6 +7096,11 @@ function showEmptyFeed(show, text = 'Choisissez un contact dans la liste pour d�
   } else {
     if (composer) composer.style.display = 'block';
   }
+
+  const btnRefreshChat = document.getElementById('btn-refresh-chat');
+  if (btnRefreshChat) {
+    btnRefreshChat.style.display = show ? 'none' : 'flex';
+  }
 }
 
 function selectContact(contact) {
@@ -7132,17 +7188,15 @@ function selectContact(contact) {
     window.restoreActiveDraft();
   }
 
-  // Show composer and 1-on-1 call actions
+  // Show composer
   const composer = document.getElementById('chat-input-area');
   if (composer) composer.style.display = 'block';
-  const callActions = document.getElementById('chat-header-call-actions');
-  if (callActions) callActions.style.display = 'flex';
 
   // Strictly hide all Salon-specific tools in 1-on-1 private chat
   const btnCreatePoll = document.getElementById('btn-create-poll');
   if (btnCreatePoll) btnCreatePoll.style.display = 'none';
 
-  ['menu-item-meeting', 'menu-item-files', 'menu-item-members', 'menu-item-salon-tasks', 'menu-item-salon-broadcast', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
+  ['menu-item-files', 'menu-item-members', 'menu-item-salon-tasks', 'menu-item-salon-broadcast', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -7154,6 +7208,8 @@ function selectContact(contact) {
   });
 
   renderContactsList();
+  const btnRefreshChat = document.getElementById('btn-refresh-chat');
+  if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
   loadDirectHistory(contact.id);
   loadPinnedMessageForActiveChat();
 }
@@ -8666,19 +8722,11 @@ function createMessageRowElement(msg, isSos = false) {
       </div>
     `;
   } else if (parsedContent && parsedContent.type === 'meeting') {
-    const roomName = parsedContent.roomName || `DigiCom_Salon_${msg.receiverId || msg.receiver_id}`;
     const startedBy = parsedContent.startedBy || msg.senderName || 'un membre';
     bodyHtml = `
-      <div class="meeting-card" style="display:flex; flex-direction:column; gap:8px; padding:6px 0;">
-        <div style="font-weight:700; font-size:0.9rem; color:#ffffff;">Réunion vidéo de Salon</div>
-        <div style="font-size:0.8rem; color:rgba(255,255,255,0.7);">Démarrée par ${escapeHtml(startedBy)}</div>
-        <button type="button" class="btn-join-salon-meeting-card" onclick="window.joinJitsiSalonMeeting('${escapeHtml(roomName)}')" style="background:rgba(16,185,129,0.2); border:1px solid rgba(16,185,129,0.4); color:#10b981; padding:8px 14px; border-radius:8px; font-size:0.82rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:6px; margin-top:4px;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="23 7 16 12 23 17 23 7"></polygon>
-            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-          </svg>
-          Rejoindre la réunion
-        </button>
+      <div class="meeting-card" style="display:flex; flex-direction:column; gap:4px; padding:6px 0;">
+        <div style="font-weight:600; font-size:0.85rem; color:#94a3b8;">Réunion vidéo de Salon (Désactivée)</div>
+        <div style="font-size:0.75rem; color:rgba(255,255,255,0.5);">Historique • Lancé par ${escapeHtml(startedBy)}</div>
       </div>
     `;
   } else if (parsedContent && (parsedContent.type === 'call_log' || (parsedContent.text && typeof parsedContent.text === 'string' && parsedContent.text.includes('"type":"call_log"')))) {
@@ -8741,13 +8789,6 @@ function createMessageRowElement(msg, isSos = false) {
               <span>${escapeHtml(subText)}</span>
             </div>
           </div>
-        </div>
-        <button type="button" class="btn-chat-callback" onclick="event.stopPropagation(); window.startAudioCall();" title="Rappeler" aria-label="Rappeler">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
-          </svg>
-          <span>Rappeler</span>
-        </button>
       </div>
     `;
   } else if (parsedContent && parsedContent.type === 'direct_contract_card') {
@@ -10341,6 +10382,8 @@ window.openSupportConversationBySenderId = async function(senderId) {
   state.activeSupportSession = senderId;
   state.activeContact = null;
   state.activeSalon = null;
+  const btnRefreshChat = document.getElementById('btn-refresh-chat');
+  if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
   openMobileChat();
 
   const mainChat = document.getElementById('main-chat');
@@ -10916,9 +10959,10 @@ function renderSalonMembersChecklist() {
 }
 
 async function loadSalons() {
-  if ((!state.salons || state.salons.length === 0) && typeof localStorage !== 'undefined') {
+  const uId = state.user && state.user.id;
+  if ((!state.salons || state.salons.length === 0) && typeof localStorage !== 'undefined' && uId) {
     try {
-      const cached = localStorage.getItem('digicom_cached_salons');
+      const cached = localStorage.getItem(`digicom_cached_salons_${uId}`);
       if (cached) state.salons = JSON.parse(cached);
     } catch (e) {}
   }
@@ -10927,8 +10971,8 @@ async function loadSalons() {
     if (res.ok) {
       const data = await res.json();
       state.salons = data.salons || [];
-      if (typeof localStorage !== 'undefined') {
-        try { localStorage.setItem('digicom_cached_salons', JSON.stringify(state.salons)); } catch (e) {}
+      if (typeof localStorage !== 'undefined' && uId) {
+        try { localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons)); } catch (e) {}
       }
       const newSalonCounts = {};
       state.salons.forEach(s => {
@@ -11120,18 +11164,16 @@ async function selectSalon(salon) {
     window.restoreActiveDraft();
   }
 
-  // Show composer and hide 1-on-1 call buttons (calls are 1-to-1)
+  // Show composer
   const composer = document.getElementById('chat-input-area');
   if (composer) composer.style.display = 'block';
-  const callActions = document.getElementById('chat-header-call-actions');
-  if (callActions) callActions.style.display = 'none';
 
   // Show poll button in composer
   const btnCreatePoll = document.getElementById('btn-create-poll');
   if (btnCreatePoll) btnCreatePoll.style.display = 'flex';
 
   // Show Salon items in 3-dots options menu
-  ['menu-item-meeting', 'menu-item-files', 'menu-item-members', 'menu-item-salon-tasks', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
+  ['menu-item-files', 'menu-item-members', 'menu-item-salon-tasks', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'flex';
   });
@@ -11150,6 +11192,8 @@ async function selectSalon(salon) {
   if (feed) feed.innerHTML = '';
 
   renderSalonsList();
+  const btnRefreshChat = document.getElementById('btn-refresh-chat');
+  if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
   await loadSalonHistory(salon.id);
 
   // Check member role, broadcast mode & mentions cache
@@ -12067,78 +12111,7 @@ if (activeContactHeaderUser) {
 // COLLABORATIVE SALON EXTENSIONS
 // ==========================================
 
-// 1. Salon Jitsi Meeting
-window.joinJitsiSalonMeeting = async function(roomName) {
-  if (typeof window.startJitsiCall === 'function') {
-    window.startJitsiCall(roomName, 'video');
-  } else {
-    const incomingModal = document.getElementById('call-incoming-modal');
-    const activeModal = document.getElementById('active-call-modal');
-    const container = document.getElementById('jitsi-container');
-    if (incomingModal) incomingModal.style.display = 'none';
-    if (activeModal) activeModal.style.display = 'flex';
-    if (container) {
-      if (typeof JitsiMeetExternalAPI === 'undefined' && typeof window.loadJitsiScript === 'function') {
-        container.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:0.95rem;gap:12px;"><div class="inline-spinner" style="width:28px;height:28px;border:3px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;"></div><span>Connexion à la réunion...</span></div>';
-        try {
-          await window.loadJitsiScript();
-        } catch (e) {
-          alert('Module Jitsi Meet indisponible sur le serveur.');
-          if (activeModal) activeModal.style.display = 'none';
-          return;
-        }
-      }
-      if (typeof JitsiMeetExternalAPI !== 'undefined') {
-        container.innerHTML = '';
-        const domain = 'meet.digiroys.com';
-        const myAvatarUrl = (state.user) ? (state.user.avatar_url || state.user.avatarUrl) : null;
-        const fullAvatarUrl = myAvatarUrl ? (myAvatarUrl.startsWith('http') ? myAvatarUrl : window.location.origin + myAvatarUrl) : undefined;
-        const options = {
-          roomName: roomName,
-          width: '100%',
-          height: '100%',
-          parentNode: container,
-          userInfo: {
-            displayName: myDisplayName,
-            avatarURL: fullAvatarUrl
-          },
-          configOverwrite: {
-            prejoinPageEnabled: false,
-            disableThirdPartyRequests: true,
-            enableWelcomePage: false,
-            enableClosePage: false
-          },
-          interfaceConfigOverwrite: {
-            SHOW_JITSI_WATERMARK: false,
-            MOBILE_APP_PROMO: false
-          }
-        };
-        const api = new JitsiMeetExternalAPI(domain, options);
-        api.addEventListener('videoConferenceLeft', () => {
-          try { api.dispose(); } catch(e) {}
-          if (activeModal) activeModal.style.display = 'none';
-        });
-      }
-    }
-  }
-};
 
-async function startSalonMeeting() {
-  if (!state.activeSalon) return;
-  const salonId = state.activeSalon.id;
-  try {
-    const res = await authFetch(`/api/salons/${salonId}/meeting/start`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
-    const data = await res.json();
-    if (data.success && data.roomName) {
-      window.joinJitsiSalonMeeting(data.roomName);
-    }
-  } catch (e) {
-    console.error('[-] Error starting salon meeting:', e);
-  }
-}
 
 // 2. Salon Files Drawer
 async function openSalonFilesDrawer() {
@@ -12288,7 +12261,6 @@ window.submitPollVote = async function(pollId, optionIndex) {
 };
 
 // Global Window Exports for Collaborative Salon Helpers
-window.startSalonMeeting = startSalonMeeting;
 window.openSalonFilesDrawer = openSalonFilesDrawer;
 window.closeSalonFilesDrawer = closeSalonFilesDrawer;
 window.openCreatePollModal = function() {
@@ -12367,14 +12339,7 @@ document.addEventListener('click', (e) => {
 // FEATURE INFO EXPLANATORY POPUP (ZERO EMOJIS, CLEAN GLASSMORPHISM)
 // ==========================================
 window.FEATURE_EXPLANATIONS = {
-  meeting: {
-    title: "Réunion vidéo du salon",
-    badge: "Salon • Visioconférence",
-    desc: "Permet de démarrer une visioconférence instantanée et sécurisée sans aucun lien externe. Tous les membres du salon peuvent s'y joindre d'un simple clic pour discuter en direct avec voix, caméra et partage d'écran.",
-    action: () => {
-      if (typeof window.startSalonMeeting === 'function') window.startSalonMeeting();
-    }
-  },
+
   files: {
     title: "Documents & Fichiers du salon",
     badge: "Salon • Médias partagés",
@@ -12641,12 +12606,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Bind Collaborative UI Buttons
-const btnSalonMeeting = document.getElementById('btn-start-salon-meeting');
-if (btnSalonMeeting) {
-  btnSalonMeeting.onclick = startSalonMeeting;
-  btnSalonMeeting.ontouchend = (e) => { e.preventDefault(); startSalonMeeting(); };
-}
+
 
 const btnSalonFiles = document.getElementById('btn-toggle-salon-files');
 if (btnSalonFiles) {
@@ -14047,7 +14007,7 @@ window.openSalonDecisionsModal = openSalonDecisionsModal;
 window.openSalonCaisseModal = openSalonCaisseModal;
 window.openSalonFilesDrawer = openSalonFilesDrawer;
 window.openSalonInfoModal = openSalonInfoModal;
-window.startSalonMeeting = startSalonMeeting;
+
 
 // ==================== DIRECT 1-ON-1 COLLABORATIVE MODULES ====================
 

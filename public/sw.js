@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1425';
+const CACHE_NAME = 'digicom-pwa-v1432';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -12,7 +12,6 @@ const ASSETS_TO_CACHE = [
   '/js/qrcode.min.js',
   '/js/idb-store.min.js',
   '/js/push-client.min.js',
-  '/js/webrtc-call.min.js',
   '/js/guided-tour.min.js',
   '/js/app.min.js',
   '/img/bubble.webp',
@@ -259,14 +258,10 @@ self.addEventListener('push', (event) => {
 
   const payloadData = data.data || {};
   let notifTag = 'digicom-general';
-  const isCall = payloadData.type === 'call_incoming' || payloadData.callerId;
   const isAnnouncement = payloadData.type === 'admin_announcement';
 
   if (data.tag) {
     notifTag = data.tag;
-  } else if (isCall) {
-    const callerKey = payloadData.callerId || payloadData.contactId || payloadData.senderId || 'call';
-    notifTag = 'digicom-call-' + callerKey;
   } else if (isAnnouncement) {
     notifTag = 'digicom-announcement-' + (payloadData.announcementId || Date.now());
   } else if (payloadData.salonId || data.salonId) {
@@ -343,14 +338,11 @@ self.addEventListener('push', (event) => {
       body: finalBody,
       icon: new URL(data.icon || '/img/logos_notif.png', self.location.origin).href,
       badge: new URL(data.badge || '/img/badge-72.png', self.location.origin).href,
-      vibrate: isCall
-        ? [1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000, 500, 1000]
-        : (isAnnouncement ? [300, 150, 300] : [200, 100, 200]),
+      vibrate: isAnnouncement ? [300, 150, 300] : [200, 100, 200],
       data: {
         url: payloadData.url || data.url || '/',
         salonId: payloadData.salonId || data.salonId || null,
-        contactId: payloadData.contactId || payloadData.senderId || payloadData.callerId || data.contactId || null,
-        callerId: payloadData.callerId || null,
+        contactId: payloadData.contactId || payloadData.senderId || data.contactId || null,
         messageId: payloadData.messageId || data.messageId || null,
         channel: payloadData.channel || data.channel || null,
         count: messageCount,
@@ -359,14 +351,11 @@ self.addEventListener('push', (event) => {
       },
       tag: notifTag,
       renotify: true,
-      requireInteraction: isCall ? true : false,
+      requireInteraction: false,
       priority: 'high',
       silent: false,
       timestamp: Date.now(),
-      actions: isCall ? [
-        { action: 'answer', title: 'Décrocher' },
-        { action: 'reject', title: 'Refuser' }
-      ] : [
+      actions: [
         { action: 'reply', title: 'Répondre', type: 'text', placeholder: 'Écrire une réponse...' },
         { action: 'mark_read', title: 'Marquer lu' }
       ]
@@ -479,41 +468,12 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  // 3. Reject Call directly from notification button without opening app
-  if (action === 'reject') {
-    const callerId = notifData.callerId || notifData.contactId || notifData.senderId;
-    event.waitUntil((async () => {
-      try {
-        if (callerId) {
-          await fetch('/api/calls/reject', {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ callerId })
-          });
-        }
-        const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        for (const client of windowClients) {
-          try { client.postMessage({ type: 'CALL_REJECTED_FROM_SW', callerId }); } catch (e) {}
-        }
-      } catch (err) {
-        console.error('[-] SW Call Reject error:', err);
-      }
-    })());
-    return;
-  }
-
   let targetPath = '/';
   const msgParam = notifData.messageId ? `&msg=${encodeURIComponent(notifData.messageId)}` : '';
   const focusParam = (action === 'reply') ? '&focus=1' : '';
-
-  const isIncomingCall = Boolean(notifData.type === 'call_incoming' || notifData.callerId);
-  const activeCallerId = isIncomingCall ? (notifData.callerId || notifData.contactId || notifData.senderId) : null;
   const activeContactId = notifData.contactId || notifData.senderId || null;
 
-  if (isIncomingCall && activeCallerId) {
-    targetPath = `/?contact=${encodeURIComponent(activeCallerId)}&openCall=true&callerId=${encodeURIComponent(activeCallerId)}&callerName=${encodeURIComponent(notifData.callerName || '')}&callType=${encodeURIComponent(notifData.callType || 'audio')}&action=${encodeURIComponent(action || '')}`;
-  } else if (notifData.openRequests || notifData.type === 'contact_request') {
+  if (notifData.openRequests || notifData.type === 'contact_request') {
     targetPath = '/?openRequests=true';
   } else if (notifData.salonId) {
     targetPath = `/?salon=${encodeURIComponent(notifData.salonId)}${msgParam}${focusParam}`;
@@ -738,18 +698,5 @@ self.addEventListener('message', (event) => {
       setTimeout(sweepNotifications, 300);
       setTimeout(sweepNotifications, 800);
     })());
-  } else if (event.data.type === 'DISMISS_CALL_NOTIFICATIONS') {
-    event.waitUntil(
-      self.registration.getNotifications().then((notifications) => {
-        if (!notifications || notifications.length === 0) return;
-        notifications.forEach((notif) => {
-          const tag = notif.tag || '';
-          const d = notif.data || {};
-          if (tag.includes('call') || d.type === 'call_incoming' || d.callerId) {
-            notif.close();
-          }
-        });
-      }).catch(() => {})
-    );
   }
 });

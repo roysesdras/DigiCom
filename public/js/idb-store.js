@@ -53,26 +53,35 @@ class DigiStore {
   }
 
   // --- CONTACTS METHODS ---
-  async saveContacts(contactsList) {
+  async saveContacts(arg1, arg2) {
     if (!this.db) await this.init();
+    const currentUserId = arg2 ? arg1 : null;
+    const contactsList = arg2 || arg1 || [];
     return new Promise((resolve, reject) => {
       const tx = this.db.transaction('contacts', 'readwrite');
       const store = tx.objectStore('contacts');
+      // Wipe stale contacts so previous accounts never bleed over
+      store.clear();
       contactsList.forEach(contact => {
-        store.put(contact);
+        store.put({ ...contact, _ownerUserId: currentUserId ? String(currentUserId) : null });
       });
       tx.oncomplete = () => resolve(true);
       tx.onerror = (e) => reject(e.target.error);
     });
   }
 
-  async getContacts() {
+  async getContacts(currentUserId = null) {
     if (!this.db) await this.init();
     return new Promise((resolve, reject) => {
       const tx = this.db.transaction('contacts', 'readonly');
       const store = tx.objectStore('contacts');
       const request = store.getAll();
-      request.onsuccess = () => resolve(request.result || []);
+      request.onsuccess = () => {
+        const allContacts = request.result || [];
+        if (!currentUserId) return resolve(allContacts);
+        const filtered = allContacts.filter(c => !c._ownerUserId || String(c._ownerUserId) === String(currentUserId));
+        resolve(filtered);
+      };
       request.onerror = (e) => reject(e.target.error);
     });
   }
