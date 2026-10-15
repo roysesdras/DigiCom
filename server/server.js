@@ -454,12 +454,37 @@ app.get('/uploads/:filename', async (req, res) => {
   }
 
   if (fs.existsSync(localFile)) {
+    // If WebM voice note, check and auto-repair duplicate 0x1A glitch if present on disk
+    if (ext === '.webm') {
+      try {
+        const headerBuf = Buffer.alloc(4);
+        const fd = fs.openSync(localFile, 'r');
+        fs.readSync(fd, headerBuf, 0, 4, 0);
+        fs.closeSync(fd);
+        if (headerBuf[0] === 0x1a && headerBuf[1] === 0x1a && headerBuf[2] === 0x45 && headerBuf[3] === 0xdf) {
+          const rawBuf = fs.readFileSync(localFile);
+          fs.writeFileSync(localFile, rawBuf.subarray(1));
+          logger.info('UPLOAD', `Repaired duplicated 0x1A WebM header in: ${fileName}`);
+        }
+      } catch (err) {}
+    }
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (fileName.toLowerCase().includes('avatar')) {
       res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
     } else {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     }
+
+    // Explicit audio content-type for voice notes to avoid mobile WebKit/Chromium audio rejection
+    if (ext === '.webm' && fileName.toLowerCase().includes('voice_')) {
+      res.setHeader('Content-Type', 'audio/webm');
+    } else if (ext === '.m4a' || (ext === '.mp4' && fileName.toLowerCase().includes('voice_'))) {
+      res.setHeader('Content-Type', 'audio/mp4');
+    } else if (ext === '.ogg' && fileName.toLowerCase().includes('voice_')) {
+      res.setHeader('Content-Type', 'audio/ogg');
+    }
+
     if (!safeInlineExts.includes(ext)) {
       res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/["\r\n]/g, '')}"`);
     }
@@ -4377,6 +4402,11 @@ function verifyFileMagicBytes(filePath, ext) {
     if (ext === '.pdf') {
       return buffer.toString('ascii', 0, 4) === '%PDF';
     }
+    if (ext === '.webm') {
+      // Standard WebM EBML ID is 0x1A 0x45 0xDF 0xA3, or duplicate 0x1A glitch from Chromium MediaRecorder
+      return (buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3) ||
+             (buffer[0] === 0x1A && buffer[1] === 0x1A && buffer[2] === 0x45 && buffer[3] === 0xDF);
+    }
     return true;
   } catch (e) {
     return false;
@@ -4444,6 +4474,21 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
       return res.status(400).json({
         error: 'Signature de fichier invalide. Le contenu du fichier ne correspond pas à son extension.'
       });
+    }
+
+    // Auto-repair duplicate 0x1A header byte glitch from Chromium/Android MediaRecorder slice boundary
+    if (ext === '.webm') {
+      try {
+        const headerBuf = Buffer.alloc(4);
+        const fd = fs.openSync(req.file.path, 'r');
+        fs.readSync(fd, headerBuf, 0, 4, 0);
+        fs.closeSync(fd);
+        if (headerBuf[0] === 0x1a && headerBuf[1] === 0x1a && headerBuf[2] === 0x45 && headerBuf[3] === 0xdf) {
+          const rawBuf = fs.readFileSync(req.file.path);
+          fs.writeFileSync(req.file.path, rawBuf.subarray(1));
+          logger.info('UPLOAD', `Auto-repaired duplicated 0x1A header byte in uploaded WebM: ${req.file.filename}`);
+        }
+      } catch (e) {}
     }
 
     // Guest support strict restrictions (photos & voice notes only, max 10MB)
@@ -4813,7 +4858,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
         senderName: senderName,
         messageId: messageRecord.id
       }
-    }, { suppressIfActiveInChat: true, senderId: senderId }).catch(err => console.error('[-] Push error for private message:', err));
+    }).catch(err => console.error('[-] Push error for private message:', err));
 
   return { success: true, messageRecord };
 }
@@ -4920,7 +4965,7 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
   }
 
   for (const member of salonMembers) {
-    if (member.id !== senderId && !activeMemberIds.includes(member.id)) {
+    if (member.id !== senderId) {
       let salonAvatar = (salonRecord && salonRecord.avatar_url) ? salonRecord.avatar_url : '/img/logos_notif.png';
       if (salonAvatar.endsWith('.webp')) {
         const candidatePng = salonAvatar.replace(/\.webp$/, '.png');
@@ -4946,7 +4991,7 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
           senderName: senderName,
           messageId: messageRecord.id
         }
-      }, { suppressIfActiveInChat: true, salonId: salonId }).catch(err => console.error('[-] Push error for salon message:', err));
+      }).catch(err => console.error('[-] Push error for salon message:', err));
     }
   }
 
@@ -5784,24 +5829,34 @@ async function checkScheduledMeetingReminders() {
         const meetingTitle = r.meetingData.title || 'Réunion';
         const members = await db.getSalonMembers(r.salonId);
 
-        // Diffuser l'alerte socket
+        const isNow = (r.type === 'now');
+        const notifTitle = isNow
+          ? `🔔 C'est l'heure : ${salonName}`
+          : `⏰ Rappel Réunion : ${salonName}`;
+        const notifBody = isNow
+          ? `La réunion "${meetingTitle}" commence maintenant ! Cliquez pour rejoindre.`
+          : `La réunion "${meetingTitle}" démarre dans 15 minutes !`;
+
+        // Diffuser l'alerte socket en direct dans le salon
         io.to(`salon_${r.salonId}`).emit('salon_meeting_reminder', {
           salonId: r.salonId,
           salonName,
-          meetingData: r.meetingData
+          meetingData: r.meetingData,
+          isNow
         });
 
-        // Push 15 min avant la réunion
+        // Notifications Push à tous les membres du salon
         for (const m of members) {
           io.to(`user_${m.id}`).emit('salon_meeting_reminder', {
             salonId: r.salonId,
             salonName,
-            meetingData: r.meetingData
+            meetingData: r.meetingData,
+            isNow
           });
 
           pushService.sendNotificationToUser(m.id, {
-            title: `⏰ Rappel Réunion : ${salonName}`,
-            body: `La réunion "${meetingTitle}" démarre dans 15 minutes !`,
+            title: notifTitle,
+            body: notifBody,
             icon: '/img/icon-192.png',
             badge: '/img/icon-192.png',
             data: {
@@ -5821,9 +5876,9 @@ async function checkScheduledMeetingReminders() {
   }
 }
 
-// Vérification des rappels de réunion toutes les 60 secondes
-setTimeout(checkScheduledMeetingReminders, 12000);
-setInterval(checkScheduledMeetingReminders, 60 * 1000);
+// Vérification continue des rappels de réunion toutes les 20 secondes
+setTimeout(checkScheduledMeetingReminders, 4000);
+setInterval(checkScheduledMeetingReminders, 20 * 1000);
 
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;

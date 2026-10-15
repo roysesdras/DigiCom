@@ -453,7 +453,7 @@ async function triggerGuidedTour(force = false) {
   if (!force && localStorage.getItem('digicom_tour_done_v1') === 'true') return;
   try {
     if (typeof window.startDigiComTour !== 'function') {
-      await loadDynamicScript('/js/guided-tour.min.js?v=1435');
+      await loadDynamicScript('/js/guided-tour.min.js?v=1448');
     }
     if (typeof window.startDigiComTour === 'function') {
       window.startDigiComTour(force);
@@ -5172,7 +5172,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1435';
+      script.src = '/js/admin-dashboard.min.js?v=1448';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -5825,9 +5825,17 @@ async function stopAndSendVoiceRecording() {
     const audioBlob = await new Promise((resolve, reject) => {
       if (!mediaRecorder) return reject(new Error('MediaRecorder non initialisé'));
 
-      mediaRecorder.onstop = () => {
+      mediaRecorder.onstop = async () => {
         const mimeType = mediaRecorder.mimeType || 'audio/webm';
-        const blob = new Blob(recordedAudioChunks, { type: mimeType });
+        let blob = new Blob(recordedAudioChunks, { type: mimeType });
+        try {
+          const sliceHeader = await blob.slice(0, 4).arrayBuffer();
+          const u8 = new Uint8Array(sliceHeader);
+          if (u8[0] === 0x1a && u8[1] === 0x1a && u8[2] === 0x45 && u8[3] === 0xdf) {
+            blob = blob.slice(1, blob.size, mimeType);
+            console.log('[+] Client-side auto-repaired duplicated 0x1A WebM header');
+          }
+        } catch (e) { }
         resolve(blob);
       };
 
@@ -6047,7 +6055,7 @@ async function renderMyQrCode() {
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';
     try {
-      await loadDynamicScript('/js/qrcode.min.js?v=1435');
+      await loadDynamicScript('/js/qrcode.min.js?v=1448');
     } catch (e) {
       console.warn('[-] Unable to load QR code engine:', e);
       qrBox.innerHTML = '<div style="color:#ef4444;font-size:0.85rem;padding:20px;">Erreur de chargement du QR Code</div>';
@@ -9060,6 +9068,7 @@ function createMessageRowElement(msg, isSos = false) {
           onloadedmetadata="var d = (isFinite(this.duration) && this.duration > 0) ? this.duration : parseFloat(this.dataset.duration || 0); if(d > 0){ var el=document.getElementById('time_${audioId}'); if(el) el.textContent = '0:00 / ' + formatDuration(d); }"
           ontimeupdate="updateAudioProgress('${audioId}')"
           onended="resetAudioPlayback('${audioId}')">
+          <source src="${escapedUrl}" type="${escapedUrl.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm'}">
         </audio>
         
         <div class="voice-avatar-wrapper" title="${escapeHtml(senderInfo.name)}">
@@ -10002,6 +10011,9 @@ window.toggleAudioPlay = async function (audioId) {
     });
 
     try {
+      if (audio.error || !audio.currentSrc || (typeof HTMLMediaElement !== 'undefined' && audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE)) {
+        audio.load();
+      }
       await audio.play();
       if (playIcon) playIcon.style.display = 'none';
       if (pauseIcon) pauseIcon.style.display = 'block';
@@ -10016,6 +10028,41 @@ window.toggleAudioPlay = async function (audioId) {
         updateAudioProgress(audioId);
       }, 80);
     } catch (err) {
+      if (err.name === 'NotSupportedError' || audio.error) {
+        try {
+          const audioUrl = audio.currentSrc || audio.src;
+          if (audioUrl && !audio._blobFallbackAttempted) {
+            audio._blobFallbackAttempted = true;
+            console.log('[+] Attempting Blob fallback playback for:', audioUrl);
+            const res = await fetch(audioUrl);
+            const arrayBuf = await res.arrayBuffer();
+            let u8 = new Uint8Array(arrayBuf);
+            if (u8[0] === 0x1a && u8[1] === 0x1a && u8[2] === 0x45 && u8[3] === 0xdf) {
+              u8 = u8.subarray(1);
+            }
+            const mime = audioUrl.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
+            const fixedBlob = new Blob([u8], { type: mime });
+            const blobUrl = URL.createObjectURL(fixedBlob);
+            audio.src = blobUrl;
+            audio.load();
+            await audio.play();
+            if (playIcon) playIcon.style.display = 'none';
+            if (pauseIcon) pauseIcon.style.display = 'block';
+
+            clearInterval(audio._progressInterval);
+            audio._progressInterval = setInterval(() => {
+              if (audio.paused || audio.ended) {
+                clearInterval(audio._progressInterval);
+                return;
+              }
+              updateAudioProgress(audioId);
+            }, 80);
+            return;
+          }
+        } catch (fallbackErr) {
+          console.warn('Audio fallback playback error:', fallbackErr);
+        }
+      }
       console.warn('Native HTML5 audio playback error:', err);
     }
   } else {
