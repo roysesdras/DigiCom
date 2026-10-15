@@ -38,17 +38,150 @@ function savePinnedConversations() {
   try {
     const key = state.user && state.user.id ? `digicom_pinned_${state.user.id}` : 'digicom_pinned';
     localStorage.setItem(key, JSON.stringify(Array.from(state.pinned)));
-  } catch (e) {}
+  } catch (e) { }
 }
 
 function saveArchivedConversations() {
   try {
     const key = state.user && state.user.id ? `digicom_archived_${state.user.id}` : 'digicom_archived';
     localStorage.setItem(key, JSON.stringify(Array.from(state.archived)));
-  } catch (e) {}
+  } catch (e) { }
 }
 
-window.autoResizeInput = function(el) {
+function formatMeetingDateFr(isoStr) {
+  if (!isoStr) return '';
+  try {
+    const d = new Date(isoStr);
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    const timeStr = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    if (isToday) {
+      return `Aujourd'hui à ${timeStr}`;
+    }
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    if (d.toDateString() === tomorrow.toDateString()) {
+      return `Demain à ${timeStr}`;
+    }
+    return d.toLocaleString('fr-FR', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (e) {
+    return isoStr;
+  }
+}
+window.formatMeetingDateFr = formatMeetingDateFr;
+
+function buildMeetingCardHtml(mData, msgId, salonId) {
+  if (!mData) return '';
+  const startedBy = mData.startedBy || 'un membre';
+  const endedBy = mData.endedBy ? `par ${escapeHtml(mData.endedBy)}` : '';
+  const roomName = mData.roomName || (state.activeSalon ? `DigiCom_Salon_${state.activeSalon.id}` : '');
+  const cleanRoom = escapeHtml(roomName);
+  const cleanSalonId = escapeHtml(salonId || (state.activeSalon ? state.activeSalon.id : ''));
+  const cleanMsgId = escapeHtml(msgId || '');
+  const status = mData.status || (mData.type === 'scheduled_meeting' ? 'scheduled' : 'live');
+  const title = escapeHtml(mData.title || 'Réunion de salon');
+  const description = mData.description ? escapeHtml(mData.description) : '';
+
+  // 1. Session clôturée
+  if (status === 'ended') {
+    return `
+      <div class="chat-meeting-card ended">
+        <div class="chat-meeting-card-top">
+          <div class="chat-meeting-card-icon ended" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
+              <line x1="23" y1="1" x2="1" y2="23"></line>
+            </svg>
+          </div>
+          <div class="chat-meeting-card-info">
+            <div class="chat-meeting-card-title">${title}</div>
+            <div class="chat-meeting-card-sub">Session clôturée ${endedBy}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 2. Réunion Programmée (En attente de démarrage)
+  if (status === 'scheduled') {
+    const currentUserId = state.user && state.user.id;
+    // Strict : Seul l'hôte qui a créé / programmé la réunion a les boutons Démarrer et Annuler
+    const isHost = Boolean(currentUserId && ((mData.startedById && String(mData.startedById) === String(currentUserId)) || (mData.senderId && String(mData.senderId) === String(currentUserId))));
+    const formattedDate = formatMeetingDateFr(mData.scheduledAt);
+
+    let actionBtn = '';
+    if (isHost) {
+      actionBtn = `
+        <div class="chat-meeting-actions-row">
+          <button type="button" class="chat-meeting-card-btn host-start" onclick="window.startScheduledSalonMeeting && window.startScheduledSalonMeeting('${cleanMsgId}', '${cleanRoom}', '${cleanSalonId}')">
+            <span>Démarrer</span>
+          </button>
+          <button type="button" class="chat-meeting-card-btn cancel-btn" onclick="window.deleteMessage && window.deleteMessage('${cleanMsgId}')" title="Annuler et supprimer cette réunion">
+            <span>Annuler</span>
+          </button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="chat-meeting-card scheduled" id="meeting-card-${cleanMsgId}">
+        <div class="chat-meeting-card-top">
+          <div class="chat-meeting-card-icon scheduled" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+          </div>
+          <div class="chat-meeting-card-info">
+            <div class="chat-meeting-card-title">${title}</div>
+            <div class="chat-meeting-card-sub">Programmée par ${escapeHtml(startedBy)}</div>
+            ${formattedDate ? `<div class="chat-meeting-card-date-badge"><span>📅</span> ${formattedDate}</div>` : ''}
+          </div>
+        </div>
+        ${description ? `<div class="chat-meeting-card-desc">📝 ${description}</div>` : ''}
+        ${actionBtn}
+      </div>
+    `;
+  }
+
+  // 3. Réunion En direct (Live)
+  return `
+    <div class="chat-meeting-card" id="meeting-card-${cleanMsgId}">
+      <div class="chat-meeting-card-top">
+        <div class="chat-meeting-card-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="23 7 16 12 23 17 23 7"></polygon>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+        </div>
+        <div class="chat-meeting-card-info">
+          <div class="chat-meeting-card-title">${title}</div>
+          <div class="chat-meeting-card-sub" style="display: flex; align-items: center; gap: 5px;">
+            <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981;"></span>
+            <span>EN DIRECT &bull; Lancée par ${escapeHtml(startedBy)}</span>
+          </div>
+        </div>
+      </div>
+      ${description ? `<div class="chat-meeting-card-desc">📝 ${description}</div>` : ''}
+      <button type="button" class="chat-meeting-card-btn" onclick="window.joinSalonMeeting && window.joinSalonMeeting('${cleanRoom}', '${cleanSalonId}')">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        <span>Rejoindre la réunion</span>
+      </button>
+    </div>
+  `;
+}
+window.buildMeetingCardHtml = buildMeetingCardHtml;
+
+window.autoResizeInput = function (el) {
   const target = el || document.getElementById('message-input');
   if (!target) return;
   target.style.height = 'auto';
@@ -81,7 +214,7 @@ function saveActiveDraft() {
     } else {
       localStorage.removeItem(key);
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 window.saveActiveDraft = saveActiveDraft;
 
@@ -115,7 +248,7 @@ function closeMobileChat() {
 
 function isMobileChatOpen() {
   return document.body.classList.contains('mobile-chat-open') ||
-         Boolean(document.documentElement && document.documentElement.classList.contains('mobile-chat-open'));
+    Boolean(document.documentElement && document.documentElement.classList.contains('mobile-chat-open'));
 }
 
 window.openMobileChat = openMobileChat;
@@ -131,7 +264,7 @@ function restoreActiveDraft() {
   if (key) {
     try {
       draft = localStorage.getItem(key) || '';
-    } catch (e) {}
+    } catch (e) { }
   }
   input.value = draft;
   if (typeof window.autoResizeInput === 'function') {
@@ -148,7 +281,7 @@ function clearActiveDraft() {
   if (key) {
     try {
       localStorage.removeItem(key);
-    } catch (e) {}
+    } catch (e) { }
   }
 }
 window.clearActiveDraft = clearActiveDraft;
@@ -320,7 +453,7 @@ async function triggerGuidedTour(force = false) {
   if (!force && localStorage.getItem('digicom_tour_done_v1') === 'true') return;
   try {
     if (typeof window.startDigiComTour !== 'function') {
-      await loadDynamicScript('/js/guided-tour.min.js?v=1432');
+      await loadDynamicScript('/js/guided-tour.min.js?v=1435');
     }
     if (typeof window.startDigiComTour === 'function') {
       window.startDigiComTour(force);
@@ -393,8 +526,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     navigator.serviceWorker.ready.then((reg) => {
-      try { reg.update(); } catch (e) {}
-    }).catch(() => {});
+      try { reg.update(); } catch (e) { }
+    }).catch(() => { });
 
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'FLUSH_OUTBOX') {
@@ -471,7 +604,7 @@ async function checkAuthAndInit() {
       state.user = JSON.parse(cachedUserStr);
       hideModals();
       await initAppInterface();
-    } catch (e) {}
+    } catch (e) { }
   }
 
   try {
@@ -594,7 +727,7 @@ async function initAppInterface() {
     if (state.pushClient && state.user) {
       state.pushClient.autoSync(state.user.id).then((ok) => {
         if (ok && pushBtn) pushBtn.classList.add('active');
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 
@@ -624,15 +757,15 @@ async function initAppInterface() {
           state.salons = JSON.parse(cachedSalons);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   // If no cached contacts/salons in storage yet, fetch them from server before initial render
   const hasLocalFeedData = (state.contacts && state.contacts.length > 0) || (state.salons && state.salons.length > 0);
   if (!hasLocalFeedData) {
     await Promise.all([
-      loadContacts().catch(() => {}),
-      loadSalons().catch(() => {})
+      loadContacts().catch(() => { }),
+      loadSalons().catch(() => { })
     ]);
   }
 
@@ -684,18 +817,18 @@ async function initAppInterface() {
   // 4. Background Silent Server Sync (Stale-While-Revalidate if local cache was already present)
   if (hasLocalFeedData) {
     Promise.all([
-      loadContacts().catch(() => {}),
-      loadSalons().catch(() => {})
+      loadContacts().catch(() => { }),
+      loadSalons().catch(() => { })
     ]).then(() => {
       loadPendingContactRequests();
       if (state.user && state.user.role === 'admin') {
-        loadSupportConversations().catch(() => {});
+        loadSupportConversations().catch(() => { });
       }
-    }).catch(() => {});
+    }).catch(() => { });
   } else {
     loadPendingContactRequests();
     if (state.user && state.user.role === 'admin') {
-      loadSupportConversations().catch(() => {});
+      loadSupportConversations().catch(() => { });
     }
   }
 
@@ -734,10 +867,10 @@ function highlightAndScrollMessage(messageId) {
   const maxAttempts = 25;
 
   const checkAndScroll = () => {
-    const el = document.getElementById(messageId) || 
-               document.getElementById(`msg_${messageId}`) || 
-               document.getElementById(`msg-${messageId}`) ||
-               document.querySelector(`[data-msg-id="${messageId}"]`);
+    const el = document.getElementById(messageId) ||
+      document.getElementById(`msg_${messageId}`) ||
+      document.getElementById(`msg-${messageId}`) ||
+      document.querySelector(`[data-msg-id="${messageId}"]`);
 
     if (el) {
       const bubble = el.querySelector('.msg-bubble') || el;
@@ -775,7 +908,7 @@ async function navigateToTarget(targetData) {
       if (!contactId) contactId = parsedUrl.searchParams.get('contact') || parsedUrl.searchParams.get('contactId') || parsedUrl.searchParams.get('sender') || parsedUrl.searchParams.get('senderId');
       if (!messageId) messageId = parsedUrl.searchParams.get('msg') || parsedUrl.searchParams.get('messageId');
       if (!channel) channel = parsedUrl.searchParams.get('channel');
-    } catch (e) {}
+    } catch (e) { }
   }
 
   console.log('[+] navigateToTarget -> switching active conversation to:', { salonId, contactId, messageId, channel, senderName, salonName });
@@ -789,8 +922,8 @@ async function navigateToTarget(targetData) {
         message: `App navigating to target conversation: ${contactId ? 'Contact ' + contactId : 'Salon ' + salonId}`,
         data: { salonId, contactId, messageId, channel, senderName }
       })
-    }).catch(() => {});
-  } catch (e) {}
+    }).catch(() => { });
+  } catch (e) { }
 
   if (targetData.type === 'admin_announcement' || (rawUrl && rawUrl.includes('announcement'))) {
     if (window.showAdminAnnouncementModal) {
@@ -815,6 +948,23 @@ async function navigateToTarget(targetData) {
       await switchTab('support');
     }
     if (messageId) highlightAndScrollMessage(messageId);
+    return;
+  }
+
+  if (targetData.type === 'meeting' || (rawUrl && rawUrl.includes('openSalonMeeting=true'))) {
+    if (salonId) {
+      await switchTab('salons');
+      let found = Array.isArray(state.salons) ? state.salons.find(s => String(s.id) === String(salonId)) : null;
+      if (!found) found = { id: salonId, name: salonName };
+      await selectSalon(found);
+      openMobileChat();
+    }
+    const room = targetData.roomName || (rawUrl && new URL(rawUrl, window.location.origin).searchParams.get('roomName'));
+    if (room && typeof window.joinSalonMeeting === 'function') {
+      setTimeout(() => {
+        window.joinSalonMeeting(room, salonId);
+      }, 350);
+    }
     return;
   }
 
@@ -845,7 +995,7 @@ async function navigateToTarget(targetData) {
     if (!state.salons || !Array.isArray(state.salons) || state.salons.length === 0) {
       authFetch('/api/salons').then(r => r.ok && r.json()).then(sData => {
         if (sData) state.salons = sData.salons || sData || [];
-      }).catch(() => {});
+      }).catch(() => { });
     }
   } else if (contactId) {
     const rawContactId = String(contactId);
@@ -878,7 +1028,7 @@ async function navigateToTarget(targetData) {
     if (!state.contacts || !Array.isArray(state.contacts) || state.contacts.length === 0) {
       authFetch('/api/contacts').then(r => r.ok && r.json()).then(cData => {
         if (cData) state.contacts = cData.contacts || cData || [];
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 
@@ -896,7 +1046,7 @@ async function navigateToTarget(targetData) {
   if (window.location.search) {
     try {
       window.history.replaceState({}, document.title, window.location.pathname);
-    } catch (e) {}
+    } catch (e) { }
   }
 }
 window.navigateToTarget = navigateToTarget;
@@ -966,7 +1116,7 @@ function initSocket() {
     try {
       state.socket.off();
       state.socket.disconnect();
-    } catch (e) {}
+    } catch (e) { }
     state.socket = null;
   }
   state.socket = io({
@@ -992,7 +1142,7 @@ function initSocket() {
       }
       flushOutbox();
       if (state.user) {
-        Promise.all([loadContacts().catch(() => {}), loadSalons().catch(() => {})]).catch(() => {});
+        Promise.all([loadContacts().catch(() => { }), loadSalons().catch(() => { })]).catch(() => { });
       }
     });
   }
@@ -1124,7 +1274,7 @@ function initSocket() {
     }
 
     if (window.digiStore) {
-      window.digiStore.saveMessage(msg).catch(() => {});
+      window.digiStore.saveMessage(msg).catch(() => { });
     }
 
     // Ignore socket echo for sender (already rendered locally)
@@ -1152,7 +1302,7 @@ function initSocket() {
         try {
           const inner = JSON.parse(textSnippet.replace(/&quot;/g, '"'));
           textSnippet = inner.text || 'Nouveau message';
-        } catch(e) {}
+        } catch (e) { }
       }
 
       // If page is visible (user is in Digicom but in Salons/Support tab), show in-app toast
@@ -1406,7 +1556,7 @@ function initSocket() {
         try {
           const inner = JSON.parse(textSnippet.replace(/&quot;/g, '"'));
           textSnippet = inner.text || 'Demande d\'assistance SOS';
-        } catch(e) {}
+        } catch (e) { }
       }
 
       showInAppToast({
@@ -1570,16 +1720,27 @@ function initSocket() {
         renderCurrentActiveTabFeed();
         updateAllTabsBadges();
 
+        let isMeetingMsg = false;
         let snippet = typeof msg.content === 'object' ? (msg.content.text || 'Nouveau fichier') : msg.content;
         try {
           if (typeof snippet === 'string' && (snippet.startsWith('{') || snippet.startsWith('&quot;{'))) {
             const inner = JSON.parse(snippet.replace(/&quot;/g, '"'));
+            if (inner.type === 'meeting') isMeetingMsg = true;
             snippet = inner.text || 'Nouveau message';
           }
-        } catch (e) {}
+        } catch (e) { }
+
+        if (typeof snippet === 'string' && snippet.includes('[Réunion]')) {
+          isMeetingMsg = true;
+        }
 
         const salonObj = state.salons.find(s => String(s.id) === String(salonId));
         const salonName = formatSalonName(salonObj ? salonObj.name : 'Salon');
+
+        // Ne pas afficher le toast générique si c'est une réunion : salon_meeting_started affiche la bannière interactive avec bouton Rejoindre !
+        if (isMeetingMsg) {
+          return;
+        }
 
         if (!document.hidden) {
           showInAppToast({
@@ -1753,7 +1914,7 @@ function initSocket() {
 
     // Remove from IndexedDB cache
     if (window.digiStore) {
-      window.digiStore.deleteMessage(msgId).catch(() => {});
+      window.digiStore.deleteMessage(msgId).catch(() => { });
     }
   });
 
@@ -1763,7 +1924,7 @@ function initSocket() {
     if (data.contactId) {
       state.directMessages[data.contactId] = [];
       if (window.digiStore && state.user) {
-        window.digiStore.clearMessagesForChat(state.user.id, data.contactId).catch(() => {});
+        window.digiStore.clearMessagesForChat(state.user.id, data.contactId).catch(() => { });
       }
       if (state.activeContact && String(state.activeContact.id) === String(data.contactId)) {
         const feed = document.getElementById('messages-feed');
@@ -1773,7 +1934,7 @@ function initSocket() {
     } else if (data.salonId) {
       state.salonMessages[data.salonId] = [];
       if (window.digiStore) {
-        window.digiStore.clearMessagesForSalon(data.salonId).catch(() => {});
+        window.digiStore.clearMessagesForSalon(data.salonId).catch(() => { });
       }
       if (state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
         const feed = document.getElementById('messages-feed');
@@ -1884,7 +2045,7 @@ function initSocket() {
   });
 
   // Helper for applying message edit across Memory, DOM, and IndexedDB
-  window.applyMessageEditLocally = function(messageId, newContent, isEdited = 1, editedAt = null) {
+  window.applyMessageEditLocally = function (messageId, newContent, isEdited = 1, editedAt = null) {
     if (!messageId || newContent === undefined || newContent === null) return;
 
     let plainText = newContent;
@@ -1894,7 +2055,7 @@ function initSocket() {
       try {
         const inner = JSON.parse(newContent.replace(/&quot;/g, '"'));
         plainText = inner.text || newContent;
-      } catch (e) {}
+      } catch (e) { }
     }
     if (typeof plainText !== 'string') plainText = String(plainText || '');
 
@@ -1937,6 +2098,25 @@ function initSocket() {
         const meta = bubble.querySelector('.msg-meta');
         const reactions = bubble.querySelector('.msg-reaction-badge, .msg-reactions-badge');
 
+        const existingMeetingCard = bubble.querySelector('.chat-meeting-card');
+        const isMeetingContent = (typeof newContent === 'string' && (newContent.includes('"type":"meeting"') || newContent.includes('"type":"scheduled_meeting"')))
+          || (typeof newContent === 'object' && newContent && (newContent.type === 'meeting' || newContent.type === 'scheduled_meeting'));
+
+        if (existingMeetingCard || isMeetingContent) {
+          let mData = newContent;
+          if (typeof mData === 'string') {
+            try { mData = JSON.parse(mData); } catch (e) { }
+          }
+          const fnCard = (typeof buildMeetingCardHtml === 'function') ? buildMeetingCardHtml : window.buildMeetingCardHtml;
+          const mCardHtml = fnCard ? fnCard(mData, messageId, state.activeSalon ? state.activeSalon.id : '') : '';
+          if (existingMeetingCard) {
+            existingMeetingCard.outerHTML = mCardHtml;
+          } else {
+            bubble.innerHTML = mCardHtml + (meta ? meta.outerHTML : '');
+          }
+          return;
+        }
+
         // Adjust emoji bubble classes if applicable
         const emojiCount = typeof getOnlyEmojisCount === 'function' ? getOnlyEmojisCount(plainText) : 0;
         bubble.classList.remove('emoji-only-bubble', 'emoji-only-1', 'emoji-only-2', 'emoji-only-3');
@@ -1972,7 +2152,7 @@ function initSocket() {
 
     // 3. Persist edit in IndexedDB
     if (window.digiStore && typeof window.digiStore.updateMessageContent === 'function') {
-      window.digiStore.updateMessageContent(messageId, plainText, isEdited, editedAt).catch(() => {});
+      window.digiStore.updateMessageContent(messageId, plainText, isEdited, editedAt).catch(() => { });
     }
   };
 
@@ -2024,6 +2204,81 @@ function initSocket() {
   state.socket.on('salon_pinned_update', (data) => {
     if (state.activeSalon && state.activeSalon.id === data.salonId) {
       updatePinnedMessageBanner('salon', data.salonId, data.pinnedMessages || []);
+    }
+  });
+
+  let lastHandledMeetingKey = null;
+  state.socket.on('salon_meeting_started', (data) => {
+    if (!data || !data.roomName) return;
+    const meetingKey = `${data.salonId}_${data.roomName}`;
+    if (lastHandledMeetingKey === meetingKey) return; // Déduplication
+    lastHandledMeetingKey = meetingKey;
+    setTimeout(() => { if (lastHandledMeetingKey === meetingKey) lastHandledMeetingKey = null; }, 5000);
+
+    if (data.startedById && state.user && String(data.startedById) === String(state.user.id)) {
+      return; // Déjà initié par ce client
+    }
+
+    // 1. Retour haptique et sonore (vibration 2 fois + son de notification)
+    if (navigator.vibrate) {
+      try { navigator.vibrate([200, 100, 200]); } catch (e) { }
+    }
+    if (typeof playNotificationSound === 'function') {
+      playNotificationSound();
+    }
+
+    const isCurrentActiveSalon = state.activeSalon && String(state.activeSalon.id) === String(data.salonId);
+    if (isCurrentActiveSalon) {
+      // Dans le salon actif : toast informatif haut d'écran
+      if (typeof showToast === 'function') {
+        showToast(`${data.startedBy || 'Un membre'} a démarré la réunion du salon.`);
+      }
+    } else {
+      // Dans une autre discussion / ailleurs dans l'application : bannière d'invitation avec bouton Rejoindre
+      if (typeof window.showMeetingInviteToast === 'function') {
+        window.showMeetingInviteToast(data.salonId, data.salonName, data.roomName, data.startedBy);
+      }
+    }
+  });
+
+  state.socket.on('salon_meeting_ended', (data) => {
+    if (data && data.messageId && data.meetingData) {
+      if (typeof window.applyMessageEditLocally === 'function') {
+        window.applyMessageEditLocally(data.messageId, data.meetingData);
+      }
+    }
+    if (salonMeetingState.activeSalonId && String(salonMeetingState.activeSalonId) === String(data.salonId)) {
+      window.closeSalonMeeting(false);
+    }
+  });
+
+  state.socket.on('salon_meeting_scheduled', (data) => {
+    if (!data || !data.meetingData) return;
+    if (data.meetingData.startedById && state.user && String(data.meetingData.startedById) === String(state.user.id)) {
+      return; // Déjà programmé par nous-même
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate([150, 80, 150]); } catch (e) { }
+    }
+    if (typeof playNotificationSound === 'function') {
+      playNotificationSound();
+    }
+    if (typeof showToast === 'function') {
+      const formattedDate = formatMeetingDateFr(data.meetingData.scheduledAt);
+      showToast(`📅 Réunion programmée dans "${data.salonName || 'Salon'}" par ${data.meetingData.startedBy || 'un membre'} pour le ${formattedDate}.`);
+    }
+  });
+
+  state.socket.on('salon_meeting_reminder', (data) => {
+    if (!data || !data.meetingData) return;
+    if (navigator.vibrate) {
+      try { navigator.vibrate([250, 100, 250]); } catch (e) { }
+    }
+    if (typeof playNotificationSound === 'function') {
+      playNotificationSound();
+    }
+    if (typeof showToast === 'function') {
+      showToast(`⏰ Rappel : La réunion "${data.meetingData.title || 'Réunion'}" démarre dans 15 minutes !`);
     }
   });
 
@@ -2093,14 +2348,14 @@ function playNotificationSound() {
       osc2.start(now + 0.08);
       osc2.stop(now + 0.28);
     }
-  } catch (e) {}
+  } catch (e) { }
 
   // Discreet haptic feedback if supported
   try {
     if (navigator.vibrate) {
       navigator.vibrate([80, 50, 80]);
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 function showLocalNotification(title, body) {
@@ -2120,7 +2375,14 @@ function showLocalNotification(title, body) {
   }
 }
 
-window.showToast = function(msg, type = 'info') {
+function getCookie(name) {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(new RegExp('(^|;\\s*)' + name + '=([^;]*)'));
+  return match ? decodeURIComponent(match[2]) : null;
+}
+window.getCookie = getCookie;
+
+window.showToast = function (msg, type = 'info') {
   if (!msg) return;
   let container = document.getElementById('digi-toast-container');
   if (!container) {
@@ -2133,27 +2395,22 @@ window.showToast = function(msg, type = 'info') {
   const toast = document.createElement('div');
   toast.className = `digi-toast-item ${type}`;
 
-  let icon = 'ℹ️';
-  if (type === 'success') icon = '✓';
-  else if (type === 'warning') icon = '⚠️';
-  else if (type === 'error') icon = '✕';
+  const msgSpan = document.createElement('span');
+  msgSpan.className = 'digi-toast-msg';
+  msgSpan.textContent = msg;
 
-  toast.innerHTML = `
-    <span class="digi-toast-icon">${icon}</span>
-    <span class="digi-toast-msg">${escapeHtml(msg)}</span>
-  `;
-
+  toast.appendChild(msgSpan);
   container.appendChild(toast);
 
   setTimeout(() => {
     toast.classList.add('hide');
-    setTimeout(() => toast.remove(), 300);
-  }, 3000);
+    setTimeout(() => toast.remove(), 250);
+  }, 3200);
 };
 
 let currentActiveAnnouncementId = null;
 
-window.showAdminAnnouncementModal = function(data) {
+window.showAdminAnnouncementModal = function (data) {
   if (!data || (!data.content && !data.message)) return;
   const content = data.content || data.message || '';
   const title = data.title || '📢 Annonce de l\'Administration';
@@ -2179,18 +2436,18 @@ window.showAdminAnnouncementModal = function(data) {
       localStorage.setItem('digicom_seen_announcement_id', String(currentActiveAnnouncementId));
     }
     localStorage.setItem('digicom_last_announcement', JSON.stringify({ id: currentActiveAnnouncementId, title, content, timestamp: data.timestamp || new Date().toISOString() }));
-  } catch (e) {}
+  } catch (e) { }
 
   if (window.showToast) {
     window.showToast('📢 Nouvelle annonce officielle reçue', 'info');
   }
 };
 
-window.confirmAdminAnnouncement = function() {
+window.confirmAdminAnnouncement = function () {
   if (currentActiveAnnouncementId) {
     try {
       localStorage.setItem('digicom_seen_announcement_id', String(currentActiveAnnouncementId));
-    } catch (e) {}
+    } catch (e) { }
   }
   closeModal('modal-admin-announcement');
 };
@@ -2225,24 +2482,55 @@ function showInAppToast({ title, body, type = 'private', senderId = null, onClic
     ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"></path><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"></path></svg>`
     : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`;
 
+  let safeBody = escapeHtml(body || 'Nouveau message');
+  // Remplacer [Réunion] par une icône SVG
+  if (safeBody.includes('[Réunion]')) {
+    safeBody = safeBody.replace(
+      /\[Réunion\]/g,
+      '<span class="toast-badge-reunion"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg> Réunion</span>'
+    );
+  }
+
   const card = document.createElement('div');
   card.className = `toast-card ${type}`;
   card.innerHTML = `
     <div class="toast-icon" style="display: flex; align-items: center;">${iconSvg}</div>
     <div class="toast-content">
       <div class="toast-title">${escapeHtml(title.replace(/^[🚨💬🛡️]\s*/, ''))}</div>
-      <div class="toast-body">${escapeHtml(body || 'Nouveau message')}</div>
+      <div class="toast-body">${safeBody}</div>
     </div>
-    <button type="button" class="toast-action-btn" style="display: inline-flex; align-items: center; gap: 4px;">
-      Voir
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="5" y1="12" x2="19" y2="12"></line>
-        <polyline points="12 5 19 12 12 19"></polyline>
-      </svg>
-    </button>
+    <div class="toast-actions-wrap" style="display: flex; align-items: center; gap: 6px;">
+      <button type="button" class="toast-action-btn" style="display: inline-flex; align-items: center; gap: 4px;">
+        Voir
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+          <polyline points="12 5 19 12 12 19"></polyline>
+        </svg>
+      </button>
+      <button type="button" class="toast-close-btn" aria-label="Fermer" title="Fermer">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
   `;
 
   const btnAction = card.querySelector('.toast-action-btn');
+  const btnCloseToast = card.querySelector('.toast-close-btn');
+
+  function dismissInAppToast() {
+    card.style.opacity = '0';
+    card.style.transform = 'translateX(100%)';
+    setTimeout(() => card.remove(), 250);
+  }
+
+  if (btnCloseToast) {
+    btnCloseToast.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismissInAppToast();
+    });
+  }
   if (btnAction) {
     btnAction.addEventListener('click', () => {
       card.remove();
@@ -2284,6 +2572,102 @@ function showInAppToast({ title, body, type = 'private', senderId = null, onClic
   }, 6000);
 }
 
+function showMeetingInviteToast(salonId, salonName, roomName, startedBy) {
+  let container = document.getElementById('toast-notifications-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-notifications-container';
+    container.className = 'toast-container';
+    document.body.appendChild(container);
+  }
+
+  const existingCard = container.querySelector(`[data-meeting-room="${escapeHtml(roomName)}"]`);
+  if (existingCard) return;
+
+  const card = document.createElement('div');
+  card.className = 'toast-card meeting';
+  card.setAttribute('data-meeting-room', roomName);
+
+  const cleanSalon = escapeHtml(salonName || 'Salon');
+  const cleanStarted = escapeHtml(startedBy || 'Un membre');
+
+  card.innerHTML = `
+    <div class="toast-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="23 7 16 12 23 17 23 7"></polygon>
+        <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+      </svg>
+    </div>
+    <div class="toast-content">
+      <div class="toast-title">
+        <span class="toast-title-text">${cleanSalon}</span>
+        <span class="toast-tag-live">En direct</span>
+      </div>
+      <div class="toast-body">Réunion lancée par <strong>${cleanStarted}</strong></div>
+    </div>
+    <div class="toast-actions-wrap">
+      <button type="button" class="toast-join-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        Rejoindre
+      </button>
+      <button type="button" class="toast-close-btn" aria-label="Fermer" title="Fermer">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  `;
+
+  const btnJoin = card.querySelector('.toast-join-btn');
+  const btnClose = card.querySelector('.toast-close-btn');
+
+  function dismiss() {
+    card.style.opacity = '0';
+    card.style.transform = 'translateX(100%)';
+    setTimeout(() => card.remove(), 250);
+  }
+
+  if (btnClose) {
+    btnClose.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismiss();
+    });
+  }
+
+  if (btnJoin) {
+    btnJoin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismiss();
+      if (typeof switchTab === 'function') switchTab('salons');
+      if (state.salons) {
+        const targetSalon = state.salons.find(s => String(s.id) === String(salonId));
+        if (targetSalon && typeof selectSalon === 'function') {
+          selectSalon(targetSalon);
+        }
+      }
+      if (typeof joinSalonMeeting === 'function') {
+        joinSalonMeeting(roomName, salonId);
+      }
+    });
+  }
+
+  card.addEventListener('click', (e) => {
+    if (e.target !== btnClose && !btnClose.contains(e.target)) {
+      if (btnJoin) btnJoin.click();
+    }
+  });
+
+  container.appendChild(card);
+
+  setTimeout(() => {
+    if (card.parentNode) dismiss();
+  }, 14000);
+}
+window.showMeetingInviteToast = showMeetingInviteToast;
+
 function getMessagePreviewText(content) {
   if (typeof content === 'string') {
     try {
@@ -2291,7 +2675,7 @@ function getMessagePreviewText(content) {
       if (obj.type === 'image') return 'Photo';
       if (obj.type === 'file') return `Fichier : ${obj.fileName}`;
       if (obj.type === 'audio') return 'Note vocale';
-    } catch (e) {}
+    } catch (e) { }
     return content;
   }
   if (typeof content === 'object' && content !== null) {
@@ -2381,7 +2765,7 @@ function setupEventListeners() {
       } else {
         renderContactsList();
       }
-      if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+      if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { } }
       if (typeof updateAllTabsBadges === 'function') {
         updateAllTabsBadges();
       }
@@ -2456,7 +2840,7 @@ function setupEventListeners() {
       const emoji = btn.dataset.emoji;
       if (window.currentActiveCtxMessage && window.socket) {
         if (navigator.vibrate) {
-          try { navigator.vibrate(25); } catch (err) {}
+          try { navigator.vibrate(25); } catch (err) { }
         }
         window.socket.emit('message_reaction', {
           messageId: window.currentActiveCtxMessage.id,
@@ -2487,7 +2871,7 @@ function setupEventListeners() {
     const btn = document.getElementById('btn-refresh-chat');
     if (btn && btn.classList.contains('is-refreshing')) return;
     if (btn) btn.classList.add('is-refreshing');
-    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { } }
 
     try {
       if (state.activeContact) {
@@ -2587,7 +2971,7 @@ function setupEventListeners() {
       }, { passive: true });
 
       scrollBtn.addEventListener('click', () => {
-        if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
+        if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { } }
         scrollToBottom(true);
         scrollBtn.classList.remove('is-visible');
         const badge = document.getElementById('scroll-unread-badge');
@@ -2741,7 +3125,7 @@ function setupEventListeners() {
         if (activeGestureRow && !isGestureSwiping) {
           window.preventSyntheticClickUntil = Date.now() + 800;
           if (navigator.vibrate) {
-            try { navigator.vibrate(25); } catch (err) {}
+            try { navigator.vibrate(25); } catch (err) { }
           }
           if (activeGestureBubble) {
             activeGestureBubble.classList.remove('is-pressing');
@@ -2827,7 +3211,7 @@ function setupEventListeners() {
             if (!hasGestureVibrated) {
               hasGestureVibrated = true;
               if (navigator.vibrate) {
-                try { navigator.vibrate(30); } catch (err) {}
+                try { navigator.vibrate(30); } catch (err) { }
               }
             }
           } else {
@@ -3008,7 +3392,7 @@ function setupEventListeners() {
           if (parsedUrl.searchParams.get('focus') === '1') {
             notifData.focusInput = true;
           }
-        } catch (e) {}
+        } catch (e) { }
       }
 
 
@@ -3044,7 +3428,7 @@ function setupEventListeners() {
           await handleNotificationNavigationEvent(event.data);
         }
       };
-    } catch (e) {}
+    } catch (e) { }
   }
 
   // Page Visibility & Tab Focus Handler (Instant synchronous leave on backgrounding, debounced on resume)
@@ -3166,7 +3550,7 @@ function setupEventListeners() {
             window.showToast('Notifications Web Push activées !', 'success');
           }
           // Trigger background test push from server
-          fetch('/api/test-notification', { method: 'POST' }).catch(() => {});
+          fetch('/api/test-notification', { method: 'POST' }).catch(() => { });
         } else {
           alert('Veuillez autoriser les notifications dans votre navigateur pour recevoir les alertes.');
         }
@@ -3641,7 +4025,7 @@ function setupEventListeners() {
     const shouldShow = typeof show === 'boolean' ? show : (attachmentMenu.style.display === 'none' || !attachmentMenu.style.display);
     if (shouldShow) {
       attachmentMenu.style.display = 'block';
-      if (navigator.vibrate) try { navigator.vibrate(8); } catch(e) {}
+      if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
     } else {
       attachmentMenu.style.display = 'none';
     }
@@ -3719,13 +4103,13 @@ function setupEventListeners() {
 
     if (file.type.startsWith('image/')) {
       fileType = 'image';
-      try { localPreviewUrl = URL.createObjectURL(file); } catch(e) {}
+      try { localPreviewUrl = URL.createObjectURL(file); } catch (e) { }
     } else if (file.type.startsWith('video/')) {
       fileType = 'video';
-      try { localPreviewUrl = URL.createObjectURL(file); } catch(e) {}
+      try { localPreviewUrl = URL.createObjectURL(file); } catch (e) { }
     } else if (file.type.startsWith('audio/')) {
       fileType = 'audio';
-      try { localPreviewUrl = URL.createObjectURL(file); } catch(e) {}
+      try { localPreviewUrl = URL.createObjectURL(file); } catch (e) { }
     } else {
       fileType = 'file';
     }
@@ -3854,7 +4238,7 @@ function setupEventListeners() {
 
       // Persist to IndexedDB
       if (window.digiStore) {
-        await window.digiStore.saveMessage(realMsgPayload).catch(() => {});
+        await window.digiStore.saveMessage(realMsgPayload).catch(() => { });
       }
 
       // Socket or HTTP fallback emit
@@ -3864,23 +4248,23 @@ function setupEventListeners() {
         if (isConnected) {
           state.socket.emit('private_message', realMsgPayload);
         } else {
-          if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => {});
+          if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => { });
           authFetch('/api/messages', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(realMsgPayload)
-          }).catch(() => {});
+          }).catch(() => { });
         }
       } else if (isSalon && state.activeSalon) {
         if (isConnected) {
           state.socket.emit('salon_message', realMsgPayload);
         } else {
-          if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => {});
+          if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => { });
           authFetch('/api/messages', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(realMsgPayload)
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
 
@@ -3985,7 +4369,7 @@ function setupEventListeners() {
         }
         localStorage.setItem('digicom_user', JSON.stringify(data.user));
         if (window.digiStore) {
-          try { await window.digiStore.clearAllStores(); } catch (e) {}
+          try { await window.digiStore.clearAllStores(); } catch (e) { }
         }
 
         hideModals();
@@ -4008,44 +4392,44 @@ function setupEventListeners() {
       const password = document.getElementById('login-password').value;
       const errBox = document.getElementById('login-error');
 
-    try {
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Identifiants invalides');
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Identifiants invalides');
 
-      state.user = data.user;
-      state.contacts = [];
-      state.salons = [];
-      state.directMessages = {};
-      state.activeContact = null;
-      state.activeSalon = null;
-      state.supportMessages = {};
-      state.activeSupportSession = null;
-      state.pinned = new Set();
-      state.archived = new Set();
-      if (data.token) {
-        localStorage.setItem('digicom_token', data.token);
-      }
-      localStorage.setItem('digicom_user', JSON.stringify(data.user));
+        state.user = data.user;
+        state.contacts = [];
+        state.salons = [];
+        state.directMessages = {};
+        state.activeContact = null;
+        state.activeSalon = null;
+        state.supportMessages = {};
+        state.activeSupportSession = null;
+        state.pinned = new Set();
+        state.archived = new Set();
+        if (data.token) {
+          localStorage.setItem('digicom_token', data.token);
+        }
+        localStorage.setItem('digicom_user', JSON.stringify(data.user));
 
-      if (window.digiStore) {
-        try { await window.digiStore.clearAllStores(); } catch (e) {}
-      }
+        if (window.digiStore) {
+          try { await window.digiStore.clearAllStores(); } catch (e) { }
+        }
 
-      hideModals();
-      initAppInterface();
-    } catch (err) {
-      if (errBox) {
-        errBox.textContent = err.message;
-        errBox.style.display = 'block';
+        hideModals();
+        initAppInterface();
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = err.message;
+          errBox.style.display = 'block';
+        }
       }
-    }
-  });
-}
+    });
+  }
 
   // Registration / Login Modal Switchers
   const linkShowRegister = document.getElementById('link-show-register');
@@ -4551,7 +4935,7 @@ function setupEventListeners() {
         localStorage.setItem('digicom_user', JSON.stringify(data.user));
 
         if (window.digiStore) {
-          try { await window.digiStore.clearAllStores(); } catch (e) {}
+          try { await window.digiStore.clearAllStores(); } catch (e) { }
         }
 
         hideModals();
@@ -4571,7 +4955,7 @@ function setupEventListeners() {
   const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
   const formExactSearch = document.getElementById('form-exact-contact-search');
 
-  window.openAddContactModal = function() {
+  window.openAddContactModal = function () {
     showModal('add-contact-modal');
     switchAddContactModalTab('qr');
     loadPendingContactRequests();
@@ -4788,7 +5172,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1432';
+      script.src = '/js/admin-dashboard.min.js?v=1435';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -4826,17 +5210,17 @@ function setupEventListeners() {
       }
       try {
         if (window.digiPushClient) {
-          await window.digiPushClient.unsubscribeUser().catch(() => {});
+          await window.digiPushClient.unsubscribeUser().catch(() => { });
         }
-      } catch (e) {}
+      } catch (e) { }
       try {
         if (window.digiStore) {
-          await window.digiStore.clearAllStores().catch(() => {});
+          await window.digiStore.clearAllStores().catch(() => { });
         }
-      } catch (e) {}
+      } catch (e) { }
       try {
         await authFetch('/api/logout', { method: 'POST' });
-      } catch (e) {}
+      } catch (e) { }
 
       // Completely wipe all DigiCom storage keys to guarantee isolation
       try {
@@ -4848,8 +5232,8 @@ function setupEventListeners() {
           }
         }
         keysToRemove.forEach(k => localStorage.removeItem(k));
-      } catch (e) {}
-      try { sessionStorage.clear(); } catch (e) {}
+      } catch (e) { }
+      try { sessionStorage.clear(); } catch (e) { }
 
       window.location.reload();
     });
@@ -5255,7 +5639,7 @@ function releaseVoiceWakeLock() {
   if (voiceWakeLock) {
     try {
       voiceWakeLock.release();
-    } catch (e) {}
+    } catch (e) { }
     voiceWakeLock = null;
   }
 }
@@ -5358,7 +5742,7 @@ function cancelVoiceRecording() {
     clearInterval(voiceRecorder.timerInterval);
     voiceRecorder.isRecording = false;
     if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      try { mediaRecorder.stop(); } catch (e) {}
+      try { mediaRecorder.stop(); } catch (e) { }
     }
     mediaRecorder = null;
     if (voiceRecorder.stream) {
@@ -5512,7 +5896,7 @@ async function loadContacts() {
     try {
       const cached = localStorage.getItem(`digicom_cached_contacts_${uId}`);
       if (cached) state.contacts = JSON.parse(cached);
-    } catch (e) {}
+    } catch (e) { }
   }
   try {
     const res = await authFetch('/api/contacts');
@@ -5520,10 +5904,10 @@ async function loadContacts() {
       const data = await res.json();
       state.contacts = data.contacts || [];
       if (typeof localStorage !== 'undefined' && uId) {
-        try { localStorage.setItem(`digicom_cached_contacts_${uId}`, JSON.stringify(state.contacts)); } catch (e) {}
+        try { localStorage.setItem(`digicom_cached_contacts_${uId}`, JSON.stringify(state.contacts)); } catch (e) { }
       }
       if (window.digiStore) {
-        window.digiStore.saveContacts(uId, state.contacts).catch(() => {});
+        window.digiStore.saveContacts(uId, state.contacts).catch(() => { });
       }
     } else if (window.digiStore) {
       state.contacts = await window.digiStore.getContacts(uId);
@@ -5535,7 +5919,7 @@ async function loadContacts() {
     if (window.digiStore) {
       try {
         state.contacts = await window.digiStore.getContacts(uId);
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -5663,7 +6047,7 @@ async function renderMyQrCode() {
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';
     try {
-      await loadDynamicScript('/js/qrcode.min.js?v=1432');
+      await loadDynamicScript('/js/qrcode.min.js?v=1435');
     } catch (e) {
       console.warn('[-] Unable to load QR code engine:', e);
       qrBox.innerHTML = '<div style="color:#ef4444;font-size:0.85rem;padding:20px;">Erreur de chargement du QR Code</div>';
@@ -5783,8 +6167,8 @@ function renderPendingContactRequests(requests) {
 
   requests.forEach(r => {
     const initial = (r.display_name || r.username || '?').charAt(0).toUpperCase();
-    const avHtml = r.avatar_url 
-      ? `<img src="${escapeHtml(r.avatar_url)}" class="user-avatar-img" alt="${escapeHtml(r.display_name || r.username)}" onerror="this.onerror=null; this.replaceWith('${initial}');">` 
+    const avHtml = r.avatar_url
+      ? `<img src="${escapeHtml(r.avatar_url)}" class="user-avatar-img" alt="${escapeHtml(r.display_name || r.username)}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
       : initial;
     const card = document.createElement('div');
     card.className = 'pending-request-card';
@@ -5882,8 +6266,8 @@ async function handleExactContactSearch(e) {
     }
 
     const uAvatar = u.avatarUrl || u.avatar_url;
-    const avHtml = uAvatar 
-      ? `<img src="${escapeHtml(uAvatar)}" class="user-avatar-img" alt="${escapeHtml(u.displayName || u.username)}" onerror="this.onerror=null; this.replaceWith('${initial}');">` 
+    const avHtml = uAvatar
+      ? `<img src="${escapeHtml(uAvatar)}" class="user-avatar-img" alt="${escapeHtml(u.displayName || u.username)}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
       : initial;
     feedback.innerHTML = `
       <div class="exact-user-card">
@@ -6062,10 +6446,10 @@ function formatConversationTime(timestamp) {
   const d = new Date(timestamp);
   if (isNaN(d.getTime())) return '';
   const now = new Date();
-  
+
   const isToday = d.getDate() === now.getDate() &&
-                  d.getMonth() === now.getMonth() &&
-                  d.getFullYear() === now.getFullYear();
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear();
   if (isToday) {
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
@@ -6073,8 +6457,8 @@ function formatConversationTime(timestamp) {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   const isYesterday = d.getDate() === yesterday.getDate() &&
-                      d.getMonth() === yesterday.getMonth() &&
-                      d.getFullYear() === yesterday.getFullYear();
+    d.getMonth() === yesterday.getMonth() &&
+    d.getFullYear() === yesterday.getFullYear();
   if (isYesterday) {
     return 'Hier';
   }
@@ -6158,7 +6542,7 @@ function formatConversationPreviewInfo(content) {
     // 1. Appel vocal (Call Log)
     if (parsed.type === 'call_log' || (parsed.text && typeof parsed.text === 'string' && parsed.text.includes('"type":"call_log"'))) {
       if (parsed.type !== 'call_log' && typeof parsed.text === 'string') {
-        try { Object.assign(parsed, JSON.parse(parsed.text)); } catch (e) {}
+        try { Object.assign(parsed, JSON.parse(parsed.text)); } catch (e) { }
       }
       const myIdClean = String((state.user && state.user.id) || '').replace(/^(user_|admin_)/, '');
       const callerIdClean = String(parsed.callerId || '').replace(/^(user_|admin_)/, '');
@@ -6391,7 +6775,7 @@ function sortConversationsWithPin(items) {
   });
 }
 
-window.openAvatarPreviewDialog = function(name, url, initial, type, id, e) {
+window.openAvatarPreviewDialog = function (name, url, initial, type, id, e) {
   if (e && e.stopPropagation) e.stopPropagation();
   const dialog = document.getElementById('avatar-quick-dialog');
   const titleEl = document.getElementById('avatar-dialog-title');
@@ -6439,16 +6823,16 @@ window.openAvatarPreviewDialog = function(name, url, initial, type, id, e) {
 
 
   dialog.style.display = 'flex';
-  if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+  if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) { } }
 };
 
-window.closeAvatarPreviewDialog = function() {
+window.closeAvatarPreviewDialog = function () {
   const dialog = document.getElementById('avatar-quick-dialog');
   if (dialog) dialog.style.display = 'none';
   window._currentAvatarPreview = null;
 };
 
-window.zoomAvatarFull = function() {
+window.zoomAvatarFull = function () {
   if (window._currentAvatarPreview && window._currentAvatarPreview.url) {
     const { url, name } = window._currentAvatarPreview;
     window.closeAvatarPreviewDialog();
@@ -6638,7 +7022,7 @@ function renderAllConversationsList() {
   if (query) {
     filteredItems = allItems.filter(item => {
       return item.title.toLowerCase().includes(query) ||
-             (item.lastInfo && item.lastInfo.snippet.toLowerCase().includes(query));
+        (item.lastInfo && item.lastInfo.snippet.toLowerCase().includes(query));
     });
   }
 
@@ -6773,7 +7157,7 @@ function renderUnreadConversationsList() {
   if (query) {
     filteredItems = unreadItems.filter(item => {
       return item.title.toLowerCase().includes(query) ||
-             (item.lastInfo && item.lastInfo.snippet.toLowerCase().includes(query));
+        (item.lastInfo && item.lastInfo.snippet.toLowerCase().includes(query));
     });
   }
 
@@ -6905,7 +7289,7 @@ function renderArchivedConversationsList() {
   if (query) {
     filteredItems = archivedItems.filter(item => {
       return item.title.toLowerCase().includes(query) ||
-             (item.lastInfo && item.lastInfo.snippet.toLowerCase().includes(query));
+        (item.lastInfo && item.lastInfo.snippet.toLowerCase().includes(query));
     });
   }
 
@@ -7195,8 +7579,10 @@ function selectContact(contact) {
   // Strictly hide all Salon-specific tools in 1-on-1 private chat
   const btnCreatePoll = document.getElementById('btn-create-poll');
   if (btnCreatePoll) btnCreatePoll.style.display = 'none';
+  const btnSalonMeeting = document.getElementById('btn-salon-meeting');
+  if (btnSalonMeeting) btnSalonMeeting.style.display = 'none';
 
-  ['menu-item-files', 'menu-item-members', 'menu-item-salon-tasks', 'menu-item-salon-broadcast', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
+  ['menu-item-files', 'menu-item-members', 'menu-item-salon-meeting', 'menu-item-salon-tasks', 'menu-item-salon-broadcast', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -7233,14 +7619,14 @@ function formatLastActiveText(rawTimestamp, privacySetting = 'contacts', contact
   const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   const isToday = d.getDate() === now.getDate() &&
-                  d.getMonth() === now.getMonth() &&
-                  d.getFullYear() === now.getFullYear();
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear();
 
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   const isYesterday = d.getDate() === yesterday.getDate() &&
-                      d.getMonth() === yesterday.getMonth() &&
-                      d.getFullYear() === yesterday.getFullYear();
+    d.getMonth() === yesterday.getMonth() &&
+    d.getFullYear() === yesterday.getFullYear();
 
   if (isToday) {
     return `En ligne ce jour à ${timeStr}`;
@@ -7321,7 +7707,7 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
           pag.oldestTimestamp = olderMsgs[0].timestamp;
           state.directMessages[targetUserId] = [...olderMsgs, ...(state.directMessages[targetUserId] || [])];
           if (window.digiStore) {
-            window.digiStore.saveMessagesBatch(olderMsgs).catch(() => {});
+            window.digiStore.saveMessagesBatch(olderMsgs).catch(() => { });
           }
           prependOlderMessagesToFeed(olderMsgs);
         }
@@ -7349,7 +7735,7 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
           renderDirectFeed(targetUserId);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   if (feed && (!state.directMessages[targetUserId] || state.directMessages[targetUserId].length === 0)) {
@@ -7376,8 +7762,8 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
         pag.hasMore = false;
       }
       if (window.digiStore) {
-        window.digiStore.saveMessagesBatch(newMsgs).catch(() => {});
-        window.digiStore.pruneOldMessages().catch(() => {});
+        window.digiStore.saveMessagesBatch(newMsgs).catch(() => { });
+        window.digiStore.pruneOldMessages().catch(() => { });
       }
       renderContactsList();
       updateAllTabsBadges();
@@ -7412,7 +7798,7 @@ function formatMessageDateGroup(dateStr) {
   if (!dateStr) return '';
   const date = safeParseDate(dateStr);
   const now = new Date();
-  
+
   const isToday = date.toDateString() === now.toDateString();
   if (isToday) return "Aujourd'hui";
 
@@ -7428,7 +7814,7 @@ function formatMessageDateGroup(dateStr) {
   return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-window.startReply = function(msgId, senderName, content) {
+window.startReply = function (msgId, senderName, content) {
   let previewText = '';
   let contentType = 'text';
   let mediaUrl = '';
@@ -7550,7 +7936,7 @@ window.startReply = function(msgId, senderName, content) {
   }
 };
 
-window.cancelReply = function() {
+window.cancelReply = function () {
   state.replyingTo = null;
   const replyBar = document.getElementById('chat-reply-bar');
   if (replyBar) replyBar.style.display = 'none';
@@ -7560,7 +7946,7 @@ window.cancelReply = function() {
   if (replyThumbImg) replyThumbImg.src = '';
 };
 
-window.scrollToMessage = function(targetMsgId) {
+window.scrollToMessage = function (targetMsgId) {
   if (!targetMsgId) return;
   if (typeof window.jumpToPinnedMessage === 'function') {
     window.jumpToPinnedMessage(targetMsgId);
@@ -7570,7 +7956,7 @@ window.scrollToMessage = function(targetMsgId) {
   }
 };
 
-window.deleteMessage = function(msgId) {
+window.deleteMessage = function (msgId) {
   if (!msgId) return;
   const isConfirmed = confirm('Voulez-vous vraiment supprimer ce message ?');
   if (!isConfirmed) return;
@@ -7579,10 +7965,10 @@ window.deleteMessage = function(msgId) {
     state.socket.emit('delete_message', { messageId: msgId });
   }
 
-  fetch(`/api/messages/${msgId}`, { method: 'DELETE' }).catch(() => {});
+  fetch(`/api/messages/${msgId}`, { method: 'DELETE' }).catch(() => { });
 };
 
-window.startEdit = function(msgId, plainText) {
+window.startEdit = function (msgId, plainText) {
   if (!msgId) return;
   if (window.cancelReply) window.cancelReply();
 
@@ -7611,7 +7997,7 @@ window.startEdit = function(msgId, plainText) {
     try {
       const len = input.value.length;
       input.setSelectionRange(len, len);
-    } catch (e) {}
+    } catch (e) { }
 
     // Instantly auto-resize textarea to fit multiline content seamlessly
     if (typeof window.autoResizeInput === 'function') {
@@ -7634,7 +8020,7 @@ window.startEdit = function(msgId, plainText) {
   }
 };
 
-window.cancelEdit = function() {
+window.cancelEdit = function () {
   state.editingMessage = null;
   const editBar = document.getElementById('chat-edit-bar');
   if (editBar) editBar.style.display = 'none';
@@ -7655,7 +8041,7 @@ window.cancelEdit = function() {
 window.currentActiveCtxMessage = null;
 window.selectedMessagesMap = new Map();
 
-window.addMessageToSelection = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
+window.addMessageToSelection = function (msgId, senderName, content, canDelete, msgTimestamp, isMe) {
   if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
 
   const row = document.getElementById(msgId);
@@ -7702,11 +8088,11 @@ window.addMessageToSelection = function(msgId, senderName, content, canDelete, m
   window.renderFloatingReactionContainer(row);
 
   if (navigator.vibrate) {
-    try { navigator.vibrate(25); } catch (e) {}
+    try { navigator.vibrate(25); } catch (e) { }
   }
 };
 
-window.toggleMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
+window.toggleMessageSelection = function (msgId, senderName, content, canDelete, msgTimestamp, isMe) {
   if (!window.selectedMessagesMap) window.selectedMessagesMap = new Map();
 
   if (window.selectedMessagesMap.has(msgId)) {
@@ -7742,14 +8128,14 @@ window.toggleMessageSelection = function(msgId, senderName, content, canDelete, 
     window.renderFloatingReactionContainer(lastRow);
 
     if (navigator.vibrate) {
-      try { navigator.vibrate(25); } catch (e) {}
+      try { navigator.vibrate(25); } catch (e) { }
     }
   } else {
     window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp, isMe);
   }
 };
 
-window.renderFloatingReactionContainer = function(row) {
+window.renderFloatingReactionContainer = function (row) {
   const oldBar = document.getElementById('floating-reaction-bar');
   if (oldBar) oldBar.remove();
 
@@ -7784,7 +8170,7 @@ window.renderFloatingReactionContainer = function(row) {
       });
     }
     if (navigator.vibrate) {
-      try { navigator.vibrate(30); } catch (err) {}
+      try { navigator.vibrate(30); } catch (err) { }
     }
     if (typeof showToast === 'function') showToast(`Réaction ${emoji} ajoutée !`);
     window.exitMessageSelection();
@@ -7814,11 +8200,11 @@ window.renderFloatingReactionContainer = function(row) {
   });
 };
 
-window.enterMessageSelection = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
+window.enterMessageSelection = function (msgId, senderName, content, canDelete, msgTimestamp, isMe) {
   window.addMessageToSelection(msgId, senderName, content, canDelete, msgTimestamp, isMe);
 };
 
-window.exitMessageSelection = function() {
+window.exitMessageSelection = function () {
   if (window.selectedMessagesMap) {
     window.selectedMessagesMap.forEach(item => {
       const row = document.getElementById(item.id);
@@ -7887,7 +8273,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-window.handleHeaderPin = async function() {
+window.handleHeaderPin = async function () {
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
   const items = Array.from(window.selectedMessagesMap.values());
   for (const item of items) {
@@ -7901,7 +8287,7 @@ window.handleHeaderPin = async function() {
   window.exitMessageSelection();
 };
 
-window.handleHeaderCopy = function() {
+window.handleHeaderCopy = function () {
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
   const texts = [];
   window.selectedMessagesMap.forEach(item => {
@@ -7925,7 +8311,7 @@ window.handleHeaderCopy = function() {
   window.exitMessageSelection();
 };
 
-window.handleHeaderDelete = function() {
+window.handleHeaderDelete = function () {
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
   const count = window.selectedMessagesMap.size;
   const isConfirmed = confirm(`Voulez-vous vraiment supprimer ${count > 1 ? count + ' messages' : 'ce message'} ?`);
@@ -7939,7 +8325,7 @@ window.handleHeaderDelete = function() {
   window.exitMessageSelection();
 };
 
-window.handleHeaderEdit = function() {
+window.handleHeaderEdit = function () {
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size !== 1) return;
   const item = Array.from(window.selectedMessagesMap.values())[0];
   if (!item || !item.isMe) {
@@ -7969,7 +8355,7 @@ window.handleHeaderEdit = function() {
   }
 };
 
-window.handleHeaderForward = function() {
+window.handleHeaderForward = function () {
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
   const items = Array.from(window.selectedMessagesMap.values());
   window.exitMessageSelection();
@@ -7978,7 +8364,7 @@ window.handleHeaderForward = function() {
   window.openForwardMessageModal(firstItem.id, firstItem.content);
 };
 
-window.openForwardMessageModal = function(msgId, content) {
+window.openForwardMessageModal = function (msgId, content) {
   let fileData = null;
   let textData = 'Message';
 
@@ -8061,18 +8447,18 @@ window.openForwardMessageModal = function(msgId, content) {
   if (modal) modal.style.display = 'flex';
 };
 
-window.openMessageContextMenu = function(msgId, senderName, content, canDelete, msgTimestamp, isMe) {
+window.openMessageContextMenu = function (msgId, senderName, content, canDelete, msgTimestamp, isMe) {
   window.enterMessageSelection(msgId, senderName, content, canDelete, msgTimestamp, isMe);
 };
 
-window.closeMessageContextMenu = function() {
+window.closeMessageContextMenu = function () {
   window.exitMessageSelection();
   window.currentActiveCtxMessage = null;
   const modal = document.getElementById('msg-context-modal');
   if (modal) modal.style.display = 'none';
 };
 
-window.renderReactionsBadgeHtml = function(reactionsData, msgId) {
+window.renderReactionsBadgeHtml = function (reactionsData, msgId) {
   if (!reactionsData) return '';
   let reactionsObj = {};
   if (typeof reactionsData === 'string') {
@@ -8106,7 +8492,7 @@ window.renderReactionsBadgeHtml = function(reactionsData, msgId) {
   return `<div class="msg-reaction-badge" data-msg-id="${escapeHtml(msgId)}" onclick="window.onReactionBadgeClick(event, '${escapeHtml(msgId)}')">${badgesHtml}</div>`;
 };
 
-window.onReactionBadgeClick = function(event, msgId) {
+window.onReactionBadgeClick = function (event, msgId) {
   if (event) event.stopPropagation();
   const row = document.getElementById(msgId);
   if (!row) return;
@@ -8121,7 +8507,7 @@ window.onReactionBadgeClick = function(event, msgId) {
   );
 };
 
-window.updateMessageReactionsUI = function(msgId, reactionsData) {
+window.updateMessageReactionsUI = function (msgId, reactionsData) {
   const row = document.getElementById(msgId);
   if (!row) return;
   const bubble = row.querySelector('.msg-bubble');
@@ -8336,8 +8722,8 @@ async function attachLinkPreviews(rowEl) {
 
   // Only text bubbles (skip media and voice notes)
   if (bubble.classList.contains('media-bubble') || bubble.classList.contains('image-bubble') ||
-      bubble.classList.contains('video-bubble') || bubble.classList.contains('file-bubble') ||
-      bubble.classList.contains('audio-bubble')) return;
+    bubble.classList.contains('video-bubble') || bubble.classList.contains('file-bubble') ||
+    bubble.classList.contains('audio-bubble')) return;
   if (bubble.querySelector('.link-preview-card') || bubble.querySelector('.link-preview-loading')) return;
 
   const linkEl = bubble.querySelector('.chat-link');
@@ -8457,7 +8843,8 @@ function createMessageRowElement(msg, isSos = false) {
   row.dataset.timestamp = msg.timestamp || '';
   row._msgContent = msg.content;
 
-  const canDelete = isMe || (state.user && state.user.role === 'admin');
+  const isSalonAdminOrCreator = Boolean(isSalon && state.activeSalon && (state.activeSalon.my_role === 'creator' || state.activeSalon.my_role === 'admin' || String(state.activeSalon.created_by) === currentUserId || String(state.activeSalon.creator_id) === currentUserId));
+  const canDelete = isMe || (state.user && state.user.role === 'admin') || isSalonAdminOrCreator;
   row.dataset.canDelete = canDelete ? 'true' : 'false';
   row.dataset.isMe = isMe ? 'true' : 'false';
   row.className = `message-row ${isMe ? 'me' : 'other'} ${isSos ? 'sos' : ''}`;
@@ -8505,7 +8892,7 @@ function createMessageRowElement(msg, isSos = false) {
       if (found && found.content) {
         let fContent = typeof found.content === 'object' ? found.content : null;
         if (!fContent && typeof found.content === 'string') {
-          try { fContent = JSON.parse(found.content); } catch (e) {}
+          try { fContent = JSON.parse(found.content); } catch (e) { }
         }
         if (fContent) {
           if (fContent.url) replyMediaUrl = fContent.url;
@@ -8535,7 +8922,7 @@ function createMessageRowElement(msg, isSos = false) {
         replyText = inner.text || inner.previewText || 'Message';
         if (inner.type) replyType = inner.type;
         if (inner.url && !replyMediaUrl) replyMediaUrl = inner.url;
-      } catch (e) {}
+      } catch (e) { }
     }
 
     let mediaIconSvg = '';
@@ -8663,7 +9050,7 @@ function createMessageRowElement(msg, isSos = false) {
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
 
-    const voiceAvatarImg = senderInfo.avatar 
+    const voiceAvatarImg = senderInfo.avatar
       ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" class="voice-avatar-img" onerror="this.onerror=null; this.replaceWith(Object.assign(document.createElement('div'), {className: 'voice-avatar-initial', textContent: '${senderInfo.initial}'}));">`
       : `<div class="voice-avatar-initial">${senderInfo.initial}</div>`;
 
@@ -8721,20 +9108,15 @@ function createMessageRowElement(msg, isSos = false) {
         <button type="button" class="voice-speed-badge" id="speed_${audioId}" onclick="cycleAudioSpeed('${audioId}')" title="Vitesse de lecture">1x</button>
       </div>
     `;
-  } else if (parsedContent && parsedContent.type === 'meeting') {
-    const startedBy = parsedContent.startedBy || msg.senderName || 'un membre';
-    bodyHtml = `
-      <div class="meeting-card" style="display:flex; flex-direction:column; gap:4px; padding:6px 0;">
-        <div style="font-weight:600; font-size:0.85rem; color:#94a3b8;">Réunion vidéo de Salon (Désactivée)</div>
-        <div style="font-size:0.75rem; color:rgba(255,255,255,0.5);">Historique • Lancé par ${escapeHtml(startedBy)}</div>
-      </div>
-    `;
+  } else if (parsedContent && (parsedContent.type === 'meeting' || parsedContent.type === 'scheduled_meeting')) {
+    const fnCard = (typeof buildMeetingCardHtml === 'function') ? buildMeetingCardHtml : window.buildMeetingCardHtml;
+    bodyHtml = fnCard ? fnCard(parsedContent, msg.id, msg.receiverId || (state.activeSalon ? state.activeSalon.id : '')) : '';
   } else if (parsedContent && (parsedContent.type === 'call_log' || (parsedContent.text && typeof parsedContent.text === 'string' && parsedContent.text.includes('"type":"call_log"')))) {
     if (parsedContent.type !== 'call_log' && typeof parsedContent.text === 'string') {
       try {
         const inner = JSON.parse(parsedContent.text);
         parsedContent = { ...parsedContent, ...inner };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     const myIdClean = String((state.user && state.user.id) || '').replace(/^(user_|admin_)/, '');
@@ -8945,7 +9327,7 @@ function createMessageRowElement(msg, isSos = false) {
     const taskTitle = escapeHtml(parsedContent.title || 'Tâche du salon');
     const creator = escapeHtml(parsedContent.creatorName || parsedContent.changerName || 'Membre');
     const assigned = escapeHtml(parsedContent.assignedName || 'Toute l\'équipe');
-    
+
     // Status theme determination (in_progress = Orange, done = Cyan, todo = Purple)
     let statusTheme = 'todo';
     let statusLbl = parsedContent.statusLabel || (isCreated ? 'À faire' : 'Mise à jour');
@@ -9294,9 +9676,9 @@ function createMessageRowElement(msg, isSos = false) {
       const salonAvatarHtml = `
         <div class="salon-msg-avatar" title="${escapeHtml(senderInfo.name)}"${senderInfo.avatar ? ` onclick="openLightbox('${escapeHtml(senderInfo.avatar)}', '${escapeHtml(senderInfo.name)}')"` : ''}>
           ${senderInfo.avatar
-            ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'salon-avatar-initial\\'>${senderInfo.initial}</div>';">`
-            : `<div class="salon-avatar-initial">${senderInfo.initial}</div>`
-          }
+          ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'salon-avatar-initial\\'>${senderInfo.initial}</div>';">`
+          : `<div class="salon-avatar-initial">${senderInfo.initial}</div>`
+        }
         </div>
       `;
 
@@ -9396,10 +9778,10 @@ function pruneFeedDomIfNeeded() {
           media.pause();
           media.removeAttribute('src');
           media.load();
-        } catch (e) {}
+        } catch (e) { }
       });
       row.querySelectorAll('img').forEach(img => {
-        try { img.src = ''; } catch (e) {}
+        try { img.src = ''; } catch (e) { }
       });
       feed.removeChild(row);
     }
@@ -9533,7 +9915,7 @@ function setupAudioPlayer(audioId) {
 let globalAudioCtx = null;
 let currentBufferSource = null;
 
-window.handleChatLinkClick = function(event, linkEl) {
+window.handleChatLinkClick = function (event, linkEl) {
   if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
     if (event) { event.preventDefault(); event.stopPropagation(); }
     return;
@@ -9545,7 +9927,7 @@ window.handleChatLinkClick = function(event, linkEl) {
   }
 };
 
-window.handleFileCardClick = function(event, cardEl) {
+window.handleFileCardClick = function (event, cardEl) {
   if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
     if (event) { event.preventDefault(); event.stopPropagation(); }
     return;
@@ -9563,7 +9945,7 @@ window.handleFileCardClick = function(event, cardEl) {
   a.remove();
 };
 
-window.handleMediaDownload = function(event, btnEl) {
+window.handleMediaDownload = function (event, btnEl) {
   if (event) event.stopPropagation();
   if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
     return;
@@ -9592,7 +9974,7 @@ window.handleMediaDownload = function(event, btnEl) {
   }
 };
 
-window.toggleAudioPlay = async function(audioId) {
+window.toggleAudioPlay = async function (audioId) {
   const audio = document.getElementById(audioId);
   const playIcon = document.getElementById('icon_play_' + audioId);
   const pauseIcon = document.getElementById('icon_pause_' + audioId);
@@ -9603,7 +9985,7 @@ window.toggleAudioPlay = async function(audioId) {
     // Reset currentTime if audio ended or reached near end to allow seamless replay on mobile WebKit/Chrome
     const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
     if (audio.ended || (dur > 0 && audio.currentTime >= dur - 0.1)) {
-      try { audio.currentTime = 0; } catch (e) {}
+      try { audio.currentTime = 0; } catch (e) { }
     }
 
     // Pause any other playing audios and reset their icons
@@ -9644,7 +10026,7 @@ window.toggleAudioPlay = async function(audioId) {
   }
 };
 
-window.updateAudioProgress = function(audioId) {
+window.updateAudioProgress = function (audioId) {
   const audio = document.getElementById(audioId);
   const fill = document.getElementById('fill_' + audioId);
   const thumb = document.getElementById('thumb_' + audioId);
@@ -9672,7 +10054,7 @@ window.updateAudioProgress = function(audioId) {
   }
 };
 
-window.resetAudioPlayback = function(audioId) {
+window.resetAudioPlayback = function (audioId) {
   const audio = document.getElementById(audioId);
   const playIcon = document.getElementById('icon_play_' + audioId);
   const pauseIcon = document.getElementById('icon_pause_' + audioId);
@@ -9682,11 +10064,11 @@ window.resetAudioPlayback = function(audioId) {
 
   if (audio) {
     clearInterval(audio._progressInterval);
-    try { audio.currentTime = 0; } catch (e) {}
+    try { audio.currentTime = 0; } catch (e) { }
     if (audio.src && audio.src.startsWith('blob:')) {
       try {
         URL.revokeObjectURL(audio.src);
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -9702,7 +10084,7 @@ window.resetAudioPlayback = function(audioId) {
   }
 };
 
-window.cycleAudioSpeed = function(audioId) {
+window.cycleAudioSpeed = function (audioId) {
   const audio = document.getElementById(audioId);
   const speedBtn = document.getElementById('speed_' + audioId);
   if (!audio || !speedBtn) return;
@@ -9722,7 +10104,7 @@ window.cycleAudioSpeed = function(audioId) {
   }
 };
 
-window.initVoiceScrubber = function(container, audioId) {
+window.initVoiceScrubber = function (container, audioId) {
   if (!container || container._scrubberAttached) return;
   container._scrubberAttached = true;
   let isDragging = false;
@@ -9746,8 +10128,8 @@ window.initVoiceScrubber = function(container, audioId) {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     isDragging = true;
     container.classList.add('is-scrubbing');
-    try { container.setPointerCapture(e.pointerId); } catch (err) {}
-    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) {} }
+    try { container.setPointerCapture(e.pointerId); } catch (err) { }
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { } }
     doSeek(e);
   });
 
@@ -9760,15 +10142,15 @@ window.initVoiceScrubber = function(container, audioId) {
     if (!isDragging) return;
     isDragging = false;
     container.classList.remove('is-scrubbing');
-    try { if (e && e.pointerId) container.releasePointerCapture(e.pointerId); } catch (err) {}
-    if (navigator.vibrate) { try { navigator.vibrate(5); } catch (err) {} }
+    try { if (e && e.pointerId) container.releasePointerCapture(e.pointerId); } catch (err) { }
+    if (navigator.vibrate) { try { navigator.vibrate(5); } catch (err) { } }
   };
 
   container.addEventListener('pointerup', stopDragging);
   container.addEventListener('pointercancel', stopDragging);
 };
 
-window.seekAudio = function(event, audioId) {
+window.seekAudio = function (event, audioId) {
   const audio = document.getElementById(audioId);
   const container = event.currentTarget;
   const bar = container ? container.querySelector('.voice-progress-bar') : null;
@@ -9784,7 +10166,7 @@ window.seekAudio = function(event, audioId) {
   updateAudioProgress(audioId);
 };
 
-window.openLightbox = function(url, fileName = '') {
+window.openLightbox = function (url, fileName = '') {
   if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
     return;
   }
@@ -9826,7 +10208,7 @@ async function sendMessage(contentPayload) {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newContent: cleanText })
-      }).catch(() => {});
+      }).catch(() => { });
     }
     state.preEditDraftText = null;
     cancelEdit();
@@ -9871,7 +10253,7 @@ async function sendMessage(contentPayload) {
     };
 
     if (window.digiStore) {
-      await window.digiStore.saveMessage(msgPayload).catch(() => {});
+      await window.digiStore.saveMessage(msgPayload).catch(() => { });
     }
 
     if (isConnected) {
@@ -9879,10 +10261,10 @@ async function sendMessage(contentPayload) {
     } else {
       console.warn('[!] Socket offline. Storing in outbox & attempting Dual-Transport HTTP fallback:', msgId);
       if (window.digiStore) {
-        await window.digiStore.addToOutbox(msgPayload).catch(() => {});
+        await window.digiStore.addToOutbox(msgPayload).catch(() => { });
       }
       if ('serviceWorker' in navigator && 'SyncManager' in window) {
-        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => {});
+        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
       }
 
       // Dual-Transport: Immediate HTTP REST fallback (bypasses mobile carrier WebSocket blocks)
@@ -9895,8 +10277,8 @@ async function sendMessage(contentPayload) {
           console.log('[+] Private message delivered via HTTP fallback:', msgId);
           msgPayload.status = 'sent';
           if (window.digiStore) {
-            await window.digiStore.saveMessage(msgPayload).catch(() => {});
-            await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => {});
+            await window.digiStore.saveMessage(msgPayload).catch(() => { });
+            await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => { });
           }
           markMessageAsSentInUI(msgPayload.id);
         }
@@ -9954,10 +10336,10 @@ async function sendMessage(contentPayload) {
     } else {
       console.warn('[!] Socket offline in Salon. Storing in outbox & attempting Dual-Transport HTTP fallback:', msgId);
       if (window.digiStore) {
-        await window.digiStore.addToOutbox(msgPayload).catch(() => {});
+        await window.digiStore.addToOutbox(msgPayload).catch(() => { });
       }
       if ('serviceWorker' in navigator && 'SyncManager' in window) {
-        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => {});
+        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
       }
 
       // Dual-Transport: Immediate HTTP REST fallback
@@ -9970,8 +10352,8 @@ async function sendMessage(contentPayload) {
           console.log('[+] Salon message delivered via HTTP fallback:', msgId);
           msgPayload.status = 'sent';
           if (window.digiStore) {
-            await window.digiStore.saveMessage(msgPayload).catch(() => {});
-            await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => {});
+            await window.digiStore.saveMessage(msgPayload).catch(() => { });
+            await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => { });
           }
           markMessageAsSentInUI(msgPayload.id);
         }
@@ -10052,8 +10434,8 @@ async function flushOutbox() {
 
       if (sentSuccessfully) {
         msg.status = 'sent';
-        await window.digiStore.saveMessage(msg).catch(() => {});
-        await window.digiStore.removeFromOutbox(msg.id).catch(() => {});
+        await window.digiStore.saveMessage(msg).catch(() => { });
+        await window.digiStore.removeFromOutbox(msg.id).catch(() => { });
         markMessageAsSentInUI(msg.id);
       }
     }
@@ -10188,9 +10570,9 @@ function updateAllTabsBadges() {
   // Native PWA App Badge API (Android / iOS / Chrome / Edge)
   if (typeof navigator !== 'undefined' && 'setAppBadge' in navigator) {
     if (totalUnread > 0) {
-      navigator.setAppBadge(totalUnread).catch(() => {});
+      navigator.setAppBadge(totalUnread).catch(() => { });
     } else {
-      navigator.clearAppBadge().catch(() => {});
+      navigator.clearAppBadge().catch(() => { });
     }
   }
 }
@@ -10216,7 +10598,7 @@ async function syncActiveChatToServiceWorker({ contactId = null, salonId = null,
         }
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 window.syncActiveChatToServiceWorker = syncActiveChatToServiceWorker;
 
@@ -10245,20 +10627,20 @@ async function dismissPushNotificationForChat({ contactId = null, salonId = null
                 const cStr = String(contactId);
                 const cClean = cStr.replace(/^admin_/, '');
                 if (tag === `contact-${cStr}` || tag.includes(`contact-${cStr}`) ||
-                    tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
-                    (cClean && tag.includes(cClean)) ||
-                    String(d.contactId) === cStr || String(d.contactId) === cClean ||
-                    String(d.senderId) === cStr || String(d.senderId) === cClean ||
-                    (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))) {
+                  tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
+                  (cClean && tag.includes(cClean)) ||
+                  String(d.contactId) === cStr || String(d.contactId) === cClean ||
+                  String(d.senderId) === cStr || String(d.senderId) === cClean ||
+                  (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))) {
                   shouldClose = true;
                 }
               }
               if (salonId) {
                 const sStr = String(salonId);
                 if (tag === `salon-${sStr}` || tag.includes(`salon-${sStr}`) ||
-                    (sStr && tag.includes(sStr)) ||
-                    String(d.salonId) === sStr ||
-                    (d.url && d.url.includes(`salon=${sStr}`))) {
+                  (sStr && tag.includes(sStr)) ||
+                  String(d.salonId) === sStr ||
+                  (d.url && d.url.includes(`salon=${sStr}`))) {
                   shouldClose = true;
                 }
               }
@@ -10283,7 +10665,7 @@ async function dismissPushNotificationForChat({ contactId = null, salonId = null
       if (typeof updateAllTabsBadges === 'function') {
         updateAllTabsBadges();
       }
-    } catch (err) {}
+    } catch (err) { }
   };
 
   await doClose();
@@ -10363,7 +10745,7 @@ function renderSupportConversations() {
   });
 }
 
-window.openSupportConversationBySenderId = async function(senderId) {
+window.openSupportConversationBySenderId = async function (senderId) {
   if (state.socket) {
     if (state.activeContact) {
       state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
@@ -10400,7 +10782,7 @@ window.openSupportConversationBySenderId = async function(senderId) {
     try {
       const ctx = typeof conv.context_data === 'string' ? JSON.parse(conv.context_data) : conv.context_data;
       ctxTitle = ctx.courseTitle || ctx.pageTitle || ctxTitle;
-    } catch(e) {}
+    } catch (e) { }
   }
 
   const avatarEl = document.getElementById('active-contact-avatar');
@@ -10535,7 +10917,7 @@ async function loadAdminUsers() {
       }).join('');
       loadAdminResetRequests();
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 async function loadAdminResetRequests() {
@@ -10578,11 +10960,11 @@ async function loadAdminResetRequests() {
         `;
       }).join('');
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 window.loadAdminResetRequests = loadAdminResetRequests;
 
-window.approveResetRequest = async function(requestId, username) {
+window.approveResetRequest = async function (requestId, username) {
   try {
     const res = await authFetch(`/api/admin/reset-requests/${requestId}/generate`, {
       method: 'POST'
@@ -10597,7 +10979,7 @@ window.approveResetRequest = async function(requestId, username) {
   }
 };
 
-window.generateTempResetCode = async function(userId, username) {
+window.generateTempResetCode = async function (userId, username) {
   try {
     const res = await authFetch(`/api/admin/users/${userId}/generate-reset-code`, {
       method: 'POST'
@@ -10617,7 +10999,7 @@ if (btnRefreshResetRequests) {
   btnRefreshResetRequests.addEventListener('click', loadAdminResetRequests);
 }
 
-window.openEditUser = function(user) {
+window.openEditUser = function (user) {
   document.getElementById('edit-user-id').value = user.id;
   document.getElementById('edit-username').value = user.username;
   document.getElementById('edit-displayname').value = user.display_name || user.username;
@@ -10628,7 +11010,7 @@ window.openEditUser = function(user) {
   document.getElementById('edit-user-modal').style.display = 'flex';
 };
 
-window.deleteUser = async function(userId, name) {
+window.deleteUser = async function (userId, name) {
   if (!confirm(`Voulez-vous vraiment supprimer définitivement le contact "${name}" et toutes ses discussions ?`)) {
     return;
   }
@@ -10707,7 +11089,7 @@ function hideModal(id) {
 
 window.openModal = showModal;
 window.closeModal = hideModal;
-window.closeDrawer = function(id) {
+window.closeDrawer = function (id) {
   const drawer = document.getElementById(id);
   if (drawer) drawer.style.display = 'none';
 };
@@ -10738,9 +11120,9 @@ function formatSalonName(name) {
 // Helper to detect if the PWA is installed / running in standalone mode
 function isPWAInstalled() {
   return window.matchMedia('(display-mode: standalone)').matches ||
-         window.navigator.standalone === true ||
-         document.referrer.includes('android-app://') ||
-         localStorage.getItem('digicom_pwa_installed') === 'true';
+    window.navigator.standalone === true ||
+    document.referrer.includes('android-app://') ||
+    localStorage.getItem('digicom_pwa_installed') === 'true';
 }
 
 function updatePWAInstallUI() {
@@ -10964,7 +11346,7 @@ async function loadSalons() {
     try {
       const cached = localStorage.getItem(`digicom_cached_salons_${uId}`);
       if (cached) state.salons = JSON.parse(cached);
-    } catch (e) {}
+    } catch (e) { }
   }
   try {
     const res = await authFetch('/api/salons');
@@ -10972,7 +11354,7 @@ async function loadSalons() {
       const data = await res.json();
       state.salons = data.salons || [];
       if (typeof localStorage !== 'undefined' && uId) {
-        try { localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons)); } catch (e) {}
+        try { localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons)); } catch (e) { }
       }
       const newSalonCounts = {};
       state.salons.forEach(s => {
@@ -11172,8 +11554,12 @@ async function selectSalon(salon) {
   const btnCreatePoll = document.getElementById('btn-create-poll');
   if (btnCreatePoll) btnCreatePoll.style.display = 'flex';
 
+  // Show Salon meeting button in top chat header
+  const btnSalonMeeting = document.getElementById('btn-salon-meeting');
+  if (btnSalonMeeting) btnSalonMeeting.style.display = 'flex';
+
   // Show Salon items in 3-dots options menu
-  ['menu-item-files', 'menu-item-members', 'menu-item-salon-tasks', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
+  ['menu-item-files', 'menu-item-members', 'menu-item-salon-meeting', 'menu-item-salon-tasks', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'flex';
   });
@@ -11211,7 +11597,7 @@ async function selectSalon(salon) {
         }
       }
     }
-  } catch(e) {}
+  } catch (e) { }
 
   // Mode Annonces Menu Item: Visible ONLY to Salon Admins
   const menuItemBroadcast = document.getElementById('menu-item-salon-broadcast');
@@ -11336,7 +11722,7 @@ function formatReaderTimestamp(dateStr) {
 }
 
 // Salon Message Readers Modal Handler
-window.showSalonMessageReaders = async function(salonId, messageId) {
+window.showSalonMessageReaders = async function (salonId, messageId) {
   const targetSalonId = salonId || (state.activeSalon ? state.activeSalon.id : null);
   if (!targetSalonId || !messageId) return;
 
@@ -11538,9 +11924,9 @@ async function openSalonInfoModal(salonId) {
 
           // Client-side lightweight compression (320x320, WebP 85% ~25KB)
           const reader = new FileReader();
-          reader.onload = function(evt) {
+          reader.onload = function (evt) {
             const img = new Image();
-            img.onload = function() {
+            img.onload = function () {
               const maxDim = 320;
               let w = img.width;
               let h = img.height;
@@ -12019,7 +12405,7 @@ async function openSalonInfoModal(salonId) {
                     alert(reqData.error || 'Erreur');
                     addBtn.disabled = false;
                   }
-                } catch(e) {
+                } catch (e) {
                   addBtn.disabled = false;
                 }
               };
@@ -12243,7 +12629,7 @@ function renderPollCard(container, poll) {
   `;
 }
 
-window.submitPollVote = async function(pollId, optionIndex) {
+window.submitPollVote = async function (pollId, optionIndex) {
   try {
     const res = await authFetch(`/api/polls/${pollId}/vote`, {
       method: 'POST',
@@ -12263,15 +12649,15 @@ window.submitPollVote = async function(pollId, optionIndex) {
 // Global Window Exports for Collaborative Salon Helpers
 window.openSalonFilesDrawer = openSalonFilesDrawer;
 window.closeSalonFilesDrawer = closeSalonFilesDrawer;
-window.openCreatePollModal = function() {
+window.openCreatePollModal = function () {
   const modal = document.getElementById('modal-create-poll');
   if (modal) modal.style.display = 'flex';
 };
-window.closeCreatePollModal = function() {
+window.closeCreatePollModal = function () {
   const modal = document.getElementById('modal-create-poll');
   if (modal) modal.style.display = 'none';
 };
-window.toggleChatMoreMenu = function(e) {
+window.toggleChatMoreMenu = function (e) {
   if (e) e.stopPropagation();
   const dropdown = document.getElementById('chat-more-dropdown-menu');
   if (!dropdown) return;
@@ -12280,12 +12666,12 @@ window.toggleChatMoreMenu = function(e) {
   if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
 };
 
-window.closeChatMoreMenu = function() {
+window.closeChatMoreMenu = function () {
   const dropdown = document.getElementById('chat-more-dropdown-menu');
   if (dropdown) dropdown.style.display = 'none';
 };
 
-window.toggleSidebarMoreMenu = function(e) {
+window.toggleSidebarMoreMenu = function (e) {
   if (e) e.stopPropagation();
   const dropdown = document.getElementById('sidebar-more-dropdown-menu');
   if (!dropdown) return;
@@ -12294,7 +12680,7 @@ window.toggleSidebarMoreMenu = function(e) {
   if (typeof window.closeChatMoreMenu === 'function') window.closeChatMoreMenu();
 };
 
-window.closeSidebarMoreMenu = function() {
+window.closeSidebarMoreMenu = function () {
   const dropdown = document.getElementById('sidebar-more-dropdown-menu');
   if (dropdown) dropdown.style.display = 'none';
 };
@@ -12526,7 +12912,7 @@ window.FEATURE_EXPLANATIONS = {
   }
 };
 
-window.openFeatureInfoPopup = function(key) {
+window.openFeatureInfoPopup = function (key) {
   const info = window.FEATURE_EXPLANATIONS && window.FEATURE_EXPLANATIONS[key];
   if (!info) return;
 
@@ -12556,7 +12942,7 @@ window.openFeatureInfoPopup = function(key) {
   }
 };
 
-window.closeFeatureInfoPopup = function() {
+window.closeFeatureInfoPopup = function () {
   const modal = document.getElementById('feature-info-modal');
   if (modal) modal.style.display = 'none';
 };
@@ -12583,7 +12969,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // Close button & Dismiss button listeners
-const initFeatureInfoEvents = function() {
+const initFeatureInfoEvents = function () {
   const btnClose = document.getElementById('btn-close-feature-info');
   if (btnClose) btnClose.onclick = () => window.closeFeatureInfoPopup();
 
@@ -12705,7 +13091,7 @@ if (formCreatePoll) {
 state.pinnedMessages = [];
 state.pinnedCurrentIndex = 0;
 
-window.pinCurrentChatMessage = async function(messageId, action = 'pin') {
+window.pinCurrentChatMessage = async function (messageId, action = 'pin') {
   let channelType = 'private';
   let targetId = null;
 
@@ -12755,7 +13141,7 @@ window.pinCurrentChatMessage = async function(messageId, action = 'pin') {
   }
 };
 
-window.loadPinnedMessageForActiveChat = async function() {
+window.loadPinnedMessageForActiveChat = async function () {
   let channelType = 'private';
   let targetId = null;
 
@@ -12785,7 +13171,7 @@ window.loadPinnedMessageForActiveChat = async function() {
   }
 };
 
-window.jumpToPinnedMessage = async function(messageId) {
+window.jumpToPinnedMessage = async function (messageId) {
   if (!messageId) return;
   const targetId = String(messageId).trim();
 
@@ -12797,9 +13183,9 @@ window.jumpToPinnedMessage = async function(messageId) {
 
   const findElement = () => {
     try {
-      return document.getElementById(targetId) || 
-             document.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`) ||
-             document.querySelector(`.message-row[data-msg-id="${CSS.escape(targetId)}"]`);
+      return document.getElementById(targetId) ||
+        document.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`) ||
+        document.querySelector(`.message-row[data-msg-id="${CSS.escape(targetId)}"]`);
     } catch (e) {
       return document.getElementById(targetId);
     }
@@ -12851,7 +13237,7 @@ window.jumpToPinnedMessage = async function(messageId) {
         const feed = document.getElementById('messages-feed');
         if (feed) {
           feed.innerHTML = '';
-          const targetKey = (context.channelType === 'salon' 
+          const targetKey = (context.channelType === 'salon'
             ? ((state.activeSalon && state.activeSalon.id) || context.targetId)
             : ((state.activeContact && state.activeContact.id) || context.targetId));
 
@@ -12943,12 +13329,12 @@ window.jumpToPinnedMessage = async function(messageId) {
   }
 };
 
-window.unpinSpecificMessage = function(messageId) {
+window.unpinSpecificMessage = function (messageId) {
   if (!messageId) return;
   window.pinCurrentChatMessage(messageId, 'unpin');
 };
 
-window.openPinnedMessagesListModal = function() {
+window.openPinnedMessagesListModal = function () {
   const modal = document.getElementById('modal-pinned-messages-list');
   const titleEl = document.getElementById('modal-pinned-title');
   const container = document.getElementById('pinned-messages-list-container');
@@ -12975,7 +13361,7 @@ window.openPinnedMessagesListModal = function() {
         try {
           const d = new Date(msg.timestamp);
           dateStr = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-        } catch (e) {}
+        } catch (e) { }
       }
 
       const isActive = idx === state.pinnedCurrentIndex;
@@ -13009,7 +13395,7 @@ window.openPinnedMessagesListModal = function() {
   }
 };
 
-window.updatePinnedMessageBanner = function(channelType, targetId, pinnedMessages = []) {
+window.updatePinnedMessageBanner = function (channelType, targetId, pinnedMessages = []) {
   const banner = document.getElementById('salon-pinned-banner');
   const bannerText = document.getElementById('pinned-banner-text');
   const badgeEl = document.getElementById('pinned-banner-badge');
@@ -13035,7 +13421,7 @@ window.updatePinnedMessageBanner = function(channelType, targetId, pinnedMessage
 
   const currentMsg = msgs[state.pinnedCurrentIndex];
   const activeMsgId = currentMsg.message_id || currentMsg.id;
-  
+
   // Clean text preview (NO SENDER NAME, WhatsApp style)
   let rawText = currentMsg.content || '';
   try {
@@ -13045,7 +13431,7 @@ window.updatePinnedMessageBanner = function(channelType, targetId, pinnedMessage
     else if (parsed.type === 'voice') rawText = '🎤 Note vocale';
     else if (parsed.type === 'image') rawText = '🖼️ Photo';
     else if (parsed.type === 'video') rawText = '🎥 Vidéo';
-  } catch (e) {}
+  } catch (e) { }
 
   if (rawText.length > 55) {
     rawText = rawText.substring(0, 55) + '...';
@@ -13058,9 +13444,9 @@ window.updatePinnedMessageBanner = function(channelType, targetId, pinnedMessage
 
   // Clicking anywhere on the banner jumps instantly to the currently displayed pinned message
   const handleBannerJump = (e) => {
-    if (e.target.closest('.pinned-banner-badge') || 
-        e.target.closest('.pinned-banner-btn-icon') || 
-        e.target.closest('.pinned-banner-close')) {
+    if (e.target.closest('.pinned-banner-badge') ||
+      e.target.closest('.pinned-banner-btn-icon') ||
+      e.target.closest('.pinned-banner-close')) {
       return;
     }
     e.preventDefault();
@@ -13247,7 +13633,7 @@ function renderKanbanBoard(tasks) {
   doneList.innerHTML = renderCards(done, 'done');
 }
 
-window.moveSalonTask = async function(taskId, newStatus) {
+window.moveSalonTask = async function (taskId, newStatus) {
   if (!state.activeSalon) return;
   try {
     const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks/${taskId}`, {
@@ -13265,7 +13651,7 @@ window.moveSalonTask = async function(taskId, newStatus) {
   }
 };
 
-window.deleteSalonTask = async function(taskId) {
+window.deleteSalonTask = async function (taskId) {
   if (!state.activeSalon) return;
   try {
     const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks/${taskId}`, { method: 'DELETE' });
@@ -13280,11 +13666,11 @@ window.deleteSalonTask = async function(taskId) {
 };
 
 // 2. Fils (Threads)
-window.openSalonThreadDrawer = async function(messageId, parentText, senderName) {
+window.openSalonThreadDrawer = async function (messageId, parentText, senderName) {
   window.salonModulesState.activeThreadParentId = messageId;
   const drawer = document.getElementById('drawer-salon-threads');
   if (drawer) drawer.style.display = 'flex';
-  
+
   const parentCard = document.getElementById('thread-parent-message');
   if (parentCard) {
     parentCard.innerHTML = `
@@ -13292,7 +13678,7 @@ window.openSalonThreadDrawer = async function(messageId, parentText, senderName)
       <div style="font-size:0.85rem; color:var(--text-main);">${escapeHtml(parentText || 'Message')}</div>
     `;
   }
-  
+
   try {
     const res = await authFetch(`/api/salons/${state.activeSalon.id}/threads/${messageId}`);
     const data = await res.json();
@@ -13313,7 +13699,7 @@ function renderThreadReplies(messages) {
     <div class="thread-reply-card">
       <div style="display:flex; justify-content:space-between; font-size:0.74rem; margin-bottom:2px;">
         <span style="font-weight:700; color:var(--text-main);">${escapeHtml(m.sender_name)}</span>
-        <span style="color:var(--text-muted);">${new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
+        <span style="color:var(--text-muted);">${new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
       </div>
       <div style="font-size:0.84rem; color:var(--text-main);">${escapeHtml(m.content)}</div>
     </div>
@@ -13338,10 +13724,10 @@ async function toggleSalonBroadcastMode(salonId) {
   if (!state.activeSalon) return;
   const currentBroadcast = Boolean(state.activeSalon.broadcast_only);
   const newBroadcast = !currentBroadcast;
-  const confirmMsg = newBroadcast 
+  const confirmMsg = newBroadcast
     ? 'Activer le mode Annonces ? Seuls les administrateurs pourront publier dans ce salon.'
     : 'Désactiver le mode Annonces ? Tous les membres pourront à nouveau publier.';
-  
+
   if (!confirm(confirmMsg)) return;
 
   try {
@@ -13432,7 +13818,7 @@ async function openSalonDecisionsModal(salonId) {
         state.activeSalonMembers = memData.members || [];
       }
     }
-  } catch(e) {}
+  } catch (e) { }
 
   populateDecisionMembersPicker();
   const monthFilter = document.getElementById('decision-filter-month');
@@ -13471,7 +13857,7 @@ function applyDecisionFilters() {
     if (!d.created_at) return true;
     const dateObj = new Date(d.created_at);
     if (isNaN(dateObj.getTime())) return true;
-    
+
     if (year && String(dateObj.getFullYear()) !== String(year)) return false;
     if (month) {
       const mStr = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -13566,7 +13952,7 @@ async function openSalonCaisseModal(salonId) {
         state.activeSalonMembers = memData.members || [];
       }
     }
-  } catch(e) {}
+  } catch (e) { }
 
   populateSalonMembersDropdown('tx-select-member');
 
@@ -13709,7 +14095,7 @@ function renderSearchResults(query, filterType) {
     if (typeof parsed === 'string') {
       const trimmed = parsed.trim();
       if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-        try { parsed = JSON.parse(trimmed); } catch (e) {}
+        try { parsed = JSON.parse(trimmed); } catch (e) { }
       }
     }
 
@@ -13717,9 +14103,9 @@ function renderSearchResults(query, filterType) {
     if (!cleanText) return false;
 
     if (query && !cleanText.toLowerCase().includes(query.toLowerCase())) return false;
-    
+
     if (filterType === 'all') return true;
-    
+
     if (typeof parsed === 'object' && parsed !== null) {
       const type = parsed.type || 'text';
       if (filterType === 'image' && type === 'image') return true;
@@ -13756,7 +14142,7 @@ function populateSalonMembersDropdown(selectId) {
   const select = document.getElementById(selectId);
   if (!select || !state.activeSalonMembers) return;
   const currentVal = select.value;
-  select.innerHTML = '<option value="">Sélectionner un membre...</option>' + 
+  select.innerHTML = '<option value="">Sélectionner un membre...</option>' +
     state.activeSalonMembers.map(m => `<option value="${m.id}">${escapeHtml(m.display_name || m.username)}</option>`).join('');
   if (currentVal) select.value = currentVal;
 }
@@ -14364,7 +14750,7 @@ function renderDirectPins(pins) {
   `).join('');
 }
 
-window.insertPinToComposer = function(content) {
+window.insertPinToComposer = function (content) {
   const input = document.getElementById('message-input');
   if (input) {
     input.value = (input.value ? input.value + '\n' : '') + content;
@@ -14990,7 +15376,7 @@ window.confirmForwardToFile = confirmForwardToFile;
 // ---------------- CONVERSATION CONTEXT MENU (Pin, Archive, Clear) ----------------
 let currentContextConv = null;
 
-window.openConversationMenu = function(type, id, title, event) {
+window.openConversationMenu = function (type, id, title, event) {
   currentContextConv = { type, id, title };
   const menu = document.getElementById('conversation-context-menu');
   if (!menu) return;
@@ -15025,7 +15411,7 @@ window.openConversationMenu = function(type, id, title, event) {
   menu.style.display = 'flex';
 };
 
-window.closeConversationMenu = function() {
+window.closeConversationMenu = function () {
   const menu = document.getElementById('conversation-context-menu');
   if (menu) menu.style.display = 'none';
   currentContextConv = null;
@@ -15038,7 +15424,7 @@ document.addEventListener('click', (e) => {
   }
 });
 
-window.togglePinCurrentConversation = function(e) {
+window.togglePinCurrentConversation = function (e) {
   if (e) e.stopPropagation();
   if (!currentContextConv) return;
   const { id } = currentContextConv;
@@ -15060,7 +15446,7 @@ window.togglePinCurrentConversation = function(e) {
   renderCurrentActiveTabFeed();
 };
 
-window.toggleArchiveCurrentConversation = function(e) {
+window.toggleArchiveCurrentConversation = function (e) {
   if (e) e.stopPropagation();
   if (!currentContextConv) return;
   const { id } = currentContextConv;
@@ -15080,7 +15466,7 @@ window.toggleArchiveCurrentConversation = function(e) {
   updateAllTabsBadges();
 };
 
-window.confirmClearCurrentConversation = async function(e) {
+window.confirmClearCurrentConversation = async function (e) {
   if (e) e.stopPropagation();
   if (!currentContextConv) return;
   const { type, id, title } = currentContextConv;
@@ -15105,7 +15491,7 @@ window.confirmClearCurrentConversation = async function(e) {
       if (type === 'contact') {
         state.directMessages[id] = [];
         if (window.digiStore && state.user) {
-          window.digiStore.clearMessagesForChat(state.user.id, id).catch(() => {});
+          window.digiStore.clearMessagesForChat(state.user.id, id).catch(() => { });
         }
         if (state.activeContact && String(state.activeContact.id) === String(id)) {
           const feed = document.getElementById('messages-feed');
@@ -15115,7 +15501,7 @@ window.confirmClearCurrentConversation = async function(e) {
       } else if (type === 'salon') {
         state.salonMessages[id] = [];
         if (window.digiStore) {
-          window.digiStore.clearMessagesForSalon(id).catch(() => {});
+          window.digiStore.clearMessagesForSalon(id).catch(() => { });
         }
         if (state.activeSalon && String(state.activeSalon.id) === String(id)) {
           const feed = document.getElementById('messages-feed');
@@ -15185,11 +15571,11 @@ function highlightSearchMatches(query) {
         if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
-        if (parent.closest('.msg-meta') || 
-            parent.closest('.msg-actions') || 
-            parent.closest('.media-download-overlay') ||
-            parent.closest('.voice-main-content') ||
-            parent.closest('.msg-deleted-badge')) {
+        if (parent.closest('.msg-meta') ||
+          parent.closest('.msg-actions') ||
+          parent.closest('.media-download-overlay') ||
+          parent.closest('.voice-main-content') ||
+          parent.closest('.msg-deleted-badge')) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -15236,7 +15622,7 @@ function highlightSearchMatches(query) {
   return matches;
 }
 
-window.toggleInChatSearch = function() {
+window.toggleInChatSearch = function () {
   const bar = document.getElementById('in-chat-search-bar');
   const input = document.getElementById('in-chat-search-input');
   if (!bar) return;
@@ -15260,7 +15646,7 @@ window.toggleInChatSearch = function() {
   }
 };
 
-window.closeInChatSearch = function() {
+window.closeInChatSearch = function () {
   const bar = document.getElementById('in-chat-search-bar');
   const input = document.getElementById('in-chat-search-input');
   const counter = document.getElementById('in-chat-search-counter');
@@ -15283,7 +15669,7 @@ window.closeInChatSearch = function() {
   if (inChatSearchState.debounceTimer) clearTimeout(inChatSearchState.debounceTimer);
 };
 
-window.navigateInChatSearch = function(direction = 1) {
+window.navigateInChatSearch = function (direction = 1) {
   const matches = inChatSearchState.matches;
   if (!matches || matches.length === 0) return;
 
@@ -15404,17 +15790,17 @@ async function triggerDeepServerSearch(query) {
         ${serverMsgs.length} résultat${serverMsgs.length > 1 ? 's' : ''} dans l'historique :
       </div>
       ${serverMsgs.map(msg => {
-        let snippet = msg.content || '';
-        try {
-          const parsed = JSON.parse(snippet);
-          if (parsed && parsed.text) snippet = parsed.text;
-          else if (parsed && parsed.type) snippet = `[${parsed.type}]`;
-        } catch (e) {}
+      let snippet = msg.content || '';
+      try {
+        const parsed = JSON.parse(snippet);
+        if (parsed && parsed.text) snippet = parsed.text;
+        else if (parsed && parsed.type) snippet = `[${parsed.type}]`;
+      } catch (e) { }
 
-        const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-        const sender = msg.sender_name || (String(msg.sender_id) === String(state.user ? state.user.id : '') ? 'Vous' : 'Membre');
-        
-        return `
+      const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const sender = msg.sender_name || (String(msg.sender_id) === String(state.user ? state.user.id : '') ? 'Vous' : 'Membre');
+
+      return `
           <div class="in-chat-server-item" onclick="window.jumpToOlderSearchResult('${msg.id}')" title="Aller à ce message">
             <div class="in-chat-server-item-header">
               <span style="font-weight: 600; color: #cbd5e1;">${escapeHtml(sender)}</span>
@@ -15423,7 +15809,7 @@ async function triggerDeepServerSearch(query) {
             <div class="in-chat-server-item-text">${escapeHtml(snippet)}</div>
           </div>
         `;
-      }).join('')}
+    }).join('')}
     `;
     serverResults.style.display = 'flex';
 
@@ -15432,7 +15818,7 @@ async function triggerDeepServerSearch(query) {
   }
 }
 
-window.jumpToOlderSearchResult = async function(messageId) {
+window.jumpToOlderSearchResult = async function (messageId) {
   const serverResults = document.getElementById('in-chat-server-results');
   if (serverResults) serverResults.style.display = 'none';
 
@@ -15498,7 +15884,7 @@ if (document.readyState === 'loading') {
 // ====================================================
 window._pendingAvatarBlob = null;
 
-window.openUserProfileModal = function() {
+window.openUserProfileModal = function () {
   if (!state.user) return;
   if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
 
@@ -15560,7 +15946,7 @@ window.openUserProfileModal = function() {
 
 let _profileHeaderClicks = 0;
 let _profileHeaderTimer = null;
-window.handleProfileHeaderClick = function() {
+window.handleProfileHeaderClick = function () {
   _profileHeaderClicks++;
   clearTimeout(_profileHeaderTimer);
   _profileHeaderTimer = setTimeout(() => { _profileHeaderClicks = 0; }, 1500);
@@ -15570,7 +15956,7 @@ window.handleProfileHeaderClick = function() {
   }
 };
 
-window.closeUserProfileModal = function() {
+window.closeUserProfileModal = function () {
   const modal = document.getElementById('modal-user-profile');
   if (modal) modal.style.display = 'none';
   window._pendingAvatarBlob = null;
@@ -15578,17 +15964,17 @@ window.closeUserProfileModal = function() {
   if (fileInput) fileInput.value = '';
 };
 
-window.openAboutModal = function() {
+window.openAboutModal = function () {
   const modal = document.getElementById('modal-about-digicom');
   if (modal) modal.style.display = 'flex';
 };
 
-window.closeAboutModal = function() {
+window.closeAboutModal = function () {
   const modal = document.getElementById('modal-about-digicom');
   if (modal) modal.style.display = 'none';
 };
 
-window.addEventListener('keydown', function(e) {
+window.addEventListener('keydown', function (e) {
   if (e.key === 'Escape') {
     const aboutModal = document.getElementById('modal-about-digicom');
     if (aboutModal && aboutModal.style.display === 'flex') {
@@ -15598,7 +15984,7 @@ window.addEventListener('keydown', function(e) {
 });
 
 // Client-side lightweight image crop & compression for mobile efficiency
-window.handleProfileAvatarSelect = function(file) {
+window.handleProfileAvatarSelect = function (file) {
   if (!file) return;
   if (!file.type.startsWith('image/')) {
     alert('Veuillez sélectionner un fichier image valide (JPG, PNG ou WebP).');
@@ -15606,9 +15992,9 @@ window.handleProfileAvatarSelect = function(file) {
   }
 
   const reader = new FileReader();
-  reader.onload = function(e) {
+  reader.onload = function (e) {
     const img = new Image();
-    img.onload = function() {
+    img.onload = function () {
       const maxDim = 320;
       let w = img.width;
       let h = img.height;
@@ -15647,7 +16033,7 @@ window.handleProfileAvatarSelect = function(file) {
   reader.readAsDataURL(file);
 };
 
-window.saveUserProfile = async function() {
+window.saveUserProfile = async function () {
   if (!state.user) return;
   const saveBtn = document.getElementById('btn-save-profile');
   const nameInput = document.getElementById('input-profile-displayname');
@@ -15725,7 +16111,7 @@ window.saveUserProfile = async function() {
   }
 };
 
-window.removeUserAvatar = async function() {
+window.removeUserAvatar = async function () {
   if (!confirm('Voulez-vous supprimer votre photo de profil ?')) return;
   try {
     const res = await authFetch('/api/user/avatar', { method: 'DELETE' });
@@ -15865,14 +16251,14 @@ window.loadErudaDebugger = loadErudaDebugger;
         loadErudaDebugger(false);
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 })();
 
 // ====================================================
 // Custom Wallpaper & Background Customization System
 // ====================================================
 
-window.openWallpaperModal = function() {
+window.openWallpaperModal = function () {
   if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
   const modal = document.getElementById('chat-wallpaper-modal');
   if (!modal) return;
@@ -15908,7 +16294,7 @@ window.openWallpaperModal = function() {
   else modal.style.display = 'flex';
 };
 
-window.selectWallpaperPreset = function(presetKey) {
+window.selectWallpaperPreset = function (presetKey) {
   localStorage.setItem('digicom_wallpaper_preset', presetKey);
   const presetItems = document.querySelectorAll('.wallpaper-preset-item');
   presetItems.forEach(item => {
@@ -15918,7 +16304,7 @@ window.selectWallpaperPreset = function(presetKey) {
   window.applyWallpaperSettings();
 };
 
-window.handleCustomWallpaperUpload = function(event) {
+window.handleCustomWallpaperUpload = function (event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
 
@@ -15928,9 +16314,9 @@ window.handleCustomWallpaperUpload = function(event) {
   }
 
   const reader = new FileReader();
-  reader.onload = function(e) {
+  reader.onload = function (e) {
     const img = new Image();
-    img.onload = function() {
+    img.onload = function () {
       // Ultra-light compression using Canvas for fast load and minimal localStorage footprint (~100 KB)
       const compressCanvas = (maxDim, quality) => {
         let w = img.width;
@@ -15993,7 +16379,7 @@ window.handleCustomWallpaperUpload = function(event) {
   reader.readAsDataURL(file);
 };
 
-window.removeCustomWallpaper = function() {
+window.removeCustomWallpaper = function () {
   localStorage.removeItem('digicom_wallpaper_custom_img');
   localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
   const previewRow = document.getElementById('wallpaper-custom-preview-row');
@@ -16009,14 +16395,14 @@ window.removeCustomWallpaper = function() {
   if (typeof showToast === 'function') showToast('Image personnalisée supprimée.', 'info');
 };
 
-window.updateWallpaperDimOpacity = function(val) {
+window.updateWallpaperDimOpacity = function (val) {
   localStorage.setItem('digicom_wallpaper_opacity', val);
   const opacityValEl = document.getElementById('wallpaper-opacity-val');
   if (opacityValEl) opacityValEl.textContent = val + '%';
   window.applyWallpaperSettings();
 };
 
-window.resetWallpaperToDefault = function() {
+window.resetWallpaperToDefault = function () {
   localStorage.removeItem('digicom_wallpaper_custom_img');
   localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
   localStorage.setItem('digicom_wallpaper_opacity', '82');
@@ -16039,7 +16425,7 @@ window.resetWallpaperToDefault = function() {
   if (typeof showToast === 'function') showToast('Fond d\'écran réinitialisé.', 'info');
 };
 
-window.applyWallpaperSettings = function() {
+window.applyWallpaperSettings = function () {
   const bentoChat = document.querySelector('.bento-chat');
   if (!bentoChat) return;
 
@@ -16082,3 +16468,729 @@ if (document.readyState === 'loading') {
 } else {
   setTimeout(window.applyWallpaperSettings, 100);
 }
+
+/* ==========================================================================
+   SALON FLOATING MEETING CONTROLLER (APPROCHE B - IN-DOM OVERLAY & DOCUMENT PIP)
+   ========================================================================== */
+
+const salonMeetingState = {
+  api: null,
+  activeSalonId: null,
+  roomName: null,
+  isMinimized: false,
+  isExpanded: false,
+  docPipWindow: null,
+  isStarting: false
+};
+
+let jitsiScriptLoadingPromise = null;
+function loadJitsiScript() {
+  if (window.JitsiMeetExternalAPI) return Promise.resolve();
+  if (jitsiScriptLoadingPromise) return jitsiScriptLoadingPromise;
+
+  jitsiScriptLoadingPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src*="meet.digiroys.com/external_api.js"]');
+    if (existing) {
+      if (window.JitsiMeetExternalAPI) {
+        resolve();
+      } else {
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', (e) => reject(new Error('Erreur de chargement Jitsi API')), { once: true });
+      }
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://meet.digiroys.com/external_api.js';
+    script.async = true;
+    script.onload = () => {
+      console.log('[+] Jitsi external API loaded successfully.');
+      resolve();
+    };
+    script.onerror = (err) => {
+      console.error('[-] Failed to load Jitsi external API from meet.digiroys.com', err);
+      jitsiScriptLoadingPromise = null;
+      reject(new Error('Impossible de joindre le serveur de réunion (meet.digiroys.com).'));
+    };
+    document.head.appendChild(script);
+  });
+  return jitsiScriptLoadingPromise;
+}
+
+async function startOrToggleSalonMeeting() {
+  if (!state.activeSalon) {
+    if (typeof showToast === 'function') showToast('Veuillez d\'abord ouvrir un salon.');
+    return;
+  }
+  const salon = state.activeSalon;
+
+  // Si une réunion est déjà active pour ce salon, restaurer ou basculer
+  if (salonMeetingState.api && salonMeetingState.activeSalonId === salon.id) {
+    if (salonMeetingState.isMinimized) {
+      restoreSalonMeeting();
+    } else {
+      minimizeSalonMeeting();
+    }
+    return;
+  }
+
+  if (salonMeetingState.isStarting) return;
+  salonMeetingState.isStarting = true;
+
+  try {
+    if (typeof showToast === 'function') showToast('Démarrage de la réunion...');
+    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+    const res = await fetch(`/api/salons/${salon.id}/meeting/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Erreur lors du démarrage de la réunion');
+    }
+
+    const data = await res.json();
+    salonMeetingState.isHost = true;
+    salonMeetingState.isHostSalonId = salon.id;
+    await openSalonMeetingWindow(data.roomName, data.salonName || salon.name, salon.id);
+  } catch (err) {
+    console.error('[-] startOrToggleSalonMeeting error:', err);
+    if (typeof showToast === 'function') showToast(err.message || 'Erreur réunion');
+  } finally {
+    salonMeetingState.isStarting = false;
+  }
+}
+
+async function joinSalonMeeting(roomName, salonId) {
+  if (!roomName) return;
+
+  // Si on n'est pas dans ce salon, changer de vue pour ouvrir le salon
+  if (salonId && (!state.activeSalon || String(state.activeSalon.id) !== String(salonId))) {
+    const targetSalon = Array.isArray(state.salons) && state.salons.find(s => String(s.id) === String(salonId));
+    if (targetSalon && typeof selectSalon === 'function') {
+      selectSalon(targetSalon);
+    }
+  }
+
+  const salonTitle = (state.activeSalon && String(state.activeSalon.id) === String(salonId))
+    ? state.activeSalon.name
+    : 'Salon';
+
+  await openSalonMeetingWindow(roomName, salonTitle, salonId || (state.activeSalon ? state.activeSalon.id : null));
+}
+
+function isCurrentUserMeetingHost(salonId) {
+  if (salonMeetingState.isHost && salonMeetingState.activeSalonId === salonId) return true;
+  if (salonMeetingState.isHostSalonId && String(salonMeetingState.isHostSalonId) === String(salonId)) return true;
+  const currentUserId = state.user && state.user.id;
+  if (!currentUserId) return false;
+  if (state.salonMessages && state.salonMessages[salonId]) {
+    const activeMeeting = [...state.salonMessages[salonId]].reverse().find(m => {
+      try {
+        const d = typeof m.content === 'object' ? m.content : JSON.parse(m.content);
+        return d && d.type === 'meeting' && d.status !== 'ended';
+      } catch (e) { return false; }
+    });
+    if (activeMeeting) {
+      const parsed = typeof activeMeeting.content === 'object' ? activeMeeting.content : JSON.parse(activeMeeting.content);
+      if (parsed.startedById && String(parsed.startedById) === String(currentUserId)) return true;
+      if (activeMeeting.senderId && String(activeMeeting.senderId) === String(currentUserId)) return true;
+      if (activeMeeting.sender_id && String(activeMeeting.sender_id) === String(currentUserId)) return true;
+    }
+  }
+  return false;
+}
+
+async function openSalonMeetingWindow(roomName, salonTitle, salonId) {
+  try {
+    // Si déjà dans cette salle et ouvert, simplement restaurer
+    if (salonMeetingState.api && salonMeetingState.roomName === roomName) {
+      restoreSalonMeeting();
+      return;
+    }
+
+    // Si une autre réunion était en cours, fermer l'ancienne
+    if (salonMeetingState.api) {
+      closeSalonMeeting();
+    }
+
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    const pillEl = document.getElementById('salon-meeting-pill');
+    const container = document.getElementById('jitsi-meet-container');
+    const titleText = document.getElementById('salon-meeting-title-text');
+    const pillText = document.getElementById('salon-meeting-pill-text');
+    const btnDocPip = document.getElementById('btn-meeting-doc-pip');
+
+    if (!floatingEl || !container) return;
+
+    if (titleText) titleText.textContent = `Réunion • ${salonTitle || 'Salon'}`;
+    if (pillText) pillText.textContent = `Réunion • ${salonTitle || 'Salon'}`;
+
+    // Document Picture-in-Picture check
+    if (btnDocPip) {
+      if ('documentPictureInPicture' in window) {
+        btnDocPip.style.display = 'inline-flex';
+      } else {
+        btnDocPip.style.display = 'none';
+      }
+    }
+
+    // Charger l'API Jitsi
+    await loadJitsiScript();
+
+    container.replaceChildren(); // Safe DOM clear
+    floatingEl.style.display = 'flex';
+    floatingEl.classList.remove('expanded');
+    if (pillEl) pillEl.style.display = 'none';
+
+    salonMeetingState.isMinimized = false;
+    salonMeetingState.isExpanded = false;
+    salonMeetingState.activeSalonId = salonId;
+    salonMeetingState.roomName = roomName;
+
+    const myDisplayName = (state.user && (state.user.displayName || state.user.username)) || 'Membre';
+
+    const isHost = isCurrentUserMeetingHost(salonId);
+    salonMeetingState.isHost = isHost;
+
+    const toolbarButtons = [
+      'microphone', 'camera', 'desktop', 'fullscreen',
+      'chat', 'raisehand', 'tileview'
+    ];
+    // Seul l'hôte dispose du bouton rouge raccrocher dans Jitsi !
+    if (isHost) {
+      toolbarButtons.push('hangup');
+    }
+
+    const domain = 'meet.digiroys.com';
+    const options = {
+      roomName: roomName,
+      width: '100%',
+      height: '100%',
+      parentNode: container,
+      userInfo: {
+        displayName: myDisplayName
+      },
+      configOverwrite: {
+        prejoinPageEnabled: false,
+        startWithAudioMuted: true,
+        startWithVideoMuted: true,
+        disableDeepLinking: true,
+        enableWelcomePage: false
+      },
+      interfaceConfigOverwrite: {
+        SHOW_JITSI_WATERMARK: false,
+        SHOW_WATERMARK_FOR_GUESTS: false,
+        DEFAULT_BACKGROUND: '#020617',
+        TOOLBAR_BUTTONS: toolbarButtons
+      }
+    };
+
+    // Personnaliser le bouton croix de la fenêtre selon le rôle
+    const btnLeave = document.getElementById('btn-meeting-leave');
+    if (btnLeave) {
+      if (isHost) {
+        btnLeave.setAttribute('title', 'Mettre fin à la réunion (fermer pour tous)');
+        btnLeave.setAttribute('aria-label', 'Terminer la réunion');
+        btnLeave.className = 'meeting-ctrl-btn danger host-end-btn';
+        btnLeave.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        `;
+      } else {
+        btnLeave.setAttribute('title', 'Quitter la réunion (fermer ma fenêtre)');
+        btnLeave.setAttribute('aria-label', 'Quitter la réunion');
+        btnLeave.className = 'meeting-ctrl-btn participant-leave-btn';
+        btnLeave.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        `;
+      }
+    }
+
+    const api = new window.JitsiMeetExternalAPI(domain, options);
+    salonMeetingState.api = api;
+
+    // Configurer les permissions iframe WebRTC
+    setTimeout(() => {
+      const iframe = container.querySelector('iframe');
+      if (iframe) {
+        iframe.setAttribute('allow', 'camera *; microphone *; display-capture *; autoplay *; clipboard-write *; fullscreen *');
+      }
+    }, 250);
+
+    salonMeetingState.participantCount = 1;
+    api.addEventListener('participantJoined', () => {
+      try {
+        if (typeof api.getNumberOfParticipants === 'function') {
+          salonMeetingState.participantCount = api.getNumberOfParticipants();
+        } else {
+          salonMeetingState.participantCount = (salonMeetingState.participantCount || 1) + 1;
+        }
+      } catch (e) {
+        salonMeetingState.participantCount = (salonMeetingState.participantCount || 1) + 1;
+      }
+    });
+
+    api.addEventListener('participantLeft', () => {
+      try {
+        if (typeof api.getNumberOfParticipants === 'function') {
+          salonMeetingState.participantCount = api.getNumberOfParticipants();
+        } else if (salonMeetingState.participantCount > 1) {
+          salonMeetingState.participantCount--;
+        }
+      } catch (e) {
+        if (salonMeetingState.participantCount > 1) salonMeetingState.participantCount--;
+      }
+    });
+
+    api.addEventListener('videoConferenceLeft', () => {
+      // Si l'hôte raccroche, il met fin à la session. Si un invité quitte, il ne fait que fermer sa fenêtre locale.
+      closeSalonMeeting(isHost);
+    });
+
+    api.addEventListener('videoConferenceJoined', () => {
+      try {
+        if (typeof api.isAudioMuted === 'function') {
+          Promise.resolve(api.isAudioMuted()).then(muted => {
+            if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleAudio');
+          }).catch(() => { });
+        }
+        if (typeof api.isVideoMuted === 'function') {
+          Promise.resolve(api.isVideoMuted()).then(muted => {
+            if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleVideo');
+          }).catch(() => { });
+        }
+      } catch (e) { }
+    });
+
+    api.addEventListener('readyToClose', () => {
+      closeSalonMeeting(isHost);
+    });
+
+    // Initialiser le déplacement par glisser (drag) si pas encore fait
+    initSalonMeetingDrag();
+
+  } catch (err) {
+    console.error('[-] openSalonMeetingWindow error:', err);
+    if (typeof showToast === 'function') showToast(err.message || 'Impossible d\'ouvrir la réunion');
+    closeSalonMeeting();
+  }
+}
+
+function minimizeSalonMeeting() {
+  const floatingEl = document.getElementById('salon-floating-meeting');
+  const pillEl = document.getElementById('salon-meeting-pill');
+  if (floatingEl) floatingEl.style.display = 'none';
+  if (pillEl) pillEl.style.display = 'flex';
+  salonMeetingState.isMinimized = true;
+}
+
+function restoreSalonMeeting() {
+  const floatingEl = document.getElementById('salon-floating-meeting');
+  const pillEl = document.getElementById('salon-meeting-pill');
+  if (pillEl) pillEl.style.display = 'none';
+  if (floatingEl) floatingEl.style.display = 'flex';
+  salonMeetingState.isMinimized = false;
+}
+
+function toggleExpandSalonMeeting() {
+  const floatingEl = document.getElementById('salon-floating-meeting');
+  if (!floatingEl) return;
+  floatingEl.classList.toggle('expanded');
+  salonMeetingState.isExpanded = floatingEl.classList.contains('expanded');
+}
+
+function closeSalonMeeting(forceEndServer = null) {
+  const endingSalonId = salonMeetingState.activeSalonId;
+  const wasHost = Boolean(salonMeetingState.isHost || isCurrentUserMeetingHost(endingSalonId));
+
+  // RÈGLE ABSOLUE : Seul l'hôte qui a démarré la réunion peut y mettre fin pour tout le monde.
+  // Les autres participants ne font que QUITTER pour eux-mêmes (fenêtre fermée, réunion toujours en cours dans le salon).
+  const shouldNotifyEnd = wasHost && (forceEndServer === true || forceEndServer !== false);
+
+  // Fermer la fenêtre Document PiP si active
+  if (salonMeetingState.docPipWindow) {
+    try {
+      salonMeetingState.docPipWindow.close();
+    } catch (e) { }
+    salonMeetingState.docPipWindow = null;
+  }
+
+  // Quitter proprement Jitsi
+  if (salonMeetingState.api) {
+    try {
+      salonMeetingState.api.dispose();
+    } catch (e) { }
+    salonMeetingState.api = null;
+  }
+
+  const container = document.getElementById('jitsi-meet-container');
+  if (container) container.replaceChildren();
+
+  const floatingEl = document.getElementById('salon-floating-meeting');
+  if (floatingEl) {
+    floatingEl.style.display = 'none';
+    floatingEl.classList.remove('expanded');
+  }
+
+  const pillEl = document.getElementById('salon-meeting-pill');
+  if (pillEl) pillEl.style.display = 'none';
+
+  salonMeetingState.activeSalonId = null;
+  salonMeetingState.roomName = null;
+  salonMeetingState.isMinimized = false;
+  salonMeetingState.isExpanded = false;
+  salonMeetingState.participantCount = 0;
+
+  // Notifier le serveur UNIQUEMENT si la réunion est terminée (salle vide)
+  if (shouldNotifyEnd && endingSalonId) {
+    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+    fetch(`/api/salons/${endingSalonId}/meeting/end`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    }).catch(err => console.warn('[-] Error notifying meeting end:', err));
+  }
+}
+
+async function toggleDocumentPiP() {
+  if (!('documentPictureInPicture' in window)) {
+    if (typeof showToast === 'function') showToast('Picture-in-Picture non supporté par ce navigateur.');
+    return;
+  }
+
+  const container = document.getElementById('jitsi-meet-container');
+  const floatingEl = document.getElementById('salon-floating-meeting');
+  if (!container) return;
+
+  // Si déjà en PiP, refermer pour réintégrer dans la page
+  if (salonMeetingState.docPipWindow) {
+    try {
+      salonMeetingState.docPipWindow.close();
+    } catch (e) { }
+    return;
+  }
+
+  try {
+    const pipWin = await window.documentPictureInPicture.requestWindow({
+      width: 440,
+      height: 330
+    });
+    salonMeetingState.docPipWindow = pipWin;
+
+    // Copier les feuilles de style dans la sous-fenêtre PiP
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach(el => {
+      pipWin.document.head.appendChild(el.cloneNode(true));
+    });
+
+    // Configuration de la sous-fenêtre
+    pipWin.document.body.style.margin = '0';
+    pipWin.document.body.style.padding = '0';
+    pipWin.document.body.style.overflow = 'hidden';
+    pipWin.document.body.style.background = '#020617';
+    pipWin.document.body.appendChild(container);
+
+    if (floatingEl) floatingEl.style.display = 'none';
+
+    // Restauration automatique quand la fenêtre PiP est fermée
+    pipWin.addEventListener('pagehide', () => {
+      if (floatingEl) {
+        floatingEl.appendChild(container);
+        if (!salonMeetingState.isMinimized && salonMeetingState.api) {
+          floatingEl.style.display = 'flex';
+        }
+      }
+      salonMeetingState.docPipWindow = null;
+    });
+
+  } catch (err) {
+    console.error('[-] Document PiP error:', err);
+    if (typeof showToast === 'function') showToast('Impossible d\'ouvrir la fenêtre PiP');
+  }
+}
+
+// Déplacement fluide (Drag & Drop) de la fenêtre flottante
+let dragInitialized = false;
+function initSalonMeetingDrag() {
+  if (dragInitialized) return;
+  const handle = document.getElementById('salon-meeting-drag-handle');
+  const floatingEl = document.getElementById('salon-floating-meeting');
+  if (!handle || !floatingEl) return;
+  dragInitialized = true;
+
+  let isDragging = false;
+  let startX, startY, origLeft, origTop;
+
+  function onPointerDown(e) {
+    if (e.target.closest('.salon-meeting-controls')) return; // Ne pas glisser sur les clics de boutons
+    if (floatingEl.classList.contains('expanded')) return; // Ne pas glisser en plein écran
+
+    isDragging = true;
+    startX = e.clientX || (e.touches && e.touches[0].clientX);
+    startY = e.clientY || (e.touches && e.touches[0].clientY);
+
+    const rect = floatingEl.getBoundingClientRect();
+    origLeft = rect.left;
+    origTop = rect.top;
+
+    floatingEl.style.right = 'auto';
+    floatingEl.style.bottom = 'auto';
+    floatingEl.style.left = `${origLeft}px`;
+    floatingEl.style.top = `${origTop}px`;
+    floatingEl.style.transition = 'none';
+
+    document.addEventListener('pointermove', onPointerMove);
+    document.addEventListener('pointerup', onPointerUp);
+  }
+
+  function onPointerMove(e) {
+    if (!isDragging) return;
+    const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+    const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+
+    const deltaX = clientX - startX;
+    const deltaY = clientY - startY;
+
+    let newLeft = origLeft + deltaX;
+    let newTop = origTop + deltaY;
+
+    // Contraindre dans la fenêtre
+    const maxLeft = window.innerWidth - floatingEl.offsetWidth - 10;
+    const maxTop = window.innerHeight - floatingEl.offsetHeight - 10;
+
+    newLeft = Math.max(10, Math.min(maxLeft, newLeft));
+    newTop = Math.max(10, Math.min(maxTop, newTop));
+
+    floatingEl.style.left = `${newLeft}px`;
+    floatingEl.style.top = `${newTop}px`;
+  }
+
+  function onPointerUp() {
+    if (!isDragging) return;
+    isDragging = false;
+    floatingEl.style.transition = '';
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerup', onPointerUp);
+  }
+
+  handle.addEventListener('pointerdown', onPointerDown);
+}
+
+// Auto-join meeting from push notification or direct link
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    checkUrlForMeetingAutoJoin();
+  });
+} else {
+  checkUrlForMeetingAutoJoin();
+}
+
+function checkUrlForMeetingAutoJoin() {
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('openSalonMeeting') === 'true') {
+      const salonId = urlParams.get('salonId');
+      const roomName = urlParams.get('roomName');
+      if (roomName) {
+        setTimeout(() => {
+          joinSalonMeeting(roomName, salonId);
+        }, 800);
+      }
+    }
+  } catch (e) { }
+}
+
+function toggleSalonMeetingMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('salon-meeting-dropdown-menu');
+  if (!menu) return;
+  const isShown = menu.style.display !== 'none';
+  if (isShown) {
+    menu.style.display = 'none';
+  } else {
+    menu.style.display = 'flex';
+    const handleOutsideClick = (evt) => {
+      if (!menu.contains(evt.target) && evt.target.id !== 'btn-salon-meeting' && !evt.target.closest('#btn-salon-meeting')) {
+        menu.style.display = 'none';
+        document.removeEventListener('click', handleOutsideClick);
+      }
+    };
+    setTimeout(() => {
+      document.addEventListener('click', handleOutsideClick);
+    }, 10);
+  }
+}
+
+function closeSalonMeetingMenu() {
+  const menu = document.getElementById('salon-meeting-dropdown-menu');
+  if (menu) menu.style.display = 'none';
+}
+
+function startInstantSalonMeeting() {
+  return startOrToggleSalonMeeting();
+}
+
+function openScheduleMeetingModal() {
+  if (!state.activeSalon) {
+    if (typeof showToast === 'function') showToast('Veuillez d\'abord ouvrir un salon.');
+    return;
+  }
+  const modal = document.getElementById('schedule-meeting-modal');
+  if (!modal) return;
+
+  const titleInput = document.getElementById('schedule-meeting-title');
+  const dateInput = document.getElementById('schedule-meeting-datetime');
+  const descInput = document.getElementById('schedule-meeting-desc');
+  const errorEl = document.getElementById('schedule-meeting-error');
+
+  if (titleInput) {
+    titleInput.value = `Réunion - ${state.activeSalon.name || 'Salon'}`;
+  }
+  if (descInput) descInput.value = '';
+  if (errorEl) errorEl.style.display = 'none';
+
+  // Pré-remplir avec l'heure actuelle + 15 min
+  if (dateInput) {
+    const now = new Date();
+    const plus15 = new Date(now.getTime() + 15 * 60 * 1000);
+    plus15.setSeconds(0, 0);
+    const year = plus15.getFullYear();
+    const month = String(plus15.getMonth() + 1).padStart(2, '0');
+    const day = String(plus15.getDate()).padStart(2, '0');
+    const hours = String(plus15.getHours()).padStart(2, '0');
+    const minutes = String(plus15.getMinutes()).padStart(2, '0');
+    dateInput.value = `${year}-${month}-${day}T${hours}:${minutes}`;
+    dateInput.min = `${year}-${month}-${day}T${hours}:${minutes}`;
+  }
+
+  modal.style.display = 'flex';
+}
+
+function closeScheduleMeetingModal() {
+  const modal = document.getElementById('schedule-meeting-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function submitScheduleMeetingForm(e) {
+  if (e) e.preventDefault();
+  if (!state.activeSalon) return;
+
+  const titleInput = document.getElementById('schedule-meeting-title');
+  const dateInput = document.getElementById('schedule-meeting-datetime');
+  const descInput = document.getElementById('schedule-meeting-desc');
+  const errorEl = document.getElementById('schedule-meeting-error');
+  const submitBtn = document.getElementById('btn-submit-schedule-meeting');
+
+  const title = (titleInput && titleInput.value || '').trim();
+  const scheduledAt = dateInput && dateInput.value;
+  const description = (descInput && descInput.value || '').trim();
+
+  if (!title) {
+    if (errorEl) { errorEl.textContent = 'Veuillez saisir un titre de réunion.'; errorEl.style.display = 'block'; }
+    return;
+  }
+  if (!scheduledAt) {
+    if (errorEl) { errorEl.textContent = 'Veuillez sélectionner la date et l\'heure.'; errorEl.style.display = 'block'; }
+    return;
+  }
+
+  try {
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Programmation en cours...';
+    }
+    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+    const res = await fetch(`/api/salons/${state.activeSalon.id}/meeting/schedule`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({
+        title,
+        scheduledAt: new Date(scheduledAt).toISOString(),
+        description
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Erreur lors de la programmation de la réunion');
+    }
+
+    closeScheduleMeetingModal();
+    if (typeof showToast === 'function') {
+      showToast('📅 Réunion programmée avec succès ! Les membres ont reçu une invitation.');
+    }
+  } catch (err) {
+    console.error('[-] submitScheduleMeetingForm error:', err);
+    if (errorEl) {
+      errorEl.textContent = err.message || 'Erreur lors de la programmation';
+      errorEl.style.display = 'block';
+    }
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Programmer la réunion';
+    }
+  }
+}
+
+async function startScheduledSalonMeeting(messageId, roomName, salonId) {
+  if (!messageId || !salonId) return;
+
+  try {
+    if (typeof showToast === 'function') showToast('Démarrage de la réunion programmée...');
+    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+    const res = await fetch(`/api/salons/${salonId}/meeting/start-scheduled`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({ messageId })
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Erreur lors du démarrage');
+    }
+
+    const data = await res.json();
+    salonMeetingState.isHost = true;
+    salonMeetingState.isHostSalonId = salonId;
+
+    await openSalonMeetingWindow(data.roomName || roomName, data.salonName || (state.activeSalon ? state.activeSalon.name : 'Salon'), salonId);
+  } catch (err) {
+    console.error('[-] startScheduledSalonMeeting error:', err);
+    if (typeof showToast === 'function') showToast(err.message || 'Erreur');
+  }
+}
+
+// Exposer sur l'objet window pour les handlers HTML inline
+window.startOrToggleSalonMeeting = startOrToggleSalonMeeting;
+window.startInstantSalonMeeting = startInstantSalonMeeting;
+window.toggleSalonMeetingMenu = toggleSalonMeetingMenu;
+window.closeSalonMeetingMenu = closeSalonMeetingMenu;
+window.openScheduleMeetingModal = openScheduleMeetingModal;
+window.closeScheduleMeetingModal = closeScheduleMeetingModal;
+window.submitScheduleMeetingForm = submitScheduleMeetingForm;
+window.startScheduledSalonMeeting = startScheduledSalonMeeting;
+window.joinSalonMeeting = joinSalonMeeting;
+window.minimizeSalonMeeting = minimizeSalonMeeting;
+window.restoreSalonMeeting = restoreSalonMeeting;
+window.toggleExpandSalonMeeting = toggleExpandSalonMeeting;
+window.closeSalonMeeting = closeSalonMeeting;
+window.toggleDocumentPiP = toggleDocumentPiP;
+window.salonMeetingState = salonMeetingState;

@@ -289,10 +289,10 @@ app.use((req, res, next) => {
   // 4. Referrer Policy: Protect user privacy on external links
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-  // 5. Permissions Policy: Grant camera, mic, display-capture, fullscreen for WebRTC; disallow payment & geolocation
+  // 5. Permissions Policy: Grant camera, mic, display-capture, fullscreen for WebRTC and self-hosted Jitsi (meet.digiroys.com)
   res.setHeader(
     'Permissions-Policy',
-    'camera=(self), microphone=(self), display-capture=(self), fullscreen=(self), geolocation=(), payment=()'
+    'camera=(self "https://meet.digiroys.com"), microphone=(self "https://meet.digiroys.com"), display-capture=(self "https://meet.digiroys.com"), fullscreen=(self "https://meet.digiroys.com"), geolocation=(), payment=()'
   );
 
   // 6. Cross-Origin Isolation (Safe for Jitsi WebRTC)
@@ -2981,8 +2981,310 @@ app.get('/api/polls/:id', authenticateToken, async (req, res) => {
   }
 });
 
-app.post('/api/salons/:id/meeting/start', authenticateToken, requireSalonMember, (req, res) => {
-  res.status(403).json({ error: 'Les réunions vidéo et appels de salon sont désactivés.' });
+app.post('/api/salons/:id/meeting/start', authenticateToken, requireSalonMember, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const salon = await db.getSalonById(id);
+    if (!salon) return res.status(404).json({ error: 'Salon introuvable' });
+
+    const roomName = `DigiCom_Salon_${id}`;
+    const senderName = req.user.displayName || req.user.username;
+    
+    // Enregistrement du message d'invitation dans le salon
+    const msgId = `msg_${uuidv4()}`;
+    const meetingData = {
+      type: 'meeting',
+      roomName: roomName,
+      startedBy: senderName,
+      text: `[Réunion] ${senderName} a démarré une réunion vidéo dans ce salon.`
+    };
+
+    await db.saveMessage({
+      id: msgId,
+      senderId: req.user.id,
+      senderName: senderName,
+      receiverId: id,
+      channelType: 'salon',
+      content: JSON.stringify(meetingData)
+    });
+
+    const msgRecord = {
+      id: msgId,
+      senderId: req.user.id,
+      sender_id: req.user.id,
+      senderName: senderName,
+      sender_name: senderName,
+      receiverId: id,
+      receiver_id: id,
+      channelType: 'salon',
+      channel_type: 'salon',
+      content: JSON.stringify(meetingData),
+      timestamp: new Date().toISOString()
+    };
+
+    io.to(`salon_${id}`).emit('new_salon_message', msgRecord);
+
+    // Broadcast socket de la réunion
+    io.to(`salon_${id}`).emit('salon_meeting_started', {
+      salonId: id,
+      salonName: salon.name,
+      roomName: roomName,
+      startedBy: senderName,
+      startedById: req.user.id
+    });
+
+    // Notification Push & Sockets ciblés à tous les autres membres
+    try {
+      const members = await db.getSalonMembers(id);
+      for (const m of members) {
+        if (m.id !== req.user.id) {
+          // Socket individuel pour avertir l'utilisateur même s'il est dans un autre chat ou onglet
+          io.to(`user_${m.id}`).emit('salon_meeting_started', {
+            salonId: id,
+            salonName: salon.name,
+            roomName: roomName,
+            startedBy: senderName,
+            startedById: req.user.id
+          });
+
+          pushService.sendNotificationToUser(m.id, {
+            title: `Réunion: ${salon.name}`,
+            body: `${senderName} a démarré une réunion. Cliquez pour rejoindre.`,
+            icon: '/img/icon-192.png',
+            badge: '/img/icon-192.png',
+            data: {
+              type: 'meeting',
+              salonId: id,
+              salonName: salon.name,
+              roomName: roomName,
+              startedBy: senderName,
+              url: `/?openSalonMeeting=true&salonId=${id}&roomName=${encodeURIComponent(roomName)}`
+            }
+          }).catch(err => console.error('[-] Push error for salon meeting:', err));
+        }
+      }
+    } catch (pushErr) {
+      console.warn('[-] Notification push salon meeting failed:', pushErr.message);
+    }
+
+    res.json({ success: true, roomName, salonName: salon.name });
+  } catch (err) {
+    console.error('[-] Error starting salon meeting:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/salons/:id/meeting/end', authenticateToken, requireSalonMember, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const endedBy = req.user.displayName || req.user.username;
+    const result = await db.endSalonMeeting(id, endedBy, req.user.id);
+
+    if (result && result.error) {
+      return res.status(403).json({ error: result.error });
+    }
+
+    if (result && result.messageId) {
+      // 1. Événement temps réel pour clôture de réunion
+      io.to(`salon_${id}`).emit('salon_meeting_ended', {
+        salonId: id,
+        messageId: result.messageId,
+        meetingData: result.updatedData
+      });
+
+      // 2. Mise à jour automatique de la carte de message dans le fil
+      io.to(`salon_${id}`).emit('message_edited', {
+        messageId: result.messageId,
+        newContent: JSON.stringify(result.updatedData),
+        is_edited: 0
+      });
+    }
+
+    res.json({ success: true, ended: Boolean(result && result.messageId) });
+  } catch (err) {
+    console.error('[-] Error ending salon meeting:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+function formatMeetingFrenchDate(isoString) {
+  try {
+    const d = new Date(isoString);
+    return d.toLocaleString('fr-FR', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (e) {
+    return isoString;
+  }
+}
+
+app.post('/api/salons/:id/meeting/schedule', authenticateToken, requireSalonMember, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, scheduledAt, description } = req.body;
+
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Le titre de la réunion est obligatoire.' });
+    }
+    if (!scheduledAt) {
+      return res.status(400).json({ error: 'La date et l\'heure de la réunion sont obligatoires.' });
+    }
+
+    const salon = await db.getSalonById(id);
+    if (!salon) return res.status(404).json({ error: 'Salon introuvable' });
+
+    const senderName = req.user.displayName || req.user.username;
+    const shortUuid = crypto.randomBytes(4).toString('hex');
+    const roomName = `DigiCom_Salon_${id}_${shortUuid}`;
+    const cleanTitle = title.trim();
+    const cleanDesc = (description || '').trim();
+    const formattedDate = formatMeetingFrenchDate(scheduledAt);
+
+    const meetingData = {
+      type: 'scheduled_meeting',
+      meetingId: `meet_${crypto.randomBytes(8).toString('hex')}`,
+      title: cleanTitle,
+      description: cleanDesc,
+      scheduledAt: new Date(scheduledAt).toISOString(),
+      roomName: roomName,
+      startedBy: senderName,
+      startedById: req.user.id,
+      status: 'scheduled',
+      reminderSent: false,
+      text: `[Réunion programmée] ${cleanTitle} le ${formattedDate}`
+    };
+
+    const msgRecord = await db.scheduleSalonMeeting(id, meetingData, req.user.id, senderName);
+
+    // Diffusion en direct dans le salon
+    io.to(`salon_${id}`).emit('new_salon_message', msgRecord);
+    io.to(`salon_${id}`).emit('salon_meeting_scheduled', {
+      salonId: id,
+      salonName: salon.name,
+      meetingData: meetingData
+    });
+
+    // 1ère Alerte Push immédiate à tous les membres du salon (sauf le créateur)
+    try {
+      const members = await db.getSalonMembers(id);
+      const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+      let salonAvatar = (salon && salon.avatar_url) ? salon.avatar_url : '/img/logos_notif.png';
+      const absoluteSalonIcon = new URL(salonAvatar, origin).href;
+
+      for (const m of members) {
+        if (m.id !== req.user.id) {
+          io.to(`user_${m.id}`).emit('salon_meeting_scheduled', {
+            salonId: id,
+            salonName: salon.name,
+            meetingData: meetingData
+          });
+
+          pushService.sendNotificationToUser(m.id, {
+            title: `📅 Réunion programmée : ${salon.name}`,
+            body: `${senderName} a programmé "${cleanTitle}" pour le ${formattedDate}.`,
+            icon: absoluteSalonIcon,
+            badge: `${origin}/img/badge-72.webp`,
+            tag: `salon-${id}-meeting-${meetingData.meetingId}`,
+            data: {
+              type: 'scheduled_meeting',
+              salonId: id,
+              salonName: salon.name,
+              roomName: roomName,
+              scheduledAt: meetingData.scheduledAt,
+              url: `/?salon=${id}`
+            }
+          }).catch(err => console.error('[-] Push error for scheduled salon meeting:', err));
+        }
+      }
+    } catch (pushErr) {
+      console.warn('[-] Notification push scheduled salon meeting failed:', pushErr.message);
+    }
+
+    res.json({ success: true, message: msgRecord, meetingData });
+  } catch (err) {
+    console.error('[-] Error scheduling salon meeting:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/salons/:id/meeting/start-scheduled', authenticateToken, requireSalonMember, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { messageId } = req.body;
+
+    if (!messageId) {
+      return res.status(400).json({ error: 'Identifiant de message manquant.' });
+    }
+
+    const result = await db.startScheduledSalonMeeting(id, messageId, req.user.id);
+    if (result && result.error) {
+      return res.status(403).json({ error: result.error });
+    }
+
+    const { updatedData, salonName } = result;
+
+    // Broadcast socket à tout le salon
+    io.to(`salon_${id}`).emit('salon_meeting_started', {
+      salonId: id,
+      salonName: salonName,
+      roomName: updatedData.roomName,
+      startedBy: updatedData.startedBy,
+      startedById: updatedData.startedById,
+      messageId: messageId,
+      isScheduled: true
+    });
+
+    // Mettre à jour le message dans le chat
+    io.to(`salon_${id}`).emit('message_edited', {
+      messageId: messageId,
+      newContent: JSON.stringify(updatedData),
+      is_edited: 0
+    });
+
+    // Notification Push à tous les membres du salon (sauf l'hôte)
+    try {
+      const members = await db.getSalonMembers(id);
+      for (const m of members) {
+        if (m.id !== req.user.id) {
+          io.to(`user_${m.id}`).emit('salon_meeting_started', {
+            salonId: id,
+            salonName: salonName,
+            roomName: updatedData.roomName,
+            startedBy: updatedData.startedBy,
+            startedById: updatedData.startedById,
+            messageId: messageId,
+            isScheduled: true
+          });
+
+          pushService.sendNotificationToUser(m.id, {
+            title: `🔴 Réunion EN DIRECT : ${salonName}`,
+            body: `${updatedData.startedBy} a démarré la réunion "${updatedData.title || 'Réunion'}". Cliquez pour rejoindre !`,
+            icon: '/img/icon-192.png',
+            badge: '/img/icon-192.png',
+            data: {
+              type: 'meeting',
+              salonId: id,
+              salonName: salonName,
+              roomName: updatedData.roomName,
+              startedBy: updatedData.startedBy,
+              url: `/?openSalonMeeting=true&salonId=${id}&roomName=${encodeURIComponent(updatedData.roomName)}`
+            }
+          }).catch(err => console.error('[-] Push error for started scheduled meeting:', err));
+        }
+      }
+    } catch (pushErr) {
+      console.warn('[-] Notification push started scheduled meeting failed:', pushErr.message);
+    }
+
+    res.json({ success: true, roomName: updatedData.roomName, salonName, meetingData: updatedData });
+  } catch (err) {
+    console.error('[-] Error starting scheduled salon meeting:', err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // 4. Me
@@ -3497,11 +3799,31 @@ app.delete('/api/messages/:messageId', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Message introuvable.' });
     }
 
-    const isSender = msg.sender_id === req.user.id;
+    const isSender = String(msg.sender_id) === String(req.user.id);
     const isAdmin = req.user.role === 'admin';
+    let isSalonAdminOrCreator = false;
 
-    if (!isSender && !isAdmin) {
+    if (msg.channel_type === 'salon' && msg.receiver_id) {
+      const salon = await db.getSalonById(msg.receiver_id);
+      if (salon && (String(salon.creator_id) === String(req.user.id) || String(salon.creatorId) === String(req.user.id))) {
+        isSalonAdminOrCreator = true;
+      } else {
+        const members = await db.getSalonMembers(msg.receiver_id);
+        const currentMember = members && members.find(m => String(m.id) === String(req.user.id));
+        if (currentMember && (currentMember.role === 'admin' || currentMember.role === 'creator')) {
+          isSalonAdminOrCreator = true;
+        }
+      }
+    }
+
+    if (!isSender && !isAdmin && !isSalonAdminOrCreator) {
       return res.status(403).json({ error: 'Action non autorisée.' });
+    }
+
+    if (msg.channel_type === 'salon') {
+      await db.softDeleteMessage(messageId, 'all', req.user.id);
+      io.to(`salon_${msg.receiver_id}`).emit('message_deleted', { messageId, scope: 'all' });
+      return res.json({ success: true, message: 'Message supprimé du salon.' });
     }
 
     const receiver = msg.receiver_id ? await db.getUserById(msg.receiver_id) : null;
@@ -5077,11 +5399,24 @@ io.on('connection', (socket) => {
       if (!msg) return;
 
       const userId = currentUser ? currentUser.id : socket.userId;
-      const userRole = currentUser ? currentUser.role : 'family';
-      const isSender = msg.sender_id === userId;
+      const isSender = String(msg.sender_id) === String(userId);
       const isAdmin = userRole === 'admin';
+      let isSalonAdminOrCreator = false;
 
-      if (!isSender && !isAdmin) return;
+      if (msg.channel_type === 'salon' && msg.receiver_id) {
+        const salon = await db.getSalonById(msg.receiver_id);
+        if (salon && (String(salon.creator_id) === String(userId) || String(salon.creatorId) === String(userId))) {
+          isSalonAdminOrCreator = true;
+        } else {
+          const members = await db.getSalonMembers(msg.receiver_id);
+          const currentMember = members && members.find(m => String(m.id) === String(userId));
+          if (currentMember && (currentMember.role === 'admin' || currentMember.role === 'creator')) {
+            isSalonAdminOrCreator = true;
+          }
+        }
+      }
+
+      if (!isSender && !isAdmin && !isSalonAdminOrCreator) return;
 
       if (msg.channel_type === 'salon') {
         await db.softDeleteMessage(messageId, 'all', userId);
@@ -5438,6 +5773,57 @@ setTimeout(checkDailyTaskReminders, 10000);
 setInterval(checkDailyTaskReminders, 30 * 60 * 1000);
 setTimeout(checkDirectDeadlinesReminders, 15000);
 setInterval(checkDirectDeadlinesReminders, 15 * 60 * 1000);
+
+async function checkScheduledMeetingReminders() {
+  try {
+    const reminders = await db.checkUpcomingScheduledMeetings();
+    if (reminders && reminders.length > 0) {
+      for (const r of reminders) {
+        const salon = await db.getSalonById(r.salonId);
+        const salonName = salon ? salon.name : 'Salon';
+        const meetingTitle = r.meetingData.title || 'Réunion';
+        const members = await db.getSalonMembers(r.salonId);
+
+        // Diffuser l'alerte socket
+        io.to(`salon_${r.salonId}`).emit('salon_meeting_reminder', {
+          salonId: r.salonId,
+          salonName,
+          meetingData: r.meetingData
+        });
+
+        // Push 15 min avant la réunion
+        for (const m of members) {
+          io.to(`user_${m.id}`).emit('salon_meeting_reminder', {
+            salonId: r.salonId,
+            salonName,
+            meetingData: r.meetingData
+          });
+
+          pushService.sendNotificationToUser(m.id, {
+            title: `⏰ Rappel Réunion : ${salonName}`,
+            body: `La réunion "${meetingTitle}" démarre dans 15 minutes !`,
+            icon: '/img/icon-192.png',
+            badge: '/img/icon-192.png',
+            data: {
+              type: 'meeting_reminder',
+              salonId: r.salonId,
+              salonName: salonName,
+              roomName: r.meetingData.roomName,
+              scheduledAt: r.meetingData.scheduledAt,
+              url: `/?openSalonMeeting=true&salonId=${r.salonId}&roomName=${encodeURIComponent(r.meetingData.roomName || '')}`
+            }
+          }).catch(err => console.error('[-] Push error for meeting reminder:', err));
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[-] Error checking scheduled meeting reminders:', err.message);
+  }
+}
+
+// Vérification des rappels de réunion toutes les 60 secondes
+setTimeout(checkScheduledMeetingReminders, 12000);
+setInterval(checkScheduledMeetingReminders, 60 * 1000);
 
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
