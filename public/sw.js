@@ -2,13 +2,12 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1448';
+const CACHE_NAME = 'digicom-pwa-v1464';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/css/style.min.css',
-  '/fonts/plus-jakarta-sans-latin.woff2',
   '/js/qrcode.min.js',
   '/js/idb-store.min.js',
   '/js/push-client.min.js',
@@ -136,38 +135,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Fast Network-First with 2.5s Timeout for Navigation & HTML Entry Points (Instant mobile start, background update)
+  // 1. Instant Start: Cache-First with Background Revalidation for Navigation (Instant paint, zero loading bar)
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       (async () => {
-        // Fast race: network vs 2.5s timeout to prevent white-screen freeze on weak mobile data
-        const timeoutPromise = new Promise((_, reject) => {
-          setTimeout(() => reject(new Error('SW_NAV_TIMEOUT')), 2500);
-        });
+        const cache = await caches.open(CACHE_NAME);
+        const cachedHTML = (await cache.match('/index.html')) || (await cache.match('/'));
 
-        try {
-          const networkResponse = await Promise.race([fetch(event.request), timeoutPromise]);
+        // Always revalidate in background to keep cache up-to-date
+        const bgFetch = fetch(event.request).then(async (networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
-            const cache = await caches.open(CACHE_NAME);
-            cache.put('/index.html', networkResponse.clone()).catch(() => {});
+            const c = await caches.open(CACHE_NAME);
+            await c.put('/index.html', networkResponse.clone());
           }
           return networkResponse;
-        } catch (err) {
-          // Instant fallback to cached index.html
-          const cache = await caches.open(CACHE_NAME);
-          const cachedHTML = (await cache.match('/index.html')) || (await cache.match('/'));
-          if (cachedHTML) {
-            // Background revalidation
-            fetch(event.request).then(async (bgRes) => {
-              if (bgRes && bgRes.status === 200) {
-                const c = await caches.open(CACHE_NAME);
-                await c.put('/index.html', bgRes.clone());
-              }
-            }).catch(() => {});
-            return cachedHTML;
-          }
-          return new Response('Application hors-ligne', { status: 503, statusText: 'Offline' });
+        }).catch(() => null);
+
+        // Instant launch if already in cache (< 15ms)
+        if (cachedHTML) {
+          return cachedHTML;
         }
+
+        // First launch fallback: wait for network
+        const netRes = await bgFetch;
+        if (netRes) return netRes;
+
+        return new Response('Application hors-ligne', { status: 503, statusText: 'Offline' });
       })()
     );
     return;

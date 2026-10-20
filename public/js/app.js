@@ -34,6 +34,73 @@ let state = {
 
 window.state = state;
 
+// ---------------- IN-APP BROWSER (WHATSAPP / WEBVIEW) ESCAPE ENGINE ----------------
+function checkAndBreakoutFromInAppBrowser() {
+  try {
+    const ua = (window.navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
+    const isAndroid = /android/i.test(ua);
+    if (!isAndroid) return;
+
+    // Do not interfere if running as standalone PWA or TWA
+    if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true || document.referrer.includes('android-app://')) {
+      return;
+    }
+
+    // Detect WhatsApp or other common in-app WebViews (Facebook, Instagram, Threads, Messenger, TikTok, Line, etc.)
+    const isWhatsApp = /whatsapp/i.test(ua);
+    const isInApp = isWhatsApp || /fbav|fban|instagram|threads|line|micromessenger|musical_ly|tiktok/i.test(ua) || (ua.includes('wv') && !ua.includes('chrome/'));
+
+    if (isInApp) {
+      console.log('[+] In-App Browser detected on Android (WhatsApp/WebView). Triggering Google Chrome Intent breakout...');
+      const cleanUrl = window.location.href.replace(/^https?:\/\//i, '');
+      const chromeIntent = `intent://${cleanUrl}#Intent;scheme=https;package=com.android.chrome;end;`;
+
+      // 1. Automatic Chrome intent breakout
+      try {
+        window.location.href = chromeIntent;
+      } catch (err) {
+        console.warn('[-] Intent auto-redirect prevented:', err);
+      }
+
+      // 2. Persistent breakout banner at the top of the page
+      const showEscapeBanner = () => {
+        if (document.getElementById('whatsapp-breakout-banner')) return;
+        const banner = document.createElement('div');
+        banner.id = 'whatsapp-breakout-banner';
+        banner.className = 'whatsapp-breakout-banner';
+        banner.innerHTML = `
+          <div class="whatsapp-breakout-content">
+            <div class="whatsapp-breakout-text">
+              <span class="whatsapp-breakout-badge">${isWhatsApp ? 'WhatsApp' : 'Navigateur'}</span>
+              <span>Ouvrez dans <strong>Google Chrome</strong> pour installer l'application et activer les notifications.</span>
+            </div>
+            <a href="${chromeIntent}" class="whatsapp-breakout-btn" id="btn-whatsapp-breakout">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="4"></circle>
+                <line x1="21.17" y1="8" x2="12" y2="8"></line>
+                <line x1="3.95" y1="6.06" x2="8.54" y2="14"></line>
+                <line x1="10.88" y1="21.94" x2="15.46" y2="14"></line>
+              </svg>
+              Ouvrir dans Chrome
+            </a>
+          </div>
+        `;
+        document.body.prepend(banner);
+      };
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', showEscapeBanner);
+      } else {
+        showEscapeBanner();
+      }
+    }
+  } catch (e) {
+    console.error('Error during in-app breakout check:', e);
+  }
+}
+checkAndBreakoutFromInAppBrowser();
+
 function savePinnedConversations() {
   try {
     const key = state.user && state.user.id ? `digicom_pinned_${state.user.id}` : 'digicom_pinned';
@@ -453,7 +520,7 @@ async function triggerGuidedTour(force = false) {
   if (!force && localStorage.getItem('digicom_tour_done_v1') === 'true') return;
   try {
     if (typeof window.startDigiComTour !== 'function') {
-      await loadDynamicScript('/js/guided-tour.min.js?v=1448');
+      await loadDynamicScript('/js/guided-tour.min.js?v=1451');
     }
     if (typeof window.startDigiComTour === 'function') {
       window.startDigiComTour(force);
@@ -2706,6 +2773,7 @@ function setupEventListeners() {
   if (btnTabArchived) btnTabArchived.addEventListener('click', () => switchTab('archived'));
   const btnTabSupport = document.getElementById('tab-btn-support');
   if (btnTabSupport) btnTabSupport.addEventListener('click', () => switchTab('support'));
+  initSidebarTabSwipe();
 
   // Sidebar Search Listeners
   const searchInput = document.getElementById('search-contacts-input');
@@ -5172,7 +5240,7 @@ function setupEventListeners() {
       window.AdminDashboard.open();
     } else {
       const script = document.createElement('script');
-      script.src = '/js/admin-dashboard.min.js?v=1448';
+      script.src = '/js/admin-dashboard.min.js?v=1451';
       script.onload = () => {
         if (window.AdminDashboard) window.AdminDashboard.open();
       };
@@ -6055,7 +6123,7 @@ async function renderMyQrCode() {
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';
     try {
-      await loadDynamicScript('/js/qrcode.min.js?v=1448');
+      await loadDynamicScript('/js/qrcode.min.js?v=1451');
     } catch (e) {
       console.warn('[-] Unable to load QR code engine:', e);
       qrBox.innerHTML = '<div style="color:#ef4444;font-size:0.85rem;padding:20px;">Erreur de chargement du QR Code</div>';
@@ -7868,18 +7936,32 @@ window.startReply = function (msgId, senderName, content) {
   }
 
   // If no mediaUrl directly in parsed, try to look up in DOM message row
-  if (!mediaUrl && msgId) {
+  if (msgId) {
     const row = document.getElementById(msgId) || document.querySelector(`[data-msg-id="${msgId}"]`);
     if (row) {
-      const img = row.querySelector('.chat-image-card img');
-      if (img && img.src) {
-        mediaUrl = img.src;
-        if (contentType === 'text') contentType = 'image';
+      if (!mediaUrl) {
+        const img = row.querySelector('.chat-image-card img');
+        if (img && img.src) {
+          mediaUrl = img.src;
+          if (contentType === 'text') contentType = 'image';
+        }
+        const vid = row.querySelector('.chat-video-card video');
+        if (vid && vid.src) {
+          mediaUrl = vid.src;
+          if (contentType === 'text') contentType = 'video';
+        }
+        const linkImg = row.querySelector('.link-preview-image');
+        if (linkImg && linkImg.src) {
+          mediaUrl = linkImg.src;
+          if (contentType === 'text') contentType = 'link';
+        }
       }
-      const vid = row.querySelector('.chat-video-card video');
-      if (vid && vid.src) {
-        mediaUrl = vid.src;
-        if (contentType === 'text') contentType = 'video';
+      const linkTitleEl = row.querySelector('.link-preview-title');
+      const linkDomainEl = row.querySelector('.link-preview-domain');
+      if (linkTitleEl && linkTitleEl.textContent.trim()) {
+        const domainPrefix = linkDomainEl && linkDomainEl.textContent.trim() ? `[${linkDomainEl.textContent.trim()}] ` : '';
+        previewText = `${domainPrefix}${linkTitleEl.textContent.trim()}`;
+        if (contentType === 'text') contentType = 'link';
       }
     }
   }
@@ -7921,18 +8003,54 @@ window.startReply = function (msgId, senderName, content) {
       iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
     } else if (contentType === 'file') {
       iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+    } else if (contentType === 'link') {
+      iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>`;
     }
 
     replyText.innerHTML = `${iconSvg}<span>${escapeHtml(state.replyingTo.previewText)}</span>`;
 
     if (replyThumbWrapper && replyThumbImg) {
-      if (mediaUrl && (contentType === 'image' || contentType === 'video')) {
+      if (mediaUrl && (contentType === 'image' || contentType === 'video' || contentType === 'link')) {
         replyThumbImg.src = mediaUrl;
         replyThumbWrapper.style.display = 'flex';
       } else {
         replyThumbWrapper.style.display = 'none';
         replyThumbImg.src = '';
       }
+    }
+
+    // Dynamic resolution if preview is cached in Promise
+    const targetRow = msgId ? (document.getElementById(msgId) || document.querySelector(`[data-msg-id="${msgId}"]`)) : null;
+    const linkEl = targetRow ? targetRow.querySelector('.chat-link') : null;
+    const linkUrl = linkEl ? (linkEl.dataset.url || linkEl.getAttribute('href')) : null;
+    if (linkUrl && _linkPreviewCache && _linkPreviewCache.has(linkUrl)) {
+      Promise.resolve(_linkPreviewCache.get(linkUrl)).then((cData) => {
+        if (cData && state.replyingTo && state.replyingTo.id === msgId) {
+          let updated = false;
+          if (cData.image && !state.replyingTo.mediaUrl) {
+            state.replyingTo.mediaUrl = cData.image;
+            state.replyingTo.type = 'link';
+            if (replyThumbWrapper && replyThumbImg) {
+              replyThumbImg.src = cData.image;
+              replyThumbWrapper.style.display = 'flex';
+            }
+            updated = true;
+          }
+          if (cData.title && (!state.replyingTo.previewText || state.replyingTo.previewText.startsWith('http'))) {
+            const domainPref = cData.domain ? `[${cData.domain}] ` : '';
+            state.replyingTo.previewText = `${domainPref}${cData.title}`;
+            if (state.replyingTo.previewText.length > 80) {
+              state.replyingTo.previewText = state.replyingTo.previewText.substring(0, 80) + '...';
+            }
+            state.replyingTo.type = 'link';
+            updated = true;
+          }
+          if (updated && replyText) {
+            const linkIco = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>`;
+            replyText.innerHTML = `${linkIco}<span>${escapeHtml(state.replyingTo.previewText)}</span>`;
+          }
+        }
+      }).catch(() => {});
     }
 
     replyBar.style.display = 'flex';
@@ -8709,13 +8827,17 @@ function buildLinkPreviewCard(data) {
 
   let imageHtml = '';
   if (data.image) {
-    imageHtml = `<img class="link-preview-image" src="${escapeHtml(data.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`;
+    imageHtml = `
+      <div class="link-preview-image-wrapper">
+        <img class="link-preview-image" src="${escapeHtml(data.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('.link-preview-image-wrapper')?.remove()">
+      </div>
+    `;
   }
 
   card.innerHTML = `
     ${imageHtml}
     <div class="link-preview-body">
-      ${data.domain ? `<span class="link-preview-domain">${escapeHtml(data.domain)}</span>` : ''}
+      ${data.domain ? `<span class="link-preview-domain"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>${escapeHtml(data.domain)}</span>` : ''}
       ${data.title ? `<span class="link-preview-title">${escapeHtml(data.title)}</span>` : ''}
       ${data.description ? `<span class="link-preview-desc">${escapeHtml(data.description)}</span>` : ''}
     </div>
@@ -8732,7 +8854,7 @@ async function attachLinkPreviews(rowEl) {
   if (bubble.classList.contains('media-bubble') || bubble.classList.contains('image-bubble') ||
     bubble.classList.contains('video-bubble') || bubble.classList.contains('file-bubble') ||
     bubble.classList.contains('audio-bubble')) return;
-  if (bubble.querySelector('.link-preview-card') || bubble.querySelector('.link-preview-loading')) return;
+  if (rowEl.querySelector('.link-preview-card') || rowEl.querySelector('.link-preview-loading')) return;
 
   const linkEl = bubble.querySelector('.chat-link');
   let url = linkEl ? (linkEl.dataset.url || linkEl.getAttribute('href')) : null;
@@ -8743,12 +8865,25 @@ async function attachLinkPreviews(rowEl) {
   }
   if (!url || !url.startsWith('http')) return;
 
+  // Ensure message bubble has a vertical column wrapper so the preview card sits cleanly on top outside msg-bubble
+  let msgCol = rowEl.querySelector('.msg-col');
+  if (!msgCol) {
+    msgCol = document.createElement('div');
+    msgCol.className = 'msg-col';
+    const isMe = rowEl.classList.contains('me') || rowEl.dataset.isMe === 'true';
+    msgCol.style.cssText = `display: flex; flex-direction: column; ${isMe ? 'align-items: flex-end;' : 'align-items: flex-start;'} max-width: 100%;`;
+    bubble.parentNode.insertBefore(msgCol, bubble);
+    msgCol.appendChild(bubble);
+  }
+
   // If already resolved in cache, render immediately without any loading spinner
   if (_linkPreviewCache.has(url)) {
     const cachedData = await _linkPreviewCache.get(url);
-    if (cachedData && !bubble.querySelector('.link-preview-card')) {
+    if (cachedData && !rowEl.querySelector('.link-preview-card')) {
       const card = buildLinkPreviewCard(cachedData);
-      if (card) bubble.appendChild(card);
+      if (card) {
+        msgCol.insertBefore(card, bubble);
+      }
       return;
     }
   }
@@ -8757,15 +8892,15 @@ async function attachLinkPreviews(rowEl) {
   const loader = document.createElement('div');
   loader.className = 'link-preview-loading';
   loader.innerHTML = `<div class="link-preview-spinner"></div><span>Aperçu du lien…</span>`;
-  bubble.appendChild(loader);
+  msgCol.insertBefore(loader, bubble);
 
   const data = await fetchLinkPreview(url);
   loader.remove();
 
-  if (data && !bubble.querySelector('.link-preview-card')) {
+  if (data && !rowEl.querySelector('.link-preview-card')) {
     const card = buildLinkPreviewCard(data);
     if (card) {
-      bubble.appendChild(card);
+      msgCol.insertBefore(card, bubble);
       const feed = document.getElementById('messages-feed');
       if (feed) {
         const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
@@ -8920,6 +9055,11 @@ function createMessageRowElement(msg, isSos = false) {
             replyMediaUrl = vidEl.src;
             replyType = 'video';
           }
+          const linkImg = origRow.querySelector('.link-preview-image');
+          if (linkImg && linkImg.src) {
+            replyMediaUrl = linkImg.src;
+            if (replyType === 'text') replyType = 'link';
+          }
         }
       }
     }
@@ -8942,10 +9082,12 @@ function createMessageRowElement(msg, isSos = false) {
       mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
     } else if (replyType === 'file') {
       mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+    } else if (replyType === 'link') {
+      mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>`;
     }
 
     let thumbHtml = '';
-    if (replyMediaUrl && (replyType === 'image' || replyType === 'video')) {
+    if (replyMediaUrl && (replyType === 'image' || replyType === 'video' || replyType === 'link')) {
       thumbHtml = `
         <div class="quoted-media-thumb">
           <img src="${escapeHtml(sanitizeMediaUrl(replyMediaUrl))}" alt="Aperçu" loading="lazy">
@@ -9057,10 +9199,7 @@ function createMessageRowElement(msg, isSos = false) {
     const durationFormatted = audioDur > 0 ? formatDuration(audioDur) : '0:00';
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
-
-    const voiceAvatarImg = senderInfo.avatar
-      ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" class="voice-avatar-img" onerror="this.onerror=null; this.replaceWith(Object.assign(document.createElement('div'), {className: 'voice-avatar-initial', textContent: '${senderInfo.initial}'}));">`
-      : `<div class="voice-avatar-initial">${senderInfo.initial}</div>`;
+    const waveformHtml = generateWaveformBars(safeUrl || audioId, 28);
 
     bodyHtml = `
       <div class="chat-voice-note" id="box_${audioId}">
@@ -9070,18 +9209,6 @@ function createMessageRowElement(msg, isSos = false) {
           onended="resetAudioPlayback('${audioId}')">
           <source src="${escapedUrl}" type="${escapedUrl.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm'}">
         </audio>
-        
-        <div class="voice-avatar-wrapper" title="${escapeHtml(senderInfo.name)}">
-          ${voiceAvatarImg}
-          <div class="voice-avatar-mic-badge">
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-              <line x1="12" y1="19" x2="12" y2="23"></line>
-              <line x1="8" y1="23" x2="16" y2="23"></line>
-            </svg>
-          </div>
-        </div>
 
         <button type="button" class="voice-play-btn" onclick="toggleAudioPlay('${audioId}')" title="Lire / Pause" aria-label="Lire la note vocale">
           <svg id="icon_play_${audioId}" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -9095,10 +9222,10 @@ function createMessageRowElement(msg, isSos = false) {
         
         <div class="voice-main-content">
           <div class="voice-progress-container" onclick="seekAudio(event, '${audioId}')" onpointerdown="window.initVoiceScrubber && window.initVoiceScrubber(this, '${audioId}')">
-            <div class="voice-progress-bar">
-              <div class="voice-progress-fill" id="fill_${audioId}"></div>
-              <div class="voice-progress-thumb" id="thumb_${audioId}"></div>
+            <div class="voice-waveform-track" id="wave_${audioId}">
+              ${waveformHtml}
             </div>
+            <div class="voice-progress-thumb" id="thumb_${audioId}"></div>
           </div>
           
           <div class="voice-meta-row">
@@ -9651,15 +9778,17 @@ function createMessageRowElement(msg, isSos = false) {
   if (!isSalon) {
     // 1-on-1 private chat: purely clean bubbles, no sender name floating above or below (WhatsApp style)
     row.innerHTML = `
-      <div style="display: inline-flex; align-items: center; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%;">
+      <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%;">
         ${actionsHtml}
-        <div class="msg-bubble ${bubbleTypeClass}">
-          ${forwardedBadgeHtml}
-          ${auditBadgeHtml}
-          ${quotedReplyHtml}
-          ${bodyHtml}
-          ${metaHtml}
-          ${reactionsBadgeHtml}
+        <div class="msg-col" style="display: flex; flex-direction: column; ${isMe ? 'align-items: flex-end;' : 'align-items: flex-start;'} max-width: 100%;">
+          <div class="msg-bubble ${bubbleTypeClass}">
+            ${forwardedBadgeHtml}
+            ${auditBadgeHtml}
+            ${quotedReplyHtml}
+            ${bodyHtml}
+            ${metaHtml}
+            ${reactionsBadgeHtml}
+          </div>
         </div>
       </div>
     `;
@@ -9668,15 +9797,17 @@ function createMessageRowElement(msg, isSos = false) {
     if (isMe) {
       // My own messages in Salon: no "Vous", no avatar, clean bubble on the right
       row.innerHTML = `
-        <div style="display: inline-flex; align-items: center; gap: 0.25rem; flex-direction: row; width: fit-content; max-width: 100%;">
+        <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row; width: fit-content; max-width: 100%;">
           ${actionsHtml}
-          <div class="msg-bubble ${bubbleTypeClass}">
-            ${forwardedBadgeHtml}
-            ${auditBadgeHtml}
-            ${quotedReplyHtml}
-            ${bodyHtml}
-            ${metaHtml}
-            ${reactionsBadgeHtml}
+          <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-end; max-width: 100%;">
+            <div class="msg-bubble ${bubbleTypeClass}">
+              ${forwardedBadgeHtml}
+              ${auditBadgeHtml}
+              ${quotedReplyHtml}
+              ${bodyHtml}
+              ${metaHtml}
+              ${reactionsBadgeHtml}
+            </div>
           </div>
         </div>
       `;
@@ -9694,16 +9825,18 @@ function createMessageRowElement(msg, isSos = false) {
       row.innerHTML = `
         <div style="display: flex; align-items: flex-end; gap: 6px; width: fit-content; max-width: 100%;">
           ${salonAvatarHtml}
-          <div style="display: inline-flex; align-items: center; gap: 0.25rem; flex-direction: row-reverse; width: fit-content; max-width: 100%;">
+          <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row-reverse; width: fit-content; max-width: 100%;">
             ${actionsHtml}
-            <div class="msg-bubble ${bubbleTypeClass}">
-              <div class="salon-sender-name">${escapeHtml(senderInfo.name)}</div>
-              ${forwardedBadgeHtml}
-              ${auditBadgeHtml}
-              ${quotedReplyHtml}
-              ${bodyHtml}
-              ${metaHtml}
-              ${reactionsBadgeHtml}
+            <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-start; max-width: 100%;">
+              <div class="msg-bubble ${bubbleTypeClass}">
+                <div class="salon-sender-name">${escapeHtml(senderInfo.name)}</div>
+                ${forwardedBadgeHtml}
+                ${auditBadgeHtml}
+                ${quotedReplyHtml}
+                ${bodyHtml}
+                ${metaHtml}
+                ${reactionsBadgeHtml}
+              </div>
             </div>
           </div>
         </div>
@@ -9866,6 +9999,26 @@ function appendMessageToFeed(msg, isSos = false, autoScroll = true, insertDateSe
     requestAnimationFrame(() => scrollToBottom(false));
     setTimeout(() => scrollToBottom(false), 50);
   }
+}
+
+function generateWaveformBars(seedStr, count = 28) {
+  let hash = 0;
+  const str = String(seedStr || 'audio');
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
+  }
+  const bars = [];
+  for (let i = 0; i < count; i++) {
+    const angle = i * 0.48 + (Math.abs(hash) % 13);
+    const wave1 = Math.sin(angle) * 0.5 + 0.5;
+    const wave2 = Math.cos(i * 0.95 + (Math.abs(hash) % 7)) * 0.5 + 0.5;
+    const combined = wave1 * 0.65 + wave2 * 0.35;
+    const bell = Math.sin((i / (count - 1)) * Math.PI);
+    const height = Math.round(5 + combined * 15 * (0.35 + bell * 0.65));
+    const finalH = Math.max(5, Math.min(22, height));
+    bars.push(`<span class="v-bar" style="height:${finalH}px;"></span>`);
+  }
+  return bars.join('');
 }
 
 function formatDuration(sec) {
@@ -10075,9 +10228,9 @@ window.toggleAudioPlay = async function (audioId) {
 
 window.updateAudioProgress = function (audioId) {
   const audio = document.getElementById(audioId);
-  const fill = document.getElementById('fill_' + audioId);
   const thumb = document.getElementById('thumb_' + audioId);
   const timeEl = document.getElementById('time_' + audioId);
+  const wave = document.getElementById('wave_' + audioId);
   if (!audio) return;
 
   // Resolve duration handling Android / Chromium WebM Infinity issue
@@ -10092,7 +10245,19 @@ window.updateAudioProgress = function (audioId) {
 
   const curTime = audio.currentTime || 0;
   const pct = Math.min(100, Math.max(0, (curTime / dur) * 100));
-  if (fill) fill.style.width = pct + '%';
+
+  if (wave) {
+    const bars = wave.children;
+    const activeCount = Math.round((pct / 100) * bars.length);
+    for (let i = 0; i < bars.length; i++) {
+      if (i < activeCount) {
+        bars[i].classList.add('played');
+      } else {
+        bars[i].classList.remove('played');
+      }
+    }
+  }
+
   if (thumb) thumb.style.left = pct + '%';
   if (timeEl) {
     const curStr = formatDuration(curTime);
@@ -10105,9 +10270,9 @@ window.resetAudioPlayback = function (audioId) {
   const audio = document.getElementById(audioId);
   const playIcon = document.getElementById('icon_play_' + audioId);
   const pauseIcon = document.getElementById('icon_pause_' + audioId);
-  const fill = document.getElementById('fill_' + audioId);
   const thumb = document.getElementById('thumb_' + audioId);
   const timeEl = document.getElementById('time_' + audioId);
+  const wave = document.getElementById('wave_' + audioId);
 
   if (audio) {
     clearInterval(audio._progressInterval);
@@ -10121,7 +10286,14 @@ window.resetAudioPlayback = function (audioId) {
 
   if (playIcon) playIcon.style.display = 'block';
   if (pauseIcon) pauseIcon.style.display = 'none';
-  if (fill) fill.style.width = '0%';
+
+  if (wave) {
+    const bars = wave.children;
+    for (let i = 0; i < bars.length; i++) {
+      bars[i].classList.remove('played');
+    }
+  }
+
   if (thumb) thumb.style.left = '0%';
   if (audio && timeEl) {
     const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
@@ -10158,12 +10330,12 @@ window.initVoiceScrubber = function (container, audioId) {
 
   const doSeek = (e) => {
     const audio = document.getElementById(audioId);
-    const bar = container.querySelector('.voice-progress-bar');
-    if (!audio || !bar) return;
+    const wave = container.querySelector('.voice-waveform-track') || container.querySelector('.voice-progress-bar');
+    if (!audio || !wave) return;
     const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
     if (!dur || !isFinite(dur) || dur <= 0) return;
 
-    const rect = bar.getBoundingClientRect();
+    const rect = wave.getBoundingClientRect();
     const clientX = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
     const clickX = clientX - rect.left;
     const pct = Math.max(0, Math.min(1, clickX / rect.width));
@@ -10200,13 +10372,13 @@ window.initVoiceScrubber = function (container, audioId) {
 window.seekAudio = function (event, audioId) {
   const audio = document.getElementById(audioId);
   const container = event.currentTarget;
-  const bar = container ? container.querySelector('.voice-progress-bar') : null;
-  if (!audio || !bar) return;
+  const wave = container ? (container.querySelector('.voice-waveform-track') || container.querySelector('.voice-progress-bar')) : null;
+  if (!audio || !wave) return;
 
   const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
   if (!dur || !isFinite(dur) || dur <= 0) return;
 
-  const rect = bar.getBoundingClientRect();
+  const rect = wave.getBoundingClientRect();
   const clickX = event.clientX - rect.left;
   const pct = Math.max(0, Math.min(1, clickX / rect.width));
   audio.currentTime = pct * dur;
@@ -10544,10 +10716,162 @@ async function switchTab(tab) {
   if (supportFeed) supportFeed.style.display = (tab === 'support') ? 'block' : 'none';
 
   const tabBtn = document.getElementById(`tab-btn-${tab}`);
-  if (tabBtn) tabBtn.classList.add('active');
+  if (tabBtn) {
+    tabBtn.classList.add('active');
+    centerActiveTabPill(tabBtn);
+  }
 
   renderCurrentActiveTabFeed();
   updateAllTabsBadges();
+}
+
+// Keep the active filter pill visible/centered in the horizontally scrollable tabs row
+function centerActiveTabPill(btn) {
+  const row = document.getElementById('sidebar-tabs-row');
+  if (!row || !btn) return;
+  const rowRect = row.getBoundingClientRect();
+  const btnRect = btn.getBoundingClientRect();
+  const target = row.scrollLeft + (btnRect.left - rowRect.left) - (row.clientWidth - btnRect.width) / 2;
+  try {
+    row.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+  } catch (e) {
+    row.scrollLeft = Math.max(0, target);
+  }
+}
+
+// Ordered list of currently visible sidebar tabs (hidden ones like admin-only 'support' are skipped)
+function getSwipeableSidebarTabs() {
+  return Array.from(document.querySelectorAll('#sidebar-tabs-row .tab-btn'))
+    .filter(b => b.style.display !== 'none' && b.offsetParent !== null)
+    .map(b => b.dataset.tab)
+    .filter(Boolean);
+}
+
+// WhatsApp-style horizontal swipe on the conversations list to move between filter tabs
+function initSidebarTabSwipe() {
+  const zone = document.getElementById('sidebar-scrollable-body');
+  if (!zone || zone.dataset.tabSwipeInit === '1') return;
+  zone.dataset.tabSwipeInit = '1';
+
+  const EXCLUDE = '.sidebar-tabs-container, .sidebar-search-box, input, textarea, select, [data-no-tab-swipe]';
+  const LOCK_DISTANCE = 10;
+  const EDGE_RESISTANCE = 0.25;
+  const ANIM_MS = 180;
+
+  let tracking = false;
+  let dirLock = null;
+  let startX = 0;
+  let startY = 0;
+  let startT = 0;
+  let dx = 0;
+  let feedEl = null;
+  let suppressClickUntil = 0;
+  let animating = false;
+
+  const resetFeedStyles = (el) => {
+    if (!el) return;
+    el.classList.remove('tab-swiping');
+    el.style.transition = '';
+    el.style.transform = '';
+    el.style.opacity = '';
+  };
+
+  zone.addEventListener('touchstart', (e) => {
+    tracking = false;
+    if (animating || !e.touches || e.touches.length !== 1) return;
+    if (e.target.closest(EXCLUDE)) return;
+    const t = e.touches[0];
+    startX = t.clientX;
+    startY = t.clientY;
+    startT = performance.now();
+    dirLock = null;
+    dx = 0;
+    feedEl = document.getElementById(`${state.activeTab}-list-container`);
+    tracking = !!feedEl;
+  }, { passive: true });
+
+  zone.addEventListener('touchmove', (e) => {
+    if (!tracking || !e.touches || !e.touches[0]) return;
+    const t = e.touches[0];
+    const mx = t.clientX - startX;
+    const my = t.clientY - startY;
+
+    if (!dirLock) {
+      if (Math.abs(mx) < LOCK_DISTANCE && Math.abs(my) < LOCK_DISTANCE) return;
+      dirLock = Math.abs(mx) > Math.abs(my) * 1.4 ? 'x' : 'y';
+      if (dirLock === 'y') { tracking = false; return; }
+      feedEl.classList.add('tab-swiping');
+    }
+
+    if (e.cancelable) e.preventDefault();
+
+    const tabs = getSwipeableSidebarTabs();
+    const idx = tabs.indexOf(state.activeTab);
+    const atEdge = (mx > 0 && idx <= 0) || (mx < 0 && idx >= tabs.length - 1);
+    dx = atEdge ? mx * EDGE_RESISTANCE : mx;
+
+    const width = zone.clientWidth || window.innerWidth;
+    feedEl.style.transform = `translate3d(${dx}px, 0, 0)`;
+    feedEl.style.opacity = String(1 - Math.min(Math.abs(dx) / width, 1) * 0.6);
+  }, { passive: false });
+
+  const onEnd = async () => {
+    if (!tracking) return;
+    tracking = false;
+    if (dirLock !== 'x' || !feedEl) return;
+
+    suppressClickUntil = Date.now() + 400;
+    const el = feedEl;
+    const width = zone.clientWidth || window.innerWidth;
+    const elapsed = Math.max(performance.now() - startT, 1);
+    const velocity = Math.abs(dx) / elapsed; // px/ms
+    const tabs = getSwipeableSidebarTabs();
+    const idx = tabs.indexOf(state.activeTab);
+    const dir = dx < 0 ? 1 : -1; // swipe left -> next tab, swipe right -> previous tab
+    const targetTab = idx >= 0 ? tabs[idx + dir] : null;
+    const passed = Math.abs(dx) > width * 0.22 || (velocity > 0.45 && Math.abs(dx) > 40);
+
+    if (targetTab && passed) {
+      animating = true;
+      el.style.transition = `transform ${ANIM_MS}ms ease-out, opacity ${ANIM_MS}ms ease-out`;
+      el.style.transform = `translate3d(${-dir * width}px, 0, 0)`;
+      el.style.opacity = '0';
+      await new Promise(r => setTimeout(r, ANIM_MS));
+      resetFeedStyles(el);
+
+      try {
+        await switchTab(targetTab);
+      } finally {
+        animating = false;
+      }
+
+      const newFeed = document.getElementById(`${targetTab}-list-container`);
+      if (newFeed) {
+        const cls = dir > 0 ? 'tab-slide-in-right' : 'tab-slide-in-left';
+        newFeed.classList.remove('tab-slide-in-right', 'tab-slide-in-left');
+        void newFeed.offsetWidth; // restart animation
+        newFeed.classList.add(cls);
+        newFeed.addEventListener('animationend', () => newFeed.classList.remove(cls), { once: true });
+      }
+      if (navigator.vibrate) { try { navigator.vibrate(6); } catch (err) { } }
+    } else {
+      el.style.transition = 'transform 0.22s cubic-bezier(.2,.8,.2,1), opacity 0.22s ease';
+      el.style.transform = 'translate3d(0, 0, 0)';
+      el.style.opacity = '1';
+      setTimeout(() => resetFeedStyles(el), 230);
+    }
+  };
+
+  zone.addEventListener('touchend', onEnd, { passive: true });
+  zone.addEventListener('touchcancel', onEnd, { passive: true });
+
+  // Prevent an accidental conversation open right after a swipe gesture
+  zone.addEventListener('click', (e) => {
+    if (Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
 }
 
 function renderCurrentActiveTabFeed() {
@@ -11244,13 +11568,51 @@ async function handlePWAInstallAction() {
     return;
   }
 
-  // 3. Device & Browser Detection for Step-by-Step Guide
+  // 3. Device & Platform Detection
   const userAgent = window.navigator.userAgent.toLowerCase();
   const isIOS = /iphone|ipad|ipod/.test(userAgent);
   const isAndroid = /android/.test(userAgent);
 
-  const guideContent = document.getElementById('pwa-guide-content');
+  // 4. ON ANDROID: Immediate Native Install (0 Guide Modal, 0 Frustration!)
+  if (isAndroid) {
+    // If deferredInstallPrompt has not arrived yet, wait briefly (up to 1200ms) for Chrome beforeinstallprompt event
+    if (!deferredInstallPrompt) {
+      await new Promise((resolve) => {
+        const onPrompt = () => {
+          window.removeEventListener('beforeinstallprompt', onPrompt);
+          resolve(true);
+        };
+        window.addEventListener('beforeinstallprompt', onPrompt, { once: true });
+        setTimeout(() => {
+          window.removeEventListener('beforeinstallprompt', onPrompt);
+          resolve(false);
+        }, 1200);
+      });
+    }
 
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choiceResult = await deferredInstallPrompt.userChoice;
+      if (choiceResult && choiceResult.outcome === 'accepted') {
+        localStorage.setItem('digicom_pwa_installed', 'true');
+        updatePWAInstallUI();
+        showInAppToast({ title: 'Application installée !', body: 'DigiCom a été ajouté avec succès.', type: 'private' });
+      }
+      deferredInstallPrompt = null;
+      return;
+    }
+
+    // If deferredInstallPrompt is not available (e.g. prompt already shown or browser preparing):
+    showInAppToast({
+      title: 'Installation DigiCom',
+      body: 'L\'invitation d\'installation s\'affichera automatiquement dans quelques instants.',
+      type: 'private'
+    });
+    return; // Exit here on Android: No guide modal, and NO Play Store redirect while in review!
+  }
+
+  // 5. ON IPHONE & IPAD (iOS Safari): Display the step-by-step installation guide modal
+  const guideContent = document.getElementById('pwa-guide-content');
   let guideHtml = '';
 
   if (isIOS) {
@@ -11269,23 +11631,6 @@ async function handlePWAInstallAction() {
         <li>Faites défiler les options vers le bas.</li>
         <li>Sélectionnez <strong>"Sur l'écran d'accueil"</strong> <span class="pwa-guide-badge" title="Ajouter"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span>.</li>
         <li>Confirmez en touchant <strong>Ajouter</strong> en haut à droite.</li>
-      </ol>
-    `;
-  } else if (isAndroid) {
-    guideHtml = `
-      <div class="pwa-guide-hero">
-        <div class="pwa-guide-icon">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
-            <line x1="12" y1="18" x2="12.01" y2="18"></line>
-          </svg>
-        </div>
-        <strong class="pwa-guide-title">Installation sur Android (Chrome / Navigateur)</strong>
-      </div>
-      <ol class="pwa-guide-list">
-        <li>Appuyez sur le menu <span class="pwa-guide-badge" title="Menu"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.5"></circle><circle cx="12" cy="5" r="1.5"></circle><circle cx="12" cy="19" r="1.5"></circle></svg></span> en haut à droite.</li>
-        <li>Sélectionnez <strong>"Installer l'application"</strong> ou <strong>"Ajouter à l'écran d'accueil"</strong> <span class="pwa-guide-badge" title="Installer"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>.</li>
-        <li>Validez l'installation pour créer le raccourci sur votre téléphone.</li>
       </ol>
     `;
   } else {

@@ -2072,6 +2072,7 @@ module.exports = {
   createSalon,
   getSalonsForUser,
   getSalonById,
+  updateSalonAvatar,
   getSalonMembers,
   isSalonAdmin,
   isSalonCreator,

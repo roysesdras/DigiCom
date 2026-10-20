@@ -1,0 +1,80 @@
+{
+  "packageId": "com.digiroys.digicom",
+  "host": "chat.digiroys.com",
+  "name": "DigiCom",
+  "launcherName": "DigiCom",
+  "display": "standalone",
+  "themeColor": "#0B1216",
+  "themeColorDark": "#0B1216",
+  "navigationColor": "#070B0E",
+  "navigationColorDark": "#070B0E",
+  "navigationDividerColor": "#070B0E",
+  "navigationDividerColorDark": "#070B0E",
+  "backgroundColor": "#070B0E",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://chat.digiroys.com/img/icon-512.png",
+  "maskableIconUrl": "https://chat.digiroys.com/img/maskable-icon-512.png",
+  "splashScreenFadeOutDuration": 700,
+  "signingKey": {
+    "path": "./signing.keystore",
+    "alias": "my-key-alias"
+  },
+  "appVersionName": "1.0.0.4",
+  "appVersionCode": 5,
+  "shortcuts": [
+    {
+      "name": "Discussions",
+      "shortName": "Discussions",
+      "url": "https://chat.digiroys.com/",
+      "chosenIconUrl": "https://chat.digiroys.com/img/icon-192.png"
+    },
+    {
+      "name": "Salons Collaboratifs",
+      "shortName": "Salons",
+      "url": "https://chat.digiroys.com/",
+      "chosenIconUrl": "https://chat.digiroys.com/img/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://chat.digiroys.com/manifest.json",
+  "fallbackType": "webview",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://chat.digiroys.com/",
+  "minSdkVersion": 24,
+  "shareTarget": {
+    "action": "/",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "upload-key",
+      "value": "8C:9A:4E:A4:CB:D1:3F:B2:3C:C2:16:CE:D7:20:AC:51:95:27:4F:4B:FE:05:4C:38:6C:DC:09:72:B6:C4:B7:FC"
+    },
+    {
+      "name": "play-signing-1",
+      "value": "2D:E4:24:FE:4F:38:A3:30:C0:2F:84:E1:64:37:DC:58:E6:9B:59:EE:58:A9:43:FD:3A:0C:7A:CC:4C:6C:0A:19"
+    },
+    {
+      "name": "play-signing-2",
+      "value": "52:55:0F:94:32:F5:20:D0:63:A2:19:EB:E0:5F:A9:F4:FD:71:77:74:99:64:5D:E0:3B:58:E0:52:58:16:42:4C"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "displayOverride": [],
+  "appVersion": "1.0.0.4"
+}

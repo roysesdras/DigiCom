@@ -59,6 +59,7 @@ Le fichier `assetlinks.json` prouve à Google que vous possédez le site `chat.d
        "namespace": "android_app",
        "package_name": "com.digiroys.digicom",
        "sha256_cert_fingerprints": [
+         "2D:E4:24:FE:4F:38:A3:30:C0:2F:84:E1:64:37:DC:58:E6:9B:59:EE:58:A9:43:FD:3A:0C:7A:CC:4C:6C:0A:19",
          "52:55:0F:94:32:F5:20:D0:63:A2:19:EB:E0:5F:A9:F4:FD:71:77:74:99:64:5D:E0:3B:58:E0:52:58:16:42:4C",
          "8C:9A:4E:A4:CB:D1:3F:B2:3C:C2:16:CE:D7:20:AC:51:95:27:4F:4B:FE:05:4C:38:6C:DC:09:72:B6:C4:B7:FC"
        ]

@@ -25,3 +25,24 @@ server/.env
 .DS_Store
 .vscode/
 .idea/
+
+# Android signing secrets (NEVER commit - losing/leaking them = app hijack)
+*.keystore
+*.jks
+*.p12
+*.pem
+signing-key-info.txt
+DigiCom_Google_Play_package/signing-key-info.txt
+
+# Android build outputs & local caches
+*.apk
+*.aab
+*.idsig
+.gradle/
+build/
+DigiCom_Google_Play_package/app/build/
+local.properties
+manifest-checksum.txt
+
+# Source archives (never publish)
+*.zip
