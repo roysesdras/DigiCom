@@ -4090,6 +4090,54 @@ input[type="search"] {
   outline: 2px solid var(--emerald, #10b981);
 }
 
+.register-username-wrap {
+  display: flex;
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0 0.8rem;
+  height: 42px;
+  box-sizing: border-box;
+  transition: var(--transition-smooth);
+}
+
+.register-username-wrap:focus-within {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 3px var(--emerald-glow);
+}
+
+.register-at-prefix {
+  color: var(--emerald);
+  font-weight: 800;
+  font-size: 1.05rem;
+  margin-right: 4px;
+  user-select: none;
+}
+
+.register-username-input {
+  width: 100%;
+  background: transparent !important;
+  border: none !important;
+  color: var(--text-main) !important;
+  font-size: 0.92rem;
+  outline: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  height: 100% !important;
+  line-height: normal !important;
+}
+
+.field-req-tag {
+  display: inline-block;
+  color: var(--emerald-light, #34d399);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: none;
+  margin-left: 6px;
+  letter-spacing: normal;
+}
+
 .modal-forgot-link {
   text-align: right;
   margin-top: -0.4rem;
@@ -7176,6 +7224,8 @@ input[type="search"] {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  flex: 1;
 }
 
 .exact-user-avatar {
@@ -7189,17 +7239,31 @@ input[type="search"] {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+}
+
+.exact-user-details {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
 }
 
 .exact-user-details strong {
   display: block;
   font-size: 0.95rem;
   color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .exact-user-details span {
   font-size: 0.8rem;
   color: var(--emerald-light);
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .exact-status-pill {
@@ -7228,11 +7292,16 @@ input[type="search"] {
   border-radius: 10px;
   padding: 10px 12px;
   gap: 10px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .pending-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .btn-action-accept {
@@ -7245,6 +7314,7 @@ input[type="search"] {
   border-radius: 6px;
   cursor: pointer;
   transition: opacity 0.2s;
+  white-space: nowrap;
 }
 
 .btn-action-accept:hover {
@@ -7260,6 +7330,18 @@ input[type="search"] {
   padding: 6px 10px;
   border-radius: 6px;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (max-width: 380px) {
+  .pending-request-card {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pending-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 /* Confirm Invite Direct Modal */

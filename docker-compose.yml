@@ -24,6 +24,7 @@ services:
       - ./server/database.js:/app/server/database.js
       - ./server/build-minify.js:/app/server/build-minify.js
       - ./server/push-service.js:/app/server/push-service.js
+      - ./server/push-hygiene-cron.js:/app/server/push-hygiene-cron.js
       - ./server/backup-db.js:/app/server/backup-db.js
       - ./server/telegram-notifier.js:/app/server/telegram-notifier.js
       - ./public:/app/public

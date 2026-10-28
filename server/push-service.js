@@ -256,8 +256,11 @@ async function sendNotificationToUser(userId, payload, options = {}) {
   const payloadData = payload && payload.data ? payload.data : {};
   const senderOrSalonId = payloadData.contactId || payloadData.senderId || payloadData.salonId || options.senderId || options.salonId;
 
-  // Web Push is always dispatched to ensure devices in standby/background/lockscreen are awakened reliably
-  // Client-side Service Worker and app presence handle dismissing notifications when viewed
+  // Optional server-side suppression if user is actively in the chat room
+  if (options.suppressIfActiveInChat && senderOrSalonId && isUserActiveInChat(userId, senderOrSalonId) && !isCall && !isAnnouncement) {
+    logger.info('PUSH', `Suppressed push notification to user: ${userId} (User is currently active in chat with ${senderOrSalonId})`);
+    return { success: true, sentCount: 0, reason: 'User active in chat' };
+  }
 
 
   // Anti-Spam Rate-Limiting: Throttle rapid push notifications to same user within 2.5s window

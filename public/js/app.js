@@ -34,6 +34,17 @@ let state = {
 
 window.state = state;
 
+// Early capture of ?invite= parameter into localStorage so it survives login/registration
+try {
+  const earlyInviteParam = new URLSearchParams(window.location.search).get('invite');
+  if (earlyInviteParam) {
+    const cleanEarlyInvite = earlyInviteParam.trim().replace(/^@/, '');
+    if (cleanEarlyInvite) {
+      localStorage.setItem('digicom_pending_invite', cleanEarlyInvite);
+    }
+  }
+} catch (e) { }
+
 // ---------------- IN-APP BROWSER (WHATSAPP / WEBVIEW) ESCAPE ENGINE ----------------
 function checkAndBreakoutFromInAppBrowser() {
   try {
@@ -888,12 +899,14 @@ async function initAppInterface() {
       loadSalons().catch(() => { })
     ]).then(() => {
       loadPendingContactRequests();
+      if (typeof checkAndProcessPendingInvite === 'function') checkAndProcessPendingInvite();
       if (state.user && state.user.role === 'admin') {
         loadSupportConversations().catch(() => { });
       }
     }).catch(() => { });
   } else {
     loadPendingContactRequests();
+    if (typeof checkAndProcessPendingInvite === 'function') checkAndProcessPendingInvite();
     if (state.user && state.user.role === 'admin') {
       loadSupportConversations().catch(() => { });
     }
@@ -1106,8 +1119,8 @@ async function navigateToTarget(targetData) {
     }, 400);
   }
 
-  // Check for any unseen official announcements on login / app launch
-  checkLatestSystemAnnouncement();
+  // Announcements modal removed per user preference
+  // checkLatestSystemAnnouncement();
 
   // Clean URL parameters cleanly without reloading page
   if (window.location.search) {
@@ -1292,10 +1305,9 @@ function initSocket() {
     updateActiveContactStatus();
   });
 
+  // Admin announcement modal removed per user preference
   state.socket.on('admin_announcement', (data) => {
-    if (window.showAdminAnnouncementModal) {
-      window.showAdminAnnouncementModal(data);
-    }
+    // Silent / no modal
   });
 
   state.socket.on('admin_reset_request', (data) => {
@@ -2475,39 +2487,9 @@ window.showToast = function (msg, type = 'info') {
   }, 3200);
 };
 
-let currentActiveAnnouncementId = null;
-
 window.showAdminAnnouncementModal = function (data) {
-  if (!data || (!data.content && !data.message)) return;
-  const content = data.content || data.message || '';
-  const title = data.title || '📢 Annonce de l\'Administration';
-  const timestamp = data.timestamp ? new Date(data.timestamp).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : 'Diffusé récemment';
-  currentActiveAnnouncementId = data.id || data.announcementId || null;
-
-  const modal = document.getElementById('modal-admin-announcement');
-  const titleEl = document.getElementById('announcement-modal-title');
-  const timeEl = document.getElementById('announcement-modal-time');
-  const contentEl = document.getElementById('announcement-modal-content');
-
-  if (titleEl) titleEl.textContent = title.replace(/^[📢📣ℹ️]\s*/, '');
-  if (timeEl) timeEl.textContent = `Diffusé le ${timestamp} par l'Administration`;
-  if (contentEl) contentEl.textContent = content;
-
-  if (modal) {
-    showModal('modal-admin-announcement');
-  }
-
-  // Mark as seen immediately so it won't repeat on refresh
-  try {
-    if (currentActiveAnnouncementId) {
-      localStorage.setItem('digicom_seen_announcement_id', String(currentActiveAnnouncementId));
-    }
-    localStorage.setItem('digicom_last_announcement', JSON.stringify({ id: currentActiveAnnouncementId, title, content, timestamp: data.timestamp || new Date().toISOString() }));
-  } catch (e) { }
-
-  if (window.showToast) {
-    window.showToast('📢 Nouvelle annonce officielle reçue', 'info');
-  }
+  // Modal removed per user preference
+  return;
 };
 
 window.confirmAdminAnnouncement = function () {
@@ -2566,7 +2548,7 @@ function showInAppToast({ title, body, type = 'private', senderId = null, onClic
       <div class="toast-title">${escapeHtml(title.replace(/^[🚨💬🛡️]\s*/, ''))}</div>
       <div class="toast-body">${safeBody}</div>
     </div>
-    <div class="toast-actions-wrap" style="display: flex; align-items: center; gap: 6px;">
+    <div class="toast-actions-wrap" style="display: flex; align-items: center;">
       <button type="button" class="toast-action-btn" style="display: inline-flex; align-items: center; gap: 4px;">
         Voir
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -2574,30 +2556,44 @@ function showInAppToast({ title, body, type = 'private', senderId = null, onClic
           <polyline points="12 5 19 12 12 19"></polyline>
         </svg>
       </button>
-      <button type="button" class="toast-close-btn" aria-label="Fermer" title="Fermer">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
     </div>
   `;
 
   const btnAction = card.querySelector('.toast-action-btn');
-  const btnCloseToast = card.querySelector('.toast-close-btn');
 
-  function dismissInAppToast() {
+  function dismissInAppToast(direction = 1) {
+    card.style.transition = 'transform 0.22s ease, opacity 0.22s ease';
     card.style.opacity = '0';
-    card.style.transform = 'translateX(100%)';
-    setTimeout(() => card.remove(), 250);
+    card.style.transform = direction > 0 ? 'translateX(100%)' : 'translateX(-100%)';
+    setTimeout(() => card.remove(), 230);
   }
 
-  if (btnCloseToast) {
-    btnCloseToast.addEventListener('click', (e) => {
-      e.stopPropagation();
-      dismissInAppToast();
-    });
-  }
+  // Touch Swipe-To-Dismiss support (Swipe to dismiss cleanly)
+  let touchStartX = 0;
+  let touchCurrentX = 0;
+  card.addEventListener('touchstart', (e) => {
+    touchStartX = e.touches[0].clientX;
+    touchCurrentX = touchStartX;
+  }, { passive: true });
+  card.addEventListener('touchmove', (e) => {
+    touchCurrentX = e.touches[0].clientX;
+    const diff = touchCurrentX - touchStartX;
+    if (Math.abs(diff) > 8) {
+      card.style.transform = `translateX(${diff}px)`;
+      card.style.opacity = `${Math.max(0, 1 - Math.abs(diff) / 180)}`;
+    }
+  }, { passive: true });
+  card.addEventListener('touchend', () => {
+    const diff = touchCurrentX - touchStartX;
+    if (Math.abs(diff) > 60) {
+      dismissInAppToast(diff > 0 ? 1 : -1);
+    } else {
+      card.style.transition = 'transform 0.18s ease, opacity 0.18s ease';
+      card.style.transform = '';
+      card.style.opacity = '';
+      setTimeout(() => { card.style.transition = ''; }, 180);
+    }
+  }, { passive: true });
   if (btnAction) {
     btnAction.addEventListener('click', () => {
       card.remove();
@@ -2679,30 +2675,44 @@ function showMeetingInviteToast(salonId, salonName, roomName, startedBy) {
         </svg>
         Rejoindre
       </button>
-      <button type="button" class="toast-close-btn" aria-label="Fermer" title="Fermer">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
     </div>
   `;
 
   const btnJoin = card.querySelector('.toast-join-btn');
-  const btnClose = card.querySelector('.toast-close-btn');
 
-  function dismiss() {
+  function dismiss(direction = 1) {
+    card.style.transition = 'transform 0.22s ease, opacity 0.22s ease';
     card.style.opacity = '0';
-    card.style.transform = 'translateX(100%)';
-    setTimeout(() => card.remove(), 250);
+    card.style.transform = direction > 0 ? 'translateX(100%)' : 'translateX(-100%)';
+    setTimeout(() => card.remove(), 230);
   }
 
-  if (btnClose) {
-    btnClose.addEventListener('click', (e) => {
-      e.stopPropagation();
-      dismiss();
-    });
-  }
+  // Touch Swipe-To-Dismiss
+  let meetStartX = 0;
+  let meetCurrentX = 0;
+  card.addEventListener('touchstart', (e) => {
+    meetStartX = e.touches[0].clientX;
+    meetCurrentX = meetStartX;
+  }, { passive: true });
+  card.addEventListener('touchmove', (e) => {
+    meetCurrentX = e.touches[0].clientX;
+    const diff = meetCurrentX - meetStartX;
+    if (Math.abs(diff) > 8) {
+      card.style.transform = `translateX(${diff}px)`;
+      card.style.opacity = `${Math.max(0, 1 - Math.abs(diff) / 180)}`;
+    }
+  }, { passive: true });
+  card.addEventListener('touchend', () => {
+    const diff = meetCurrentX - meetStartX;
+    if (Math.abs(diff) > 60) {
+      dismiss(diff > 0 ? 1 : -1);
+    } else {
+      card.style.transition = 'transform 0.18s ease, opacity 0.18s ease';
+      card.style.transform = '';
+      card.style.opacity = '';
+      setTimeout(() => { card.style.transition = ''; }, 180);
+    }
+  }, { passive: true });
 
   if (btnJoin) {
     btnJoin.addEventListener('click', (e) => {
@@ -3482,6 +3492,27 @@ function setupEventListeners() {
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', async (event) => {
+      if (event.data && event.data.type === 'QUERY_ACTIVE_CHAT') {
+        const { contactId, salonId } = event.data;
+        const isDocVisible = !document.hidden && document.visibilityState === 'visible';
+        let isActive = false;
+        if (isDocVisible) {
+          const targetC = contactId ? String(contactId).replace(/^admin_/, '') : null;
+          const targetS = salonId ? String(salonId) : null;
+          const currentC = state.activeContact ? String(state.activeContact.id).replace(/^admin_/, '') : null;
+          const currentS = state.activeSalon ? String(state.activeSalon.id) : null;
+
+          if (targetC && currentC && targetC === currentC) {
+            isActive = true;
+          } else if (targetS && currentS && targetS === currentS) {
+            isActive = true;
+          }
+        }
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ isActiveChat: isActive });
+        }
+        return;
+      }
       if (event.data) {
         await handleNotificationNavigationEvent(event.data);
       }
@@ -4490,9 +4521,15 @@ function setupEventListeners() {
 
         hideModals();
         initAppInterface();
+        if (typeof checkAndProcessPendingInvite === 'function') {
+          checkAndProcessPendingInvite();
+        }
       } catch (err) {
         if (errBox) {
-          errBox.textContent = err.message;
+          const isNetworkError = err && (err.message === 'Failed to fetch' || err.name === 'TypeError');
+          errBox.textContent = isNetworkError
+            ? 'Connexion au serveur momentanément impossible. Vérifiez votre connexion internet.'
+            : (err.message || 'Identifiants invalides');
           errBox.style.display = 'block';
         }
       }
@@ -4761,13 +4798,41 @@ function setupEventListeners() {
     btnBannerSetPin.addEventListener('click', openSetPinModal);
   }
 
-  const btnBannerClosePin = document.getElementById('btn-banner-close-pin');
-  if (btnBannerClosePin) {
-    btnBannerClosePin.addEventListener('click', () => {
-      sessionStorage.setItem('pin_banner_dismissed', '1');
-      const banner = document.getElementById('pin-security-banner');
-      if (banner) banner.style.display = 'none';
-    });
+  const pinBanner = document.getElementById('pin-security-banner');
+  if (pinBanner) {
+    let startX = 0;
+    let currentX = 0;
+    pinBanner.addEventListener('touchstart', (e) => {
+      startX = e.touches[0].clientX;
+      currentX = startX;
+    }, { passive: true });
+    pinBanner.addEventListener('touchmove', (e) => {
+      currentX = e.touches[0].clientX;
+      const diffX = currentX - startX;
+      if (Math.abs(diffX) > 10) {
+        pinBanner.style.transform = `translateX(${diffX}px)`;
+        pinBanner.style.opacity = `${Math.max(0, 1 - Math.abs(diffX) / 200)}`;
+      }
+    }, { passive: true });
+    pinBanner.addEventListener('touchend', () => {
+      const diffX = currentX - startX;
+      if (Math.abs(diffX) > 80) {
+        // Swiped away
+        pinBanner.style.transition = 'transform 0.25s ease, opacity 0.25s ease';
+        pinBanner.style.transform = diffX > 0 ? 'translateX(100%)' : 'translateX(-100%)';
+        pinBanner.style.opacity = '0';
+        setTimeout(() => {
+          pinBanner.style.display = 'none';
+          sessionStorage.setItem('pin_banner_dismissed', '1');
+        }, 250);
+      } else {
+        // Reset position
+        pinBanner.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
+        pinBanner.style.transform = '';
+        pinBanner.style.opacity = '';
+        setTimeout(() => { pinBanner.style.transition = ''; }, 200);
+      }
+    }, { passive: true });
   }
 
   const menuItemSetPin = document.getElementById('menu-item-set-pin');
@@ -4965,16 +5030,51 @@ function setupEventListeners() {
   // Register form
   const registerForm = document.getElementById('register-form');
   if (registerForm) {
+    const inputPass = document.getElementById('register-password');
+    const inputUser = document.getElementById('register-username');
+    if (inputUser) {
+      inputUser.addEventListener('input', () => {
+        if (inputUser.value.startsWith('@')) {
+          inputUser.value = inputUser.value.replace(/^@+/, '');
+        }
+      });
+    }
+
     registerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const displayName = document.getElementById('register-displayname').value.trim();
-      const username = document.getElementById('register-username').value.trim();
+      const rawUsername = document.getElementById('register-username').value.trim();
       const password = document.getElementById('register-password').value;
       const recoveryPin = document.getElementById('register-pin')?.value.trim() || undefined;
       const errBox = document.getElementById('register-error');
+      const submitBtn = registerForm.querySelector('button[type="submit"]');
+
+      if (errBox) errBox.style.display = 'none';
+
+      const username = rawUsername.replace(/^@+/, '').trim();
+      if (!username || username.length < 3) {
+        if (errBox) {
+          errBox.textContent = 'Votre identifiant doit contenir au moins 3 caractères (ex: john).';
+          errBox.style.display = 'block';
+        }
+        return;
+      }
+
+      if (!password || password.length < 8) {
+        if (errBox) {
+          errBox.textContent = 'Le mot de passe doit comporter au moins 8 caractères.';
+          errBox.style.display = 'block';
+        }
+        return;
+      }
+
       const pendingInvite = localStorage.getItem('digicom_pending_invite') || new URLSearchParams(window.location.search).get('invite');
 
       try {
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Création en cours...';
+        }
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -5009,8 +5109,18 @@ function setupEventListeners() {
         hideModals();
         initAppInterface();
       } catch (err) {
-        errBox.textContent = err.message;
-        errBox.style.display = 'block';
+        if (errBox) {
+          const isNetworkError = err && (err.message === 'Failed to fetch' || err.name === 'TypeError');
+          errBox.textContent = isNetworkError
+            ? 'Connexion au serveur momentanément impossible. Vérifiez votre connexion internet ou réessayez dans quelques secondes.'
+            : (err.message || 'Erreur lors de l\'inscription');
+          errBox.style.display = 'block';
+        }
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Créer mon compte';
+        }
       }
     });
   }
@@ -6038,78 +6148,111 @@ async function loadContacts() {
     switchAddContactModalTab('requests');
   }
 
-  // Handle direct invite link (?invite=username) with Confirmation Dialog
-  const inviteUsername = urlParams.get('invite') || localStorage.getItem('digicom_pending_invite');
-  if (inviteUsername) {
-    localStorage.setItem('digicom_pending_invite', inviteUsername);
-    if (state.user) {
-      (async () => {
-        try {
-          const cleanName = inviteUsername.trim().replace(/^@/, '');
-          if (cleanName.toLowerCase() === (state.user.username || '').toLowerCase()) {
-            localStorage.removeItem('digicom_pending_invite');
-            return;
-          }
-          const infoRes = await authFetch(`/api/contacts/invite-info/${encodeURIComponent(cleanName)}`);
-          if (infoRes.ok) {
-            const infoData = await infoRes.json();
-            if (infoData.isContact) {
-              localStorage.removeItem('digicom_pending_invite');
-              const found = state.contacts.find(c => c.id === infoData.user.id);
-              if (found) selectContact(found);
-              return;
-            }
+  // Process any pending direct invite link (?invite=username)
+  checkAndProcessPendingInvite();
+}
 
-            // Show Confirmation Dialog Modal
-            const confirmModal = document.getElementById('confirm-invite-modal');
-            const avatarEl = document.getElementById('confirm-invite-avatar');
-            const nameEl = document.getElementById('confirm-invite-name');
-            const tagEl = document.getElementById('confirm-invite-tag');
-            const btnAccept = document.getElementById('btn-accept-direct-invite');
-            const btnReject = document.getElementById('btn-reject-direct-invite');
+async function checkAndProcessPendingInvite() {
+  if (!state.user) return;
+  const urlInvite = new URLSearchParams(window.location.search).get('invite');
+  const pendingInvite = urlInvite || localStorage.getItem('digicom_pending_invite');
+  if (!pendingInvite) return;
 
-            if (avatarEl) avatarEl.textContent = (infoData.user.displayName || infoData.user.username || '?').charAt(0).toUpperCase();
-            if (nameEl) nameEl.textContent = infoData.user.displayName || infoData.user.username;
-            if (tagEl) tagEl.textContent = `@${infoData.user.username}`;
-
-            showModal('confirm-invite-modal');
-
-            if (btnAccept) {
-              btnAccept.onclick = async () => {
-                btnAccept.disabled = true;
-                const accRes = await authFetch('/api/contacts/accept-invite', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ username: cleanName })
-                });
-                localStorage.removeItem('digicom_pending_invite');
-                hideModal('confirm-invite-modal');
-                btnAccept.disabled = false;
-                if (accRes.ok) {
-                  const data = await accRes.json();
-                  await loadContacts();
-                  if (data.contact) {
-                    const contactToSelect = state.contacts.find(c => c.id === data.contact.id);
-                    if (contactToSelect) selectContact(contactToSelect);
-                  }
-                }
-              };
-            }
-
-            if (btnReject) {
-              btnReject.onclick = () => {
-                localStorage.removeItem('digicom_pending_invite');
-                hideModal('confirm-invite-modal');
-              };
-            }
-          }
-        } catch (e) {
-          console.error('[-] Error handling invite modal:', e);
-        }
-      })();
-    }
+  const cleanName = pendingInvite.trim().replace(/^@/, '');
+  if (!cleanName || cleanName.toLowerCase() === (state.user.username || '').toLowerCase()) {
+    localStorage.removeItem('digicom_pending_invite');
+    return;
   }
 
+  try {
+    const infoRes = await authFetch(`/api/contacts/invite-info/${encodeURIComponent(cleanName)}`);
+    if (!infoRes.ok) {
+      localStorage.removeItem('digicom_pending_invite');
+      return;
+    }
+
+    const infoData = await infoRes.json();
+    if (infoData.isContact) {
+      localStorage.removeItem('digicom_pending_invite');
+      const found = state.contacts ? state.contacts.find(c => c.id === infoData.user.id) : null;
+      if (found) selectContact(found);
+      return;
+    }
+
+    // Populate and show Confirmation Dialog Modal
+    const avatarEl = document.getElementById('confirm-invite-avatar');
+    const nameEl = document.getElementById('confirm-invite-name');
+    const tagEl = document.getElementById('confirm-invite-tag');
+    const btnAccept = document.getElementById('btn-accept-direct-invite');
+    const btnReject = document.getElementById('btn-reject-direct-invite');
+
+    if (avatarEl) avatarEl.textContent = (infoData.user.displayName || infoData.user.username || '?').charAt(0).toUpperCase();
+    if (nameEl) nameEl.textContent = infoData.user.displayName || infoData.user.username;
+    if (tagEl) tagEl.textContent = `@${infoData.user.username}`;
+
+    showModal('confirm-invite-modal');
+
+    // Clean up query string from browser address bar without reload
+    if (window.history && window.history.replaceState && window.location.search.includes('invite=')) {
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+
+    if (btnAccept) {
+      btnAccept.onclick = async () => {
+        btnAccept.disabled = true;
+        btnAccept.textContent = '...';
+        try {
+          const accRes = await authFetch('/api/contacts/accept-invite', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: cleanName })
+          });
+          localStorage.removeItem('digicom_pending_invite');
+          hideModal('confirm-invite-modal');
+          btnAccept.disabled = false;
+          btnAccept.textContent = 'Accepter';
+
+          if (accRes.ok) {
+            const data = await accRes.json();
+            if (data.autoAccepted && data.contact) {
+              await loadContacts();
+              const contactToSelect = state.contacts ? state.contacts.find(c => c.id === data.contact.id) : null;
+              if (contactToSelect) selectContact(contactToSelect);
+              showInAppToast({
+                title: 'Contact Ajouté !',
+                body: `Vous pouvez désormais échanger avec ${data.contact.displayName || data.contact.username}.`,
+                type: 'system'
+              });
+            } else {
+              showInAppToast({
+                title: 'Demande envoyée !',
+                body: `Votre demande a été transmise à @${infoData.user.username}. Dès qu'elle sera acceptée, vous serez connectés.`,
+                type: 'system'
+              });
+              loadPendingContactRequests();
+            }
+          } else {
+            const err = await accRes.json().catch(() => ({}));
+            alert(err.error || 'Erreur lors de l\'envoi de la demande');
+          }
+        } catch (e) {
+          btnAccept.disabled = false;
+          btnAccept.textContent = 'Accepter';
+          alert('Erreur réseau lors de l\'invitation');
+        }
+      };
+    }
+
+    if (btnReject) {
+      btnReject.onclick = () => {
+        localStorage.removeItem('digicom_pending_invite');
+        hideModal('confirm-invite-modal');
+      };
+    }
+  } catch (e) {
+    console.error('[-] Error handling checkAndProcessPendingInvite:', e);
+  }
 }
 
 async function renderMyQrCode() {
@@ -6257,45 +6400,78 @@ function renderPendingContactRequests(requests) {
         </div>
       </div>
       <div class="pending-actions">
-        <button type="button" class="btn-action-reject" data-req-id="${r.request_id}">Rejet</button>
-        <button type="button" class="btn-action-accept" data-req-id="${r.request_id}">Confirm</button>
+        <button type="button" class="btn-action-accept" data-req-id="${r.request_id}">Accepter</button>
+        <button type="button" class="btn-action-reject" data-req-id="${r.request_id}">Refuser</button>
       </div>
     `;
 
-    card.querySelector('.btn-action-accept').onclick = async () => {
-      try {
-        const acceptRes = await authFetch(`/api/contacts/requests/${r.request_id}/accept`, { method: 'POST' });
-        if (acceptRes.ok) {
-          const accData = await acceptRes.json();
-          hideModal('add-contact-modal');
-          await loadContacts();
-          if (accData.contact) {
-            const newC = state.contacts.find(c => c.id === accData.contact.id);
-            if (newC) selectContact(newC);
-          }
-          showInAppToast({
-            title: 'Contact Ajouté !',
-            body: `Vous pouvez désormais échanger avec ${r.display_name || r.username}.`,
-            type: 'system'
-          });
-        }
-      } catch (e) {
-        alert('Erreur lors de l\'acceptation');
-      }
-    };
+    const btnAccept = card.querySelector('.btn-action-accept');
+    const btnReject = card.querySelector('.btn-action-reject');
 
-    card.querySelector('.btn-action-reject').onclick = async () => {
-      try {
-        const rejRes = await authFetch(`/api/contacts/requests/${r.request_id}/reject`, { method: 'POST' });
-        if (rejRes.ok) {
-          state.pendingContactRequests = state.pendingContactRequests.filter(x => x.request_id !== r.request_id);
-          updateContactRequestsBadge();
-          renderPendingContactRequests(state.pendingContactRequests);
+    if (btnAccept) {
+      btnAccept.onclick = async () => {
+        try {
+          btnAccept.disabled = true;
+          if (btnReject) btnReject.disabled = true;
+          btnAccept.textContent = '...';
+          const acceptRes = await authFetch(`/api/contacts/requests/${r.request_id}/accept`, { method: 'POST' });
+          if (acceptRes.ok) {
+            const accData = await acceptRes.json();
+            state.pendingContactRequests = (state.pendingContactRequests || []).filter(x => x.request_id !== r.request_id);
+            updateContactRequestsBadge();
+            hideModal('add-contact-modal');
+            await loadContacts();
+            if (accData.contact) {
+              const newC = state.contacts.find(c => c.id === accData.contact.id);
+              if (newC) selectContact(newC);
+            }
+            showInAppToast({
+              title: 'Contact Ajouté !',
+              body: `Vous pouvez désormais échanger avec ${r.display_name || r.username}.`,
+              type: 'system'
+            });
+          } else {
+            const errData = await acceptRes.json().catch(() => ({}));
+            alert(errData.error || 'Erreur lors de l\'acceptation');
+            btnAccept.disabled = false;
+            if (btnReject) btnReject.disabled = false;
+            btnAccept.textContent = 'Accepter';
+          }
+        } catch (e) {
+          alert('Erreur réseau lors de l\'acceptation');
+          btnAccept.disabled = false;
+          if (btnReject) btnReject.disabled = false;
+          btnAccept.textContent = 'Accepter';
         }
-      } catch (e) {
-        alert('Erreur lors du refus');
-      }
-    };
+      };
+    }
+
+    if (btnReject) {
+      btnReject.onclick = async () => {
+        try {
+          btnReject.disabled = true;
+          if (btnAccept) btnAccept.disabled = true;
+          btnReject.textContent = '...';
+          const rejRes = await authFetch(`/api/contacts/requests/${r.request_id}/reject`, { method: 'POST' });
+          if (rejRes.ok) {
+            state.pendingContactRequests = (state.pendingContactRequests || []).filter(x => x.request_id !== r.request_id);
+            updateContactRequestsBadge();
+            renderPendingContactRequests(state.pendingContactRequests);
+          } else {
+            const errData = await rejRes.json().catch(() => ({}));
+            alert(errData.error || 'Erreur lors du refus');
+            btnReject.disabled = false;
+            if (btnAccept) btnAccept.disabled = false;
+            btnReject.textContent = 'Refuser';
+          }
+        } catch (e) {
+          alert('Erreur lors du refus');
+          btnReject.disabled = false;
+          if (btnAccept) btnAccept.disabled = false;
+          btnReject.textContent = 'Refuser';
+        }
+      };
+    }
 
     container.appendChild(card);
   });
@@ -6336,7 +6512,7 @@ async function handleExactContactSearch(e) {
     } else if (data.hasPendingSent) {
       actionBtnHtml = `<span class="exact-status-pill" style="color: #f59e0b;">Demande déjà envoyée</span>`;
     } else if (data.incomingRequestId) {
-      actionBtnHtml = `<button type="button" class="btn-action-accept" id="btn-exact-accept-now">Confirm</button>`;
+      actionBtnHtml = `<button type="button" class="btn-action-accept" id="btn-exact-accept-now">Accepter</button>`;
     } else {
       actionBtnHtml = `<button type="button" class="btn-action-accept" id="btn-exact-send-invite">+ Envoyer une invitation</button>`;
     }
@@ -6396,15 +6572,25 @@ async function handleExactContactSearch(e) {
       btnAcceptNow.onclick = async () => {
         try {
           btnAcceptNow.disabled = true;
+          btnAcceptNow.textContent = '...';
           const accRes = await authFetch(`/api/contacts/requests/${data.incomingRequestId}/accept`, { method: 'POST' });
           if (accRes.ok) {
+            state.pendingContactRequests = (state.pendingContactRequests || []).filter(x => x.request_id !== data.incomingRequestId);
+            updateContactRequestsBadge();
             hideModal('add-contact-modal');
             await loadContacts();
             const newC = state.contacts.find(c => c.id === u.id);
             if (newC) selectContact(newC);
+          } else {
+            const errData = await accRes.json().catch(() => ({}));
+            alert(errData.error || 'Erreur lors de l\'acceptation');
+            btnAcceptNow.disabled = false;
+            btnAcceptNow.textContent = 'Accepter';
           }
         } catch (e) {
-          alert('Erreur');
+          alert('Erreur réseau');
+          btnAcceptNow.disabled = false;
+          btnAcceptNow.textContent = 'Accepter';
         }
       };
     }
@@ -8050,7 +8236,7 @@ window.startReply = function (msgId, senderName, content) {
             replyText.innerHTML = `${linkIco}<span>${escapeHtml(state.replyingTo.previewText)}</span>`;
           }
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     replyBar.style.display = 'flex';

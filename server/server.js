@@ -319,7 +319,7 @@ app.get('/.well-known/assetlinks.json', (req, res) => {
   const filePath = path.join(__dirname, '..', 'public', '.well-known', 'assetlinks.json');
   if (fs.existsSync(filePath)) {
     res.setHeader('Content-Type', 'application/json; charset=UTF-8');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
     return res.sendFile(filePath);
   }
   return res.status(404).json({ error: "assetlinks.json non trouve" });
@@ -953,7 +953,7 @@ app.post('/api/login', async (req, res) => {
     const clientIp = getClientIp(req);
     const { username, password } = req.body || {};
     if (!username || !password) {
-      return res.status(400).json({ error: 'Veuillez saisir votre nom d\'utilisateur et mot de passe.' });
+      return res.status(400).json({ error: 'Veuillez saisir votre pseudo et mot de passe.' });
     }
 
     const cleanUsername = String(username).trim().toLowerCase().replace(/^@/, '');
@@ -968,13 +968,13 @@ app.post('/api/login', async (req, res) => {
     const user = await db.getUserByUsername(cleanUsername);
     if (!user) {
       await recordFailedAuth(clientIp, cleanUsername);
-      return res.status(401).json({ error: 'Identifiants invalides.' });
+      return res.status(401).json({ error: 'Pseudo ou mot de passe incorrect.' });
     }
 
     const match = await bcrypt.compare(password, user.password_hash);
     if (!match) {
       await recordFailedAuth(clientIp, cleanUsername);
-      return res.status(401).json({ error: 'Identifiants invalides.' });
+      return res.status(401).json({ error: 'Pseudo ou mot de passe incorrect.' });
     }
 
     // Login successful: clear any previous failed attempt locks
@@ -1008,29 +1008,30 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// 3b. Public Self Registration Endpoint (Rate Limited)
+// 3b. Public Self Registration Endpoint (Rate Limited: 5 attempts per 10 minutes)
 app.post('/api/auth/register', async (req, res) => {
   try {
-    const clientIp = getClientIp(req);
-    if (isRateLimited(`register_${clientIp}`, 5, 60 * 60 * 1000)) {
-      return res.status(429).json({ error: 'Trop d\'inscriptions créées depuis cette adresse. Veuillez patienter.' });
-    }
-
     const { username, displayName, password, inviteUsername, recoveryPin } = req.body;
     if (!username || !password) {
-      return res.status(400).json({ error: 'Veuillez renseigner un identifiant et un mot de passe.' });
+      return res.status(400).json({ error: 'Veuillez renseigner un pseudo et un mot de passe.' });
     }
     if (password.length < 8) {
       return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' });
     }
-    const cleanUsername = username.toLowerCase().trim().replace(/[^a-z0-9_.-]/g, '');
+    const cleanUsername = username.toLowerCase().trim().replace(/^@+/, '').replace(/[^a-z0-9_.-]/g, '');
     if (cleanUsername.length < 3) {
-      return res.status(400).json({ error: 'L\'identifiant doit contenir au moins 3 caractères (lettres, chiffres, _.-).' });
+      return res.status(400).json({ error: 'Le pseudo doit contenir au moins 3 caractères (lettres, chiffres, _.-).' });
+    }
+
+    // Rate-limit check (5 attempts per 10 minutes window)
+    const clientIp = getClientIp(req);
+    if (isRateLimited(`register_${clientIp}`, 5, 10 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de tentatives d\'inscription depuis cette adresse. Veuillez patienter 10 minutes avant de réessayer.' });
     }
 
     const existing = await db.getUserByUsername(cleanUsername);
     if (existing) {
-      return res.status(400).json({ error: 'Cet identifiant est déjà pris. Veuillez en choisir un autre.' });
+      return res.status(400).json({ error: 'Ce pseudo est déjà pris. Veuillez en choisir un autre.' });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
@@ -1050,14 +1051,54 @@ app.post('/api/auth/register', async (req, res) => {
 
     const newUser = await db.getUserById(userId);
 
-    // Auto-link contact if registration came from an invite link
+    // Auto-link or create contact request if registration came from an invite link
     if (inviteUsername) {
-      const cleanInvite = String(inviteUsername).toLowerCase().trim().replace(/^@/, '');
-      const inviter = await db.getUserByUsername(cleanInvite);
-      if (inviter && inviter.id !== userId) {
-        await db.addContact(userId, inviter.id);
-        io.to(`user_${inviter.id}`).emit('contact_added', { contact: newUser });
-        io.to(`user_${userId}`).emit('contact_added', { contact: inviter });
+      try {
+        const cleanInvite = String(inviteUsername).toLowerCase().trim().replace(/^@/, '');
+        const inviter = await db.getUserByUsername(cleanInvite);
+        if (inviter && inviter.id !== userId) {
+          const reqResult = await db.createContactRequest(userId, inviter.id);
+          if (reqResult.autoAccepted) {
+            io.to(`user_${inviter.id}`).emit('contact_added', { contact: newUser });
+            io.to(`user_${userId}`).emit('contact_added', { contact: inviter });
+            io.to(`user_${inviter.id}`).emit('contact_request_accepted', { contact: newUser, requestId: reqResult.requestId });
+            io.to(`user_${userId}`).emit('contact_request_accepted', { contact: inviter, requestId: reqResult.requestId });
+
+            pushService.sendNotificationToUser(inviter.id, {
+              title: 'Nouveau contact ajouté !',
+              body: `${newUser.display_name || newUser.username} (@${newUser.username}) a rejoint vos contacts via votre lien d'invitation.`,
+              icon: '/img/notification-icon.png',
+              badge: '/img/notification-badge.png',
+              data: { url: `/?contact=${userId}`, contactId: userId }
+            }).catch(e => console.error('[-] Push error for invite register autoAccepted:', e));
+          } else {
+            io.to(`user_${inviter.id}`).emit('new_contact_request', {
+              requestId: reqResult.requestId,
+              sender: {
+                id: newUser.id,
+                username: newUser.username,
+                displayName: newUser.display_name || newUser.username,
+                avatarUrl: newUser.avatar_url,
+                role: newUser.role
+              }
+            });
+
+            pushService.sendNotificationToUser(inviter.id, {
+              title: 'Nouvelle demande de contact',
+              body: `${newUser.display_name || newUser.username} (@${newUser.username}) souhaite vous ajouter à ses contacts via votre lien d'invitation.`,
+              icon: '/img/notification-icon.png',
+              badge: '/img/notification-badge.png',
+              data: {
+                url: '/?openRequests=true',
+                openRequests: true,
+                type: 'contact_request',
+                senderId: userId
+              }
+            }).catch(e => console.error('[-] Push error for invite register request:', e));
+          }
+        }
+      } catch (inviteErr) {
+        console.error('[-] Error linking invite on register:', inviteErr);
       }
     }
 
@@ -1526,15 +1567,57 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
       return res.json({ success: true, contact: targetUser });
     }
 
-    await db.addContact(req.user.id, targetUser.id);
-    await db.addContact(targetUser.id, req.user.id);
+    const isAlready = await db.areUsersContacts(req.user.id, targetUser.id);
+    if (isAlready) {
+      return res.json({ success: true, isContact: true, contact: targetUser });
+    }
 
-    // Notify both users via Socket.io
-    io.to(`user_${req.user.id}`).emit('contact_added', { contact: targetUser });
-    const currentUser = await db.getUserById(req.user.id);
-    io.to(`user_${targetUser.id}`).emit('contact_added', { contact: currentUser });
+    const sender = await db.getUserById(req.user.id);
+    const result = await db.createContactRequest(req.user.id, targetUser.id);
 
-    res.json({ success: true, contact: targetUser });
+    if (result.autoAccepted) {
+      io.to(`user_${req.user.id}`).emit('contact_added', { contact: targetUser });
+      io.to(`user_${targetUser.id}`).emit('contact_added', { contact: sender });
+      io.to(`user_${req.user.id}`).emit('contact_request_accepted', { contact: targetUser, requestId: result.requestId });
+      io.to(`user_${targetUser.id}`).emit('contact_request_accepted', { contact: sender, requestId: result.requestId });
+
+      pushService.sendNotificationToUser(targetUser.id, {
+        title: 'Nouveau contact ajouté !',
+        body: `${sender.display_name || sender.username} (@${sender.username}) a rejoint vos contacts via votre lien d'invitation.`,
+        icon: '/img/notification-icon.png',
+        badge: '/img/notification-badge.png',
+        data: { url: `/?contact=${req.user.id}`, contactId: req.user.id }
+      }).catch(e => console.error('[-] Push error for auto-accepted invite:', e));
+
+      return res.json({ success: true, autoAccepted: true, contact: targetUser });
+    }
+
+    // New pending contact request
+    io.to(`user_${targetUser.id}`).emit('new_contact_request', {
+      requestId: result.requestId,
+      sender: {
+        id: sender.id,
+        username: sender.username,
+        displayName: sender.display_name || sender.username,
+        avatarUrl: sender.avatar_url,
+        role: sender.role
+      }
+    });
+
+    pushService.sendNotificationToUser(targetUser.id, {
+      title: 'Nouvelle demande de contact',
+      body: `${sender.display_name || sender.username} (@${sender.username}) souhaite vous ajouter à ses contacts via votre lien d'invitation.`,
+      icon: '/img/notification-icon.png',
+      badge: '/img/notification-badge.png',
+      data: {
+        url: '/?openRequests=true',
+        openRequests: true,
+        type: 'contact_request',
+        senderId: req.user.id
+      }
+    }).catch(e => console.error('[-] Push error for invite request:', e));
+
+    res.json({ success: true, pending: true, requestId: result.requestId, contact: targetUser });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -4858,7 +4941,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
         senderName: senderName,
         messageId: messageRecord.id
       }
-    }).catch(err => console.error('[-] Push error for private message:', err));
+    }, { suppressIfActiveInChat: true }).catch(err => console.error('[-] Push error for private message:', err));
 
   return { success: true, messageRecord };
 }
@@ -4991,7 +5074,7 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
           senderName: senderName,
           messageId: messageRecord.id
         }
-      }).catch(err => console.error('[-] Push error for salon message:', err));
+      }, { suppressIfActiveInChat: true, salonId: salonId }).catch(err => console.error('[-] Push error for salon message:', err));
     }
   }
 

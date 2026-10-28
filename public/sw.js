@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1464';
+const CACHE_NAME = 'digicom-pwa-v1475';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -214,6 +214,51 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// Track current active chat in SW for instant foreground suppression
+self.currentActiveChat = self.currentActiveChat || { contactId: null, salonId: null, isVisible: false };
+
+async function isChatActivelyViewed(targetContactId, targetSalonId) {
+  try {
+    const cTarget = targetContactId ? String(targetContactId).replace(/^admin_/, '') : null;
+    const sTarget = targetSalonId ? String(targetSalonId) : null;
+
+    // 1. Direct memory check
+    const active = self.currentActiveChat;
+    if (active && active.isVisible) {
+      const cActive = active.contactId ? String(active.contactId).replace(/^admin_/, '') : null;
+      const sActive = active.salonId ? String(active.salonId) : null;
+      if (cTarget && cActive && cTarget === cActive) return true;
+      if (sTarget && sActive && sTarget === sActive) return true;
+    }
+
+    // 2. Query visible window clients (handles cold SW restarts)
+    const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windowClients) {
+      if (client.visibilityState === 'visible' || client.focused) {
+        try {
+          const isMatch = await new Promise((resolve) => {
+            const timeout = setTimeout(() => resolve(false), 250);
+            const channel = new MessageChannel();
+            channel.port1.onmessage = (msgEvent) => {
+              clearTimeout(timeout);
+              resolve(Boolean(msgEvent.data && msgEvent.data.isActiveChat));
+            };
+            client.postMessage({
+              type: 'QUERY_ACTIVE_CHAT',
+              contactId: cTarget,
+              salonId: sTarget
+            }, [channel.port2]);
+          });
+          if (isMatch) return true;
+        } catch (e) {}
+      }
+    }
+  } catch (err) {
+    console.warn('[SW] isChatActivelyViewed check error:', err);
+  }
+  return false;
+}
+
 // Web Push Event Handler (With Active Tab Suppression)
 self.addEventListener('push', (event) => {
   let data = {
@@ -265,6 +310,30 @@ self.addEventListener('push', (event) => {
   }, 0);
 
   event.waitUntil((async () => {
+    // Active Foreground Suppression: If user is actively reading this exact conversation, drop the notification
+    if (!isCall && !isAnnouncement) {
+      const targetContactId = payloadData.contactId || payloadData.senderId || data.contactId;
+      const targetSalonId = payloadData.salonId || data.salonId;
+      if (targetContactId || targetSalonId) {
+        const isActivelyViewed = await isChatActivelyViewed(targetContactId, targetSalonId);
+        if (isActivelyViewed) {
+          try {
+            fetch('/api/client-log', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                level: 'info',
+                tag: 'SW_PUSH_SUPPRESSED',
+                message: `Push notification suppressed: user is actively viewing chat (${targetContactId || targetSalonId})`,
+                data: payloadData
+              })
+            }).catch(() => {});
+          } catch (e) {}
+          return;
+        }
+      }
+    }
+
     // Stacking / Grouping for multiple consecutive messages from same contact or salon
     let finalTitle = data.title || 'DigiCom';
     let finalBody = data.body || '';
