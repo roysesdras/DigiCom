@@ -31,9 +31,23 @@ class DigiPushClient {
     }
 
     try {
-      this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1475');
+      this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1489');
       console.log('[+] Service Worker registered with scope:', this.swRegistration.scope);
       try { await this.swRegistration.update(); } catch (e) {}
+
+      // Register Periodic Background Sync if supported (keeps Android TWA / Chrome App Standby Bucket active)
+      if (this.swRegistration && 'periodicSync' in this.swRegistration) {
+        try {
+          if (navigator.permissions && navigator.permissions.query) {
+            const status = await navigator.permissions.query({ name: 'periodic-background-sync' });
+            if (status && status.state === 'granted') {
+              await this.swRegistration.periodicSync.register('digicom-push-keepalive', {
+                minInterval: 4 * 60 * 60 * 1000 // 4 hours
+              });
+            }
+          }
+        } catch (e) {}
+      }
 
       const existingSubscription = await this.swRegistration.pushManager.getSubscription();
       this.isSubscribed = !(existingSubscription === null);

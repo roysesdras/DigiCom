@@ -20,8 +20,8 @@
     "path": "./signing.keystore",
     "alias": "my-key-alias"
   },
-  "appVersionName": "1.0.0.5",
-  "appVersionCode": 6,
+  "appVersionName": "1.0.0.9",
+  "appVersionCode": 10,
   "shortcuts": [
     {
       "name": "Discussions",
@@ -49,13 +49,24 @@
   "fullScopeUrl": "https://chat.digiroys.com/",
   "minSdkVersion": 24,
   "shareTarget": {
-    "action": "/",
-    "method": "GET",
-    "enctype": "application/x-www-form-urlencoded",
+    "action": "https://chat.digiroys.com/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
     "params": {
       "title": "title",
       "text": "text",
-      "url": "url"
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "application/pdf"
+          ]
+        }
+      ]
     }
   },
   "orientation": "portrait",

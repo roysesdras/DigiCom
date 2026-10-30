@@ -1,0 +1,28 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <radialGradient id='g-cface' cx='40%' cy='35%' r='65%'>
+      <stop offset='0%' stop-color='#ffe066'/>
+      <stop offset='70%' stop-color='#ffb703'/>
+      <stop offset='100%' stop-color='#fb8500'/>
+    </radialGradient>
+    <linearGradient id='g-glass' x1='0%' y1='0%' x2='0%' y2='100%'>
+      <stop offset='0%' stop-color='#1e293b'/>
+      <stop offset='100%' stop-color='#020617'/>
+    </linearGradient>
+    <filter id='sh-c' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='7' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-c)'>
+    <circle cx='80' cy='80' r='62' fill='url(#g-cface)'/>
+    <!-- Sunglasses -->
+    <path d='M24 62h112v8c0 2-2 4-4 4h-4c-6 0-12 12-22 18-10 6-24 6-26 0l-2-6-2 6c-2 6-16 6-26 0-10-6-16-18-22-18h-4c-2 0-4-2-4-4v-8z' fill='#0f172a'/>
+    <path d='M30 68h42c0 14-8 24-21 24s-21-10-21-24z' fill='url(#g-glass)'/>
+    <path d='M88 68h42c0 14-8 24-21 24s-21-10-21-24z' fill='url(#g-glass)'/>
+    <!-- Sunglasses Glare -->
+    <path d='M34 71l14 18h6l-14-18z' fill='#ffffff' opacity='0.35'/>
+    <path d='M92 71l14 18h6l-14-18z' fill='#ffffff' opacity='0.35'/>
+    <!-- Smirk Mouth -->
+    <path d='M58 108c10 8 32 8 44-2' stroke='#5c2400' stroke-width='6' stroke-linecap='round' fill='none'/>
+  </g>
+</svg>

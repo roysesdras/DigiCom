@@ -171,7 +171,7 @@ function pruneLocalUploadsCache(maxAgeDays = 7) {
           prunedOrphanAvatars++;
           freedBytes += stats.size;
           console.log(`[+] Purged orphan unused avatar: ${file}`);
-        } catch (e) {}
+        } catch (e) { }
         continue;
       }
 
@@ -188,7 +188,7 @@ function pruneLocalUploadsCache(maxAgeDays = 7) {
             console.log(`[+] Pruned 7-day old local upload cache: ${file}`);
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     const freedMB = (freedBytes / (1024 * 1024)).toFixed(2);
@@ -247,7 +247,7 @@ function isOriginAllowed(origin) {
   try {
     const parsed = new URL(origin);
     if (parsed.hostname.endsWith('.digiroys.com') || parsed.hostname === 'digiroys.com') return true;
-  } catch (e) {}
+  } catch (e) { }
   return false;
 }
 
@@ -436,7 +436,7 @@ app.get('/uploads/:filename', async (req, res) => {
   const ext = path.extname(fileName).toLowerCase();
   const safeInlineExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.mp3', '.ogg', '.wav', '.m4a'];
   const dangerousExts = ['.html', '.htm', '.svg', '.xml', '.php', '.phtml', '.sh', '.bash', '.exe', '.bat', '.cmd', '.js', '.mjs', '.vbs'];
-  
+
   if (dangerousExts.includes(ext)) {
     return res.status(403).send('Type de fichier interdit');
   }
@@ -466,7 +466,7 @@ app.get('/uploads/:filename', async (req, res) => {
           fs.writeFileSync(localFile, rawBuf.subarray(1));
           logger.info('UPLOAD', `Repaired duplicated 0x1A WebM header in: ${fileName}`);
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -960,8 +960,8 @@ app.post('/api/login', async (req, res) => {
 
     // 1. Check if IP or username is locked out
     if (isAccountLocked(`auth_fail_ip_${clientIp}`, 5) || isAccountLocked(`auth_fail_usr_${cleanUsername}`, 5)) {
-      return res.status(429).json({ 
-        error: 'Trop de tentatives de connexion échouées. Par sécurité, l\'accès est temporairement verrouillé pendant 15 minutes.' 
+      return res.status(429).json({
+        error: 'Trop de tentatives de connexion échouées. Par sécurité, l\'accès est temporairement verrouillé pendant 15 minutes.'
       });
     }
 
@@ -1171,7 +1171,7 @@ app.post('/api/auth/reset-with-pin', async (req, res) => {
     }
     const cleanUsername = username.toLowerCase().trim().replace(/^@/, '');
     if (isRateLimited(`reset_pin_ip_${clientIp}`, 8, 15 * 60 * 1000) ||
-        isRateLimited(`reset_pin_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
+      isRateLimited(`reset_pin_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives de code PIN. Veuillez patienter 15 minutes.' });
     }
     if (newPassword.length < 8) {
@@ -1233,7 +1233,7 @@ app.post('/api/auth/reset-with-temp-code', async (req, res) => {
     }
     const cleanUsername = username.toLowerCase().trim().replace(/^@/, '');
     if (isRateLimited(`reset_tmp_ip_${clientIp}`, 8, 15 * 60 * 1000) ||
-        isRateLimited(`reset_tmp_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
+      isRateLimited(`reset_tmp_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives avec un code temporaire. Veuillez patienter.' });
     }
     if (newPassword.length < 8) {
@@ -1989,7 +1989,7 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
     const { id } = req.params;
     const { title, description, assignedTo, dueDate } = req.body;
     if (!title || !title.trim()) return res.status(400).json({ error: 'Le titre de la tâche est requis' });
-    
+
     const taskId = 'task_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
     await db.createSalonTask({
       id: taskId,
@@ -2010,7 +2010,7 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
       const assignedUser = assignedTo ? await db.getUserById(assignedTo) : null;
       const assignedName = assignedUser ? (assignedUser.display_name || assignedUser.username) : 'Toute l\'équipe';
       const creatorName = req.user.displayName || req.user.username;
-      
+
       const annMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
       const annRecord = {
         id: annMsgId,
@@ -2035,7 +2035,7 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
         is_read: 0,
         timestamp: new Date().toISOString()
       };
-      
+
       await db.saveMessage(annRecord);
       io.to(`salon_${id}`).emit('salon_message', annRecord);
 
@@ -2043,7 +2043,7 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
       const members = await db.getSalonMembers(id);
       const salonObj = await db.getSalonById(id);
       const salonName = salonObj ? salonObj.name : 'Salon';
-      
+
       members.forEach(m => {
         if (m.id !== req.user.id) {
           const isAssigned = (m.id === assignedTo);
@@ -2267,7 +2267,7 @@ app.post('/api/salons/:id/decisions', authenticateToken, async (req, res) => {
         is_read: 0,
         timestamp: new Date().toISOString()
       };
-      
+
       await db.saveMessage(annRecord);
       io.to(`salon_${id}`).emit('salon_message', annRecord);
 
@@ -2615,7 +2615,7 @@ app.post('/api/direct/deadlines', authenticateToken, async (req, res) => {
     });
 
     const senderName = req.user.displayName || req.user.username;
-    
+
     // In-chat announcement card
     const annRecord = {
       id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
@@ -2924,7 +2924,7 @@ app.post('/api/chat/pin-message', authenticateToken, async (req, res) => {
     }
 
     const pinnedMessages = await db.setUniversalPinnedMessage(channelType, actualTargetId, messageId, action);
-    
+
     // Broadcast to room & participants
     if (channelType === 'salon') {
       io.to(`salon_${targetId}`).emit('chat_pinned_update', { channelType, targetId, pinnedMessages });
@@ -3097,7 +3097,7 @@ app.post('/api/salons/:id/meeting/start', authenticateToken, requireSalonMember,
 
     const roomName = `DigiCom_Salon_${id}`;
     const senderName = req.user.displayName || req.user.username;
-    
+
     // Enregistrement du message d'invitation dans le salon
     const msgId = `msg_${uuidv4()}`;
     const meetingData = {
@@ -3421,7 +3421,7 @@ app.post('/api/logout', async (req, res) => {
     if (endpoint) {
       await db.deleteSubscriptionByEndpoint(endpoint);
     }
-  } catch (e) {}
+  } catch (e) { }
   res.clearCookie('digicom_token');
   res.json({ success: true });
 });
@@ -3562,7 +3562,7 @@ app.get('/api/admin/metrics', authenticateToken, async (req, res) => {
         });
       }
     }
-    
+
     const mem = process.memoryUsage();
     const memoryMb = Math.round(mem.rss / (1024 * 1024));
     const uptimeHours = Math.round((process.uptime() / 3600) * 10) / 10;
@@ -3590,7 +3590,7 @@ app.get('/api/admin/users', authenticateToken, async (req, res) => {
     }
     const users = await db.getAllUsersForAdmin();
     const onlineUserIds = Array.from(new Set(Array.from(onlineUsers.values())));
-    
+
     const enrichedUsers = users.map(u => ({
       ...u,
       is_online: onlineUserIds.includes(u.id)
@@ -3658,7 +3658,7 @@ app.delete('/api/admin/users/nuke/:userId', authenticateToken, async (req, res) 
           if (fs.existsSync(fullPath)) {
             fs.unlinkSync(fullPath);
           }
-        } catch (e) {}
+        } catch (e) { }
       });
     }
 
@@ -4055,7 +4055,7 @@ app.post('/api/messages', authenticateToken, async (req, res) => {
       try {
         await db.markSalonMessagesAsRead(salonId, senderId);
         io.to(`salon_${salonId}`).emit('salon_messages_read', { salonId, readerId: senderId });
-      } catch (e) {}
+      } catch (e) { }
       return res.json({ success: true, message: result.messageRecord });
     }
 
@@ -4074,7 +4074,7 @@ app.post('/api/messages', authenticateToken, async (req, res) => {
     try {
       await db.markMessagesAsRead(senderId, receiverId);
       io.to(`user_${receiverId}`).emit('messages_read', { readerId: senderId });
-    } catch (e) {}
+    } catch (e) { }
     return res.json({ success: true, message: result.messageRecord });
   } catch (err) {
     console.error('[-] Error in POST /api/messages:', err);
@@ -4413,8 +4413,12 @@ const storage = multer.diskStorage({
     cb(null, uploadsDir);
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '';
-    const safeBase = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+    let ext = (path.extname(file.originalname || '') || '').toLowerCase();
+    if (!ext) {
+      ext = inferShareFileExtension(file);
+      file.originalname = (file.originalname || 'fichier') + ext;
+    }
+    const safeBase = path.basename(file.originalname, path.extname(file.originalname)).replace(/[^a-zA-Z0-9_-]/g, '_');
     const uniqueName = Date.now() + '_' + (safeBase.substring(0, 20) || 'file') + ext;
     cb(null, uniqueName);
   }
@@ -4488,7 +4492,7 @@ function verifyFileMagicBytes(filePath, ext) {
     if (ext === '.webm') {
       // Standard WebM EBML ID is 0x1A 0x45 0xDF 0xA3, or duplicate 0x1A glitch from Chromium MediaRecorder
       return (buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3) ||
-             (buffer[0] === 0x1A && buffer[1] === 0x1A && buffer[2] === 0x45 && buffer[3] === 0xDF);
+        (buffer[0] === 0x1A && buffer[1] === 0x1A && buffer[2] === 0x45 && buffer[3] === 0xDF);
     }
     return true;
   } catch (e) {
@@ -4501,7 +4505,13 @@ const upload = multer({
   limits: { fileSize: 60 * 1024 * 1024 }, // 60MB hard maximum
   fileFilter: (req, file, cb) => {
     const originalName = file.originalname || '';
-    const ext = (path.extname(originalName) || '').toLowerCase();
+    let ext = (path.extname(originalName) || '').toLowerCase();
+    if (!ext) {
+      ext = inferShareFileExtension(file);
+      if (ext) {
+        file.originalname = (originalName || 'fichier') + ext;
+      }
+    }
 
     // 1. Double extension & dangerous keyword block
     if (DANGEROUS_EXT_PATTERN.test(originalName)) {
@@ -4525,9 +4535,9 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
   // Rate Limiting: 6/min for guest_support, 15/min for users, 35/min for admins
   const maxUploads = userRole === 'admin' ? 35 : (userRole === 'guest_support' ? 6 : 15);
   if (isRateLimited(`upload_usr_${userId}`, maxUploads, 60 * 1000) ||
-      isRateLimited(`upload_ip_${clientIp}`, maxUploads * 2, 60 * 1000)) {
-    return res.status(429).json({ 
-      error: 'Trop d\'envois de fichiers en peu de temps. Veuillez patienter une minute avant de réessayer.' 
+    isRateLimited(`upload_ip_${clientIp}`, maxUploads * 2, 60 * 1000)) {
+    return res.status(429).json({
+      error: 'Trop d\'envois de fichiers en peu de temps. Veuillez patienter une minute avant de réessayer.'
     });
   }
 
@@ -4544,7 +4554,7 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
 
     // 1. Dynamic category quota validation
     if (typeConfig && req.file.size > typeConfig.maxSize) {
-      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      try { fs.unlinkSync(req.file.path); } catch (e) { }
       const maxMB = Math.round(typeConfig.maxSize / (1024 * 1024));
       return res.status(400).json({
         error: `Fichier trop volumineux. La limite maximale pour ce type (${typeConfig.label}) est de ${maxMB} Mo.`
@@ -4553,7 +4563,7 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
 
     // 2. File integrity & Magic Bytes signature check (Anti-Spoofing)
     if (!verifyFileMagicBytes(req.file.path, ext)) {
-      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      try { fs.unlinkSync(req.file.path); } catch (e) { }
       return res.status(400).json({
         error: 'Signature de fichier invalide. Le contenu du fichier ne correspond pas à son extension.'
       });
@@ -4571,20 +4581,20 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
           fs.writeFileSync(req.file.path, rawBuf.subarray(1));
           logger.info('UPLOAD', `Auto-repaired duplicated 0x1A header byte in uploaded WebM: ${req.file.filename}`);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Guest support strict restrictions (photos & voice notes only, max 10MB)
     if (userRole === 'guest_support') {
       const allowedGuestExts = ['.jpg', '.jpeg', '.png', '.webp', '.webm', '.ogg', '.mp3', '.m4a', '.wav', '.pdf'];
       if (!allowedGuestExts.includes(ext)) {
-        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        try { fs.unlinkSync(req.file.path); } catch (e) { }
         return res.status(400).json({
           error: 'Type de fichier non autorisé pour le support. Seules les images, notes vocales et PDF sont acceptés.'
         });
       }
       if (req.file.size > 10 * 1024 * 1024) {
-        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        try { fs.unlinkSync(req.file.path); } catch (e) { }
         return res.status(400).json({
           error: 'Fichier trop volumineux. La limite maximale pour le support est de 10 Mo.'
         });
@@ -4602,6 +4612,241 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
       fileCategory: typeConfig ? typeConfig.type : 'generic'
     });
   });
+});
+
+// Native / Web Share Target Support (TWA Native Stage + Web Share Target Fallback)
+const MIME_TO_SHARE_EXT = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/bmp': '.bmp',
+  'video/mp4': '.mp4',
+  'video/3gpp': '.mp4',
+  'video/quicktime': '.mov',
+  'video/webm': '.webm',
+  'video/x-matroska': '.mkv',
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/ogg': '.ogg',
+  'audio/opus': '.opus',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/webm': '.weba',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
+  'application/zip': '.zip',
+  'application/x-zip-compressed': '.zip',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.ms-powerpoint': '.ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx'
+};
+
+function inferShareFileExtension(file) {
+  const originalName = (file && file.originalname) ? String(file.originalname) : '';
+  let ext = (path.extname(originalName) || '').toLowerCase();
+  if (ext && ALLOWED_UPLOAD_TYPES[ext]) {
+    return ext;
+  }
+  const mime = ((file && file.mimetype) ? String(file.mimetype) : '').toLowerCase().split(';')[0].trim();
+  if (mime && MIME_TO_SHARE_EXT[mime]) {
+    return MIME_TO_SHARE_EXT[mime];
+  }
+  if (mime.startsWith('image/')) return '.jpg';
+  if (mime.startsWith('video/')) return '.mp4';
+  if (mime.startsWith('audio/')) return '.mp3';
+  return ext || '.jpg';
+}
+
+function detectMagicBytesExtension(filePath) {
+  try {
+    const buffer = Buffer.alloc(12);
+    const fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, buffer, 0, 12, 0);
+    fs.closeSync(fd);
+    if (bytesRead < 4) return null;
+    if (buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF) return '.jpg';
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47) return '.png';
+    if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46) return '.gif';
+    if (bytesRead >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return '.webp';
+    if (buffer.toString('ascii', 0, 4) === '%PDF') return '.pdf';
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+const shareStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadsDir);
+  },
+  filename: (req, file, cb) => {
+    const ext = inferShareFileExtension(file);
+    file._inferredExt = ext;
+    const rawExt = path.extname(file.originalname || '');
+    const rawBase = path.basename(file.originalname || 'partage', rawExt).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeBase = rawBase.substring(0, 24) || 'partage';
+    if (!rawExt) {
+      file.originalname = safeBase + ext;
+    }
+    const uniqueName = Date.now() + '_' + Math.random().toString(36).slice(2, 6) + '_' + safeBase + ext;
+    cb(null, uniqueName);
+  }
+});
+
+const shareUpload = multer({
+  storage: shareStorage,
+  limits: { files: 5, fileSize: 60 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const originalName = file.originalname || '';
+    if (DANGEROUS_EXT_PATTERN.test(originalName)) {
+      return cb(new Error('Extension de fichier dangereuse détectée.'));
+    }
+    const ext = inferShareFileExtension(file);
+    if (!ext || !ALLOWED_UPLOAD_TYPES[ext]) {
+      return cb(new Error('Format de fichier non autorisé.'));
+    }
+    cb(null, true);
+  }
+});
+
+const pendingNativeSharesByIp = new Map();
+const PENDING_SHARE_TTL_MS = 120 * 1000;
+
+function cleanupExpiredNativeShares() {
+  const now = Date.now();
+  for (const [ip, entry] of pendingNativeSharesByIp.entries()) {
+    if (!entry || (now - entry.createdAt) > PENDING_SHARE_TTL_MS) {
+      pendingNativeSharesByIp.delete(ip);
+    }
+  }
+}
+
+function processIncomingShareFilesAndFields(req, err) {
+  const title = (req.body && req.body.title) ? String(req.body.title) : '';
+  const text = (req.body && req.body.text) ? String(req.body.text) : '';
+  const url = (req.body && req.body.url) ? String(req.body.url) : '';
+  const files = [];
+
+  if (!err && Array.isArray(req.files)) {
+    for (const f of req.files) {
+      let ext = (f._inferredExt || path.extname(f.filename || f.originalname || '') || '').toLowerCase();
+      let filePath = f.path;
+      let filename = f.filename;
+
+      // Auto-correct extension if magic bytes reveal a different valid image/PDF format (common on Android ContentProviders)
+      if (!verifyFileMagicBytes(filePath, ext)) {
+        const magicExt = detectMagicBytesExtension(filePath);
+        if (magicExt && ALLOWED_UPLOAD_TYPES[magicExt]) {
+          const newFilename = filename.replace(/\.[^.]+$/, '') + magicExt;
+          const newPath = path.join(uploadsDir, newFilename);
+          try {
+            fs.renameSync(filePath, newPath);
+            filePath = newPath;
+            filename = newFilename;
+            ext = magicExt;
+          } catch (renameErr) { }
+        }
+      }
+
+      if (ALLOWED_UPLOAD_TYPES[ext] && verifyFileMagicBytes(filePath, ext)) {
+        syncFileToRemoteStorage(filePath);
+        let mimeType = f.mimetype || 'application/octet-stream';
+        if (mimeType === 'application/octet-stream' || mimeType.endsWith('/*')) {
+          if (ext === '.jpg' || ext === '.jpeg') mimeType = 'image/jpeg';
+          else if (ext === '.png') mimeType = 'image/png';
+          else if (ext === '.webp') mimeType = 'image/webp';
+          else if (ext === '.gif') mimeType = 'image/gif';
+          else if (ext === '.pdf') mimeType = 'application/pdf';
+          else if (ext === '.mp4') mimeType = 'video/mp4';
+          else if (ext === '.mp3') mimeType = 'audio/mpeg';
+        }
+        let displayName = f.originalname || filename;
+        if (!path.extname(displayName)) {
+          displayName += ext;
+        }
+        files.push({
+          url: '/uploads/' + filename,
+          name: displayName,
+          type: mimeType,
+          size: f.size
+        });
+      } else {
+        try { fs.unlinkSync(filePath); } catch (e) { }
+      }
+    }
+  }
+
+  const shareId = 'sh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  const shareObj = { id: shareId, title, text, url, files };
+  const sp = Buffer.from(JSON.stringify(shareObj)).toString('base64url');
+
+  if (files.length > 0 || title || text || url) {
+    cleanupExpiredNativeShares();
+    const clientIp = getClientIp(req);
+    pendingNativeSharesByIp.set(clientIp, {
+      id: shareId,
+      sp,
+      createdAt: Date.now()
+    });
+  }
+
+  return { shareId, sp, files, title, text, url };
+}
+
+app.post('/share-target', (req, res) => {
+  shareUpload.any()(req, res, (err) => {
+    try {
+      const { sp } = processIncomingShareFilesAndFields(req, err);
+      return res.redirect(303, `/?shared=1&twa=1&sp=${encodeURIComponent(sp)}`);
+    } catch (e) {
+      return res.redirect(303, '/?shared=1&twa=1');
+    }
+  });
+});
+
+app.post('/api/native-share-stage', (req, res) => {
+  shareUpload.any()(req, res, (err) => {
+    try {
+      const { shareId, sp, files } = processIncomingShareFilesAndFields(req, err);
+      return res.json({ success: true, id: shareId, sp, filesCount: files.length });
+    } catch (e) {
+      return res.status(500).json({ success: false, error: e.message });
+    }
+  });
+});
+
+app.get('/api/native-share-pending', (req, res) => {
+  cleanupExpiredNativeShares();
+  const clientIp = getClientIp(req);
+  const entry = pendingNativeSharesByIp.get(clientIp);
+  if (!entry) {
+    return res.json({ pending: false });
+  }
+  pendingNativeSharesByIp.delete(clientIp);
+  return res.json({
+    pending: true,
+    id: entry.id,
+    sp: entry.sp
+  });
+});
+
+app.post('/api/native-share-consume', (req, res) => {
+  cleanupExpiredNativeShares();
+  const clientIp = getClientIp(req);
+  const entry = pendingNativeSharesByIp.get(clientIp);
+  if (entry) {
+    pendingNativeSharesByIp.delete(clientIp);
+  }
+  return res.json({ success: true });
 });
 
 // 13b. User & Salon Avatar Management
@@ -4633,8 +4878,8 @@ const avatarUpload = multer({
 app.post('/api/user/avatar', authenticateToken, (req, res) => {
   const userId = req.user ? req.user.id : 'anon';
   if (isRateLimited(`avatar_change_${userId}`, 6, 10 * 60 * 1000)) {
-    return res.status(429).json({ 
-      error: 'Trop de modifications d\'avatar en peu de temps. Veuillez patienter 10 minutes.' 
+    return res.status(429).json({
+      error: 'Trop de modifications d\'avatar en peu de temps. Veuillez patienter 10 minutes.'
     });
   }
 
@@ -4905,43 +5150,52 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   io.to(`user_${receiverId}`).emit('private_message', messageRecord);
   io.to(`user_${senderId}`).emit('private_message', messageRecord);
 
-    const senderUser = await db.getUserById(senderId);
-    let senderAvatar = (senderUser && senderUser.avatar_url) ? senderUser.avatar_url : '/img/logos_notif.png';
-    if (senderAvatar.endsWith('.webp')) {
-      const candidatePng = senderAvatar.replace(/\.webp$/, '.png');
-      const localCandidate = path.join(uploadsDir, path.basename(candidatePng));
-      if (fs.existsSync(localCandidate)) {
-        senderAvatar = candidatePng;
-      }
+  const senderUser = await db.getUserById(senderId);
+  let senderAvatar = (senderUser && senderUser.avatar_url) ? senderUser.avatar_url : '/img/logos_notif.png';
+  if (senderAvatar.endsWith('.webp')) {
+    const candidatePng = senderAvatar.replace(/\.webp$/, '.png');
+    const localCandidate = path.join(uploadsDir, path.basename(candidatePng));
+    if (fs.existsSync(localCandidate)) {
+      senderAvatar = candidatePng;
     }
-    const origin = process.env.APP_URL || 'https://chat.digiroys.com';
-    const absoluteSenderIcon = new URL(senderAvatar, origin).href + '?v=' + Date.now();
+  }
+  const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+  const absoluteSenderIcon = new URL(senderAvatar, origin).href + '?v=' + Date.now();
 
-    let pushBody = 'Nouveau message reçu';
-    if (typeof contentToSave === 'string') {
-      pushBody = contentToSave;
-    } else if (typeof contentToSave === 'object' && contentToSave !== null) {
-      if (contentToSave.text) pushBody = contentToSave.text;
-      else if (contentToSave.type === 'image') pushBody = 'Photo';
-      else if (contentToSave.type === 'audio') pushBody = 'Message vocal';
-      else if (contentToSave.type === 'file') pushBody = 'Fichier';
+  let pushBody = 'Nouveau message reçu';
+  let parsedContent = contentToSave;
+  if (typeof contentToSave === 'string') {
+    const trimmed = contentToSave.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try { parsedContent = JSON.parse(trimmed); } catch (e) { parsedContent = contentToSave; }
     }
+  }
+  if (typeof parsedContent === 'object' && parsedContent !== null) {
+    if (parsedContent.text) pushBody = parsedContent.text;
+    else if (parsedContent.type === 'sticker') pushBody = parsedContent.name ? `Sticker · ${parsedContent.name}` : 'Sticker';
+    else if (parsedContent.type === 'image') pushBody = 'Photo';
+    else if (parsedContent.type === 'video') pushBody = 'Vidéo';
+    else if (parsedContent.type === 'audio') pushBody = 'Message vocal';
+    else if (parsedContent.type === 'file') pushBody = parsedContent.fileName ? `Fichier: ${parsedContent.fileName}` : 'Fichier';
+  } else if (typeof contentToSave === 'string') {
+    pushBody = contentToSave;
+  }
 
-    pushService.sendNotificationToUser(receiverId, {
-      title: senderName,
-      body: pushBody,
-      icon: absoluteSenderIcon,
-      badge: `${origin}/img/badge-72.webp`,
-      tag: `contact-${senderId}`,
-      data: {
-        url: `/?contact=${senderId}&msg=${messageRecord.id}`,
-        channel: 'direct',
-        senderId: senderId,
-        contactId: senderId,
-        senderName: senderName,
-        messageId: messageRecord.id
-      }
-    }, { suppressIfActiveInChat: true }).catch(err => console.error('[-] Push error for private message:', err));
+  pushService.sendNotificationToUser(receiverId, {
+    title: senderName,
+    body: pushBody,
+    icon: absoluteSenderIcon,
+    badge: `${origin}/img/badge-72.webp`,
+    tag: `contact-${senderId}`,
+    data: {
+      url: `/?contact=${senderId}&msg=${messageRecord.id}`,
+      channel: 'direct',
+      senderId: senderId,
+      contactId: senderId,
+      senderName: senderName,
+      messageId: messageRecord.id
+    }
+  }, { suppressIfActiveInChat: true }).catch(err => console.error('[-] Push error for private message:', err));
 
   return { success: true, messageRecord };
 }
@@ -5033,18 +5287,22 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
   const salonTitle = '#' + rawSalonName.replace(/^#+/, '').trim();
 
   let pushBody = 'Nouveau message';
+  let parsedContent = data.content;
   if (typeof data.content === 'string') {
+    const trimmed = data.content.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try { parsedContent = JSON.parse(trimmed); } catch (e) { parsedContent = data.content; }
+    }
+  }
+  if (typeof parsedContent === 'object' && parsedContent !== null) {
+    if (parsedContent.text) pushBody = parsedContent.text;
+    else if (parsedContent.type === 'sticker') pushBody = parsedContent.name ? `Sticker · ${parsedContent.name}` : 'Sticker';
+    else if (parsedContent.type === 'audio') pushBody = 'Note vocale';
+    else if (parsedContent.type === 'image') pushBody = 'Photo';
+    else if (parsedContent.type === 'video') pushBody = 'Vidéo';
+    else if (parsedContent.type === 'file') pushBody = `Fichier: ${parsedContent.fileName || 'Document'}`;
+  } else if (typeof data.content === 'string') {
     pushBody = data.content;
-  } else if (data.content && data.content.text) {
-    pushBody = data.content.text;
-  } else if (data.content && data.content.type === 'audio') {
-    pushBody = 'Note vocale';
-  } else if (data.content && data.content.type === 'image') {
-    pushBody = 'Photo';
-  } else if (data.content && data.content.type === 'video') {
-    pushBody = 'Vidéo';
-  } else if (data.content && data.content.type === 'file') {
-    pushBody = `Fichier: ${data.content.fileName || 'Document'}`;
   }
 
   for (const member of salonMembers) {
@@ -5115,7 +5373,7 @@ io.on('connection', (socket) => {
           if (decoded && decoded.scope === 'guest_support') {
             isWidgetToken = true;
           }
-        } catch (err2) {}
+        } catch (err2) { }
       }
       if (!isWidgetToken && !decoded) {
         return socket.emit('auth_error', { error: 'Session invalide ou expirée.' });
@@ -5142,7 +5400,7 @@ io.on('connection', (socket) => {
       onlineUsers.set(verifiedUser.id, new Set());
     }
     onlineUsers.get(verifiedUser.id).add(socket.id);
-    db.updateUserLastActive(verifiedUser.id).catch(() => {});
+    db.updateUserLastActive(verifiedUser.id).catch(() => { });
 
     const rawUid = String(verifiedUser.id);
     const cleanUid = rawUid.replace(/^(user_|admin_)/, '');
@@ -5591,7 +5849,7 @@ io.on('connection', (socket) => {
       if (!userId) return;
 
       const updatedMsg = await db.editMessage(messageId, userId, newContent.trim());
-      
+
       const payload = {
         messageId: updatedMsg.id,
         id: updatedMsg.id,
@@ -5814,11 +6072,11 @@ async function checkDailyTaskReminders() {
   try {
     const todayDateStr = new Date().toISOString().split('T')[0];
     const tasksDue = await db.getTasksDueForReminder(todayDateStr);
-    
+
     for (const task of tasksDue) {
       const assignedName = task.assigned_name || task.assigned_username || 'Toute l\'équipe';
       const annMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-      
+
       const annRecord = {
         id: annMsgId,
         channelType: 'salon',
@@ -5840,7 +6098,7 @@ async function checkDailyTaskReminders() {
         is_read: 0,
         timestamp: new Date().toISOString()
       };
-      
+
       await db.saveMessage(annRecord);
       io.to(`salon_${task.salon_id}`).emit('salon_message', annRecord);
 

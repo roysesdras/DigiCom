@@ -1,0 +1,28 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-hs1' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='100%' stop-color='#f59e0b'/>
+    </linearGradient>
+    <linearGradient id='g-hs2' x1='100%' y1='0%' x2='0%' y2='100%'>
+      <stop offset='0%' stop-color='#fde68a'/>
+      <stop offset='100%' stop-color='#d97706'/>
+    </linearGradient>
+    <filter id='sh-hs' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='7' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-hs)'>
+    <!-- Left Arm & Sleeve -->
+    <path d='M18 64l24 24-14 14-24-24z' fill='#00a884'/>
+    <!-- Right Arm & Sleeve -->
+    <path d='M142 64l-24 24 14 14 24-24z' fill='#005c4b'/>
+    <!-- Hands Clasped -->
+    <path d='M42 88l28-20c6-4 14-3 18 3l14 18-20 20-22-12z' fill='url(#g-hs1)'/>
+    <path d='M118 88l-28-20c-6-4-14-3-18 3L58 89l20 20 22-12z' fill='url(#g-hs2)'/>
+    <!-- Fingers Grip -->
+    <path d='M68 96c4 3 8 2 12-2M74 104c4 3 8 2 12-2M80 112c4 3 8 2 12-2' stroke='#b45309' stroke-width='4' stroke-linecap='round'/>
+    <!-- Sparkle on Deal -->
+    <path d='M80 45l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='#ffd159'/>
+  </g>
+</svg>

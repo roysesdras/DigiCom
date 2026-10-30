@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1475';
+const CACHE_NAME = 'digicom-pwa-v1490';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -27,6 +27,22 @@ const ASSETS_TO_CACHE = [
   '/img/favicon.png',
   '/img/badge-72.webp',
   '/img/badge-72.png',
+  '/img/stickers/stk_thumbs_up.svg',
+  '/img/stickers/stk_fire.svg',
+  '/img/stickers/stk_heart_love.svg',
+  '/img/stickers/stk_party_popper.svg',
+  '/img/stickers/stk_rocket.svg',
+  '/img/stickers/stk_laugh.svg',
+  '/img/stickers/stk_cool.svg',
+  '/img/stickers/stk_pray_thanks.svg',
+  '/img/stickers/stk_shield_check.svg',
+  '/img/stickers/stk_100.svg',
+  '/img/stickers/stk_clap.svg',
+  '/img/stickers/stk_muscle.svg',
+  '/img/stickers/stk_money.svg',
+  '/img/stickers/stk_handshake.svg',
+  '/img/stickers/stk_coffee.svg',
+  '/img/stickers/stk_mind_blown.svg',
   '/manifest.json'
 ];
 
@@ -51,7 +67,7 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME && key !== MEDIA_CACHE_NAME) {
+          if (key !== CACHE_NAME && key !== MEDIA_CACHE_NAME && key !== 'digicom-share-target-v1') {
             console.log('[SW] Purging stale cache key:', key);
             return caches.delete(key);
           }
@@ -118,6 +134,68 @@ self.addEventListener('fetch', (event) => {
   try {
     url = new URL(event.request.url);
   } catch (e) {
+    return;
+  }
+
+  // Intercept Android / Web Share Target POST requests (/share-target)
+  if (event.request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share-target') {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await event.request.formData();
+          const title = formData.get('title') || '';
+          const text = formData.get('text') || '';
+          const sharedUrl = formData.get('url') || '';
+          const mediaFiles = formData.getAll('media');
+
+          await caches.delete('digicom-share-target-v1');
+          const shareCache = await caches.open('digicom-share-target-v1');
+
+          const validFiles = [];
+          for (let i = 0; i < mediaFiles.length; i++) {
+            const f = mediaFiles[i];
+            if (f && typeof f.size === 'number' && f.size > 0) {
+              const key = `/__shared_file_${validFiles.length}__`;
+              await shareCache.put(
+                key,
+                new Response(f, {
+                  headers: {
+                    'Content-Type': f.type || 'application/octet-stream',
+                    'X-File-Name': encodeURIComponent(f.name || `capture_${Date.now()}.png`),
+                    'X-File-Size': String(f.size)
+                  }
+                })
+              );
+              validFiles.push({
+                cacheKey: key,
+                name: f.name || `capture_${Date.now()}.png`,
+                type: f.type || 'application/octet-stream',
+                size: f.size
+              });
+            }
+          }
+
+          await shareCache.put(
+            '/__shared_meta__',
+            new Response(
+              JSON.stringify({
+                title: String(title),
+                text: String(text),
+                url: String(sharedUrl),
+                files: validFiles,
+                timestamp: Date.now()
+              }),
+              { headers: { 'Content-Type': 'application/json' } }
+            )
+          );
+
+          return Response.redirect('/?shared=1&twa=1', 303);
+        } catch (err) {
+          console.error('[SW] Share Target error:', err);
+          return Response.redirect('/?shared=1&twa=1', 303);
+        }
+      })()
+    );
     return;
   }
 
@@ -216,13 +294,56 @@ self.addEventListener('fetch', (event) => {
 
 // Track current active chat in SW for instant foreground suppression
 self.currentActiveChat = self.currentActiveChat || { contactId: null, salonId: null, isVisible: false };
+// Sequential push queue & stacking state so rapid bursts of messages never race or overwrite each other
+self.pushProcessQueue = self.pushProcessQueue || Promise.resolve();
+self.recentPushMessageIds = self.recentPushMessageIds || new Map(); // messageId -> timestamp
+self.notifStackState = self.notifStackState || new Map(); // notifTag -> { count, messages, updatedAt }
+
+function clearNotifStackByTag(tag) {
+  if (!tag || !self.notifStackState) return;
+  self.notifStackState.delete(String(tag));
+}
+
+function clearNotifStackByMatch(contactId, salonId, all = false) {
+  if (!self.notifStackState) return;
+  if (all) {
+    self.notifStackState.clear();
+    return;
+  }
+  if (contactId) {
+    const cStr = String(contactId);
+    const cClean = cStr.replace(/^admin_/, '');
+    self.notifStackState.delete(`contact-${cStr}`);
+    self.notifStackState.delete(`contact-${cClean}`);
+    self.notifStackState.delete(`contact-admin_${cClean}`);
+  }
+  if (salonId) {
+    const sStr = String(salonId);
+    self.notifStackState.delete(`salon-${sStr}`);
+  }
+}
 
 async function isChatActivelyViewed(targetContactId, targetSalonId) {
   try {
     const cTarget = targetContactId ? String(targetContactId).replace(/^admin_/, '') : null;
     const sTarget = targetSalonId ? String(targetSalonId) : null;
+    if (!cTarget && !sTarget) return false;
 
-    // 1. Direct memory check
+    // 1. First verify if ANY window client is genuinely visible on screen right now (< 1ms when app is backgrounded/locked)
+    const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const visibleClients = (windowClients || []).filter(
+      (client) => client && (client.visibilityState === 'visible' || client.focused === true)
+    );
+
+    // If screen is off or app is minimized/closed, return false immediately with zero timeout delay!
+    if (visibleClients.length === 0) {
+      if (self.currentActiveChat) {
+        self.currentActiveChat.isVisible = false;
+      }
+      return false;
+    }
+
+    // 2. Direct memory check (only trusted when a window is confirmed visible)
     const active = self.currentActiveChat;
     if (active && active.isVisible) {
       const cActive = active.contactId ? String(active.contactId).replace(/^admin_/, '') : null;
@@ -231,27 +352,24 @@ async function isChatActivelyViewed(targetContactId, targetSalonId) {
       if (sTarget && sActive && sTarget === sActive) return true;
     }
 
-    // 2. Query visible window clients (handles cold SW restarts)
-    const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of windowClients) {
-      if (client.visibilityState === 'visible' || client.focused) {
-        try {
-          const isMatch = await new Promise((resolve) => {
-            const timeout = setTimeout(() => resolve(false), 250);
-            const channel = new MessageChannel();
-            channel.port1.onmessage = (msgEvent) => {
-              clearTimeout(timeout);
-              resolve(Boolean(msgEvent.data && msgEvent.data.isActiveChat));
-            };
-            client.postMessage({
-              type: 'QUERY_ACTIVE_CHAT',
-              contactId: cTarget,
-              salonId: sTarget
-            }, [channel.port2]);
-          });
-          if (isMatch) return true;
-        } catch (e) {}
-      }
+    // 3. Query visible window clients (handles cold SW restarts while app is open)
+    for (const client of visibleClients) {
+      try {
+        const isMatch = await new Promise((resolve) => {
+          const timeout = setTimeout(() => resolve(false), 120);
+          const channel = new MessageChannel();
+          channel.port1.onmessage = (msgEvent) => {
+            clearTimeout(timeout);
+            resolve(Boolean(msgEvent.data && msgEvent.data.isActiveChat));
+          };
+          client.postMessage({
+            type: 'QUERY_ACTIVE_CHAT',
+            contactId: cTarget,
+            salonId: sTarget
+          }, [channel.port2]);
+        });
+        if (isMatch) return true;
+      } catch (e) {}
     }
   } catch (err) {
     console.warn('[SW] isChatActivelyViewed check error:', err);
@@ -259,7 +377,7 @@ async function isChatActivelyViewed(targetContactId, targetSalonId) {
   return false;
 }
 
-// Web Push Event Handler (With Active Tab Suppression)
+// Web Push Event Handler (Sequential Queue + Instant Wakeup + Active Tab Suppression)
 self.addEventListener('push', (event) => {
   let data = {
     title: 'DigiCom',
@@ -281,7 +399,7 @@ self.addEventListener('push', (event) => {
   const payloadData = data.data || {};
   let notifTag = 'digicom-general';
   const isAnnouncement = payloadData.type === 'admin_announcement';
-  const isCall = payloadData.type === 'incoming_call' || payloadData.type === 'call_request';
+  const isCall = payloadData.type === 'incoming_call' || payloadData.type === 'call_request' || payloadData.type === 'call_incoming';
 
   if (data.tag) {
     notifTag = data.tag;
@@ -293,42 +411,41 @@ self.addEventListener('push', (event) => {
     notifTag = 'contact-' + (payloadData.contactId || payloadData.senderId || data.contactId);
   }
 
-  // Log incoming push notification to server (detached background execution for zero latency)
-  setTimeout(() => {
-    try {
-      fetch('/api/client-log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          level: 'info',
-          tag: 'SW_PUSH',
-          message: `Push received: ${data.title || 'DigiCom'} -> ${data.body || ''}`,
-          data: payloadData
-        })
-      }).catch(() => {});
-    } catch (e) {}
-  }, 0);
+  const handlePushTask = async () => {
+    const now = Date.now();
+    const incomingMsgId = payloadData.messageId || data.messageId || null;
 
-  event.waitUntil((async () => {
-    // Active Foreground Suppression: If user is actively reading this exact conversation, drop the notification
+    // Deduplicate identical messageId delivered twice within 30s
+    if (incomingMsgId && !isCall) {
+      const prevTs = self.recentPushMessageIds.get(String(incomingMsgId));
+      if (prevTs && now - prevTs < 30000) {
+        return;
+      }
+      self.recentPushMessageIds.set(String(incomingMsgId), now);
+      if (self.recentPushMessageIds.size > 200) {
+        for (const [k, ts] of self.recentPushMessageIds.entries()) {
+          if (now - ts > 60000) self.recentPushMessageIds.delete(k);
+        }
+      }
+    }
+
+    // Active Foreground Suppression: If user is actively reading this exact conversation on this device, drop the notification
     if (!isCall && !isAnnouncement) {
       const targetContactId = payloadData.contactId || payloadData.senderId || data.contactId;
       const targetSalonId = payloadData.salonId || data.salonId;
       if (targetContactId || targetSalonId) {
         const isActivelyViewed = await isChatActivelyViewed(targetContactId, targetSalonId);
         if (isActivelyViewed) {
-          try {
-            fetch('/api/client-log', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                level: 'info',
-                tag: 'SW_PUSH_SUPPRESSED',
-                message: `Push notification suppressed: user is actively viewing chat (${targetContactId || targetSalonId})`,
-                data: payloadData
-              })
-            }).catch(() => {});
-          } catch (e) {}
+          fetch('/api/client-log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              level: 'info',
+              tag: 'SW_PUSH_SUPPRESSED',
+              message: `Push notification suppressed: user is actively viewing chat (${targetContactId || targetSalonId})`,
+              data: payloadData
+            })
+          }).catch(() => {});
           return;
         }
       }
@@ -337,24 +454,49 @@ self.addEventListener('push', (event) => {
     // Stacking / Grouping for multiple consecutive messages from same contact or salon
     let finalTitle = data.title || 'DigiCom';
     let finalBody = data.body || '';
+    if (typeof finalBody === 'string' && finalBody.trim().startsWith('{') && finalBody.trim().endsWith('}')) {
+      try {
+        const parsedB = JSON.parse(finalBody.trim());
+        if (parsedB.type === 'sticker') finalBody = parsedB.name ? `Sticker · ${parsedB.name}` : 'Sticker';
+        else if (parsedB.text) finalBody = parsedB.text;
+      } catch (e) {}
+    }
     let messageHistory = [finalBody];
     let messageCount = 1;
 
     if (!isCall && !isAnnouncement && notifTag) {
       try {
         const existingNotifs = await self.registration.getNotifications({ tag: notifTag });
+        const stackMem = self.notifStackState.get(notifTag);
+
         if (existingNotifs && existingNotifs.length > 0) {
           const oldNotif = existingNotifs[0];
           const oldData = (oldNotif && oldNotif.data) || {};
-          const oldHistory = Array.isArray(oldData.messages) ? oldData.messages : (oldNotif.body ? [oldNotif.body] : []);
-          messageCount = (oldData.count || 1) + 1;
-          messageHistory = [...oldHistory, finalBody].slice(-3); // Keep up to 3 most recent lines
+          const memRecent = stackMem && (now - stackMem.updatedAt < 10000) && stackMem.count >= (oldData.count || 1);
+          const oldHistory = memRecent
+            ? stackMem.messages
+            : (Array.isArray(oldData.messages) ? oldData.messages : (oldNotif.body ? [oldNotif.body] : []));
+          const baseCount = memRecent ? stackMem.count : (oldData.count || 1);
 
-          // Clean base title without count
+          messageCount = baseCount + 1;
+          messageHistory = [...oldHistory, finalBody].slice(-4);
+        } else if (stackMem && (now - stackMem.updatedAt < 5000)) {
+          // Rapid burst (< 5s) where TWA DelegationService is still indexing the previous notification
+          messageCount = stackMem.count + 1;
+          messageHistory = [...stackMem.messages, finalBody].slice(-4);
+        }
+
+        if (messageCount > 1) {
           const baseTitle = (data.title || 'DigiCom').replace(/\s*\(\d+\s*messages?\)$/i, '');
           finalTitle = `${baseTitle} (${messageCount} messages)`;
           finalBody = messageHistory.join('\n');
         }
+
+        self.notifStackState.set(notifTag, {
+          count: messageCount,
+          messages: messageHistory,
+          updatedAt: now
+        });
       } catch (err) {
         console.warn('[-] Notification grouping error:', err);
       }
@@ -386,9 +528,9 @@ self.addEventListener('push', (event) => {
       },
       tag: notifTag,
       renotify: true,
-      requireInteraction: false,
+      requireInteraction: isCall ? true : false,
       silent: false,
-      timestamp: Date.now(),
+      timestamp: now,
       actions: [
         { action: 'reply', title: 'Répondre' },
         { action: 'mark_read', title: 'Marquer lu' }
@@ -402,18 +544,16 @@ self.addEventListener('push', (event) => {
 
     try {
       await self.registration.showNotification(finalTitle, options);
-      try {
-        fetch('/api/client-log', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            level: 'info',
-            tag: 'SW_NOTIF_SHOWN',
-            message: `Notification shown: ${finalTitle} (${finalBody})`,
-            data: { tag: notifTag }
-          })
-        }).catch(() => {});
-      } catch (e) {}
+      fetch('/api/client-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          level: 'info',
+          tag: 'SW_NOTIF_SHOWN',
+          message: `Notification shown: ${finalTitle} (${finalBody})`,
+          data: { tag: notifTag, messageId: incomingMsgId, count: messageCount }
+        })
+      }).catch(() => {});
     } catch (notifErr) {
       console.warn('[-] showNotification failed with options, trying safe fallback:', notifErr);
       try {
@@ -425,35 +565,41 @@ self.addEventListener('push', (event) => {
           renotify: true,
           data: options.data
         });
-        try {
-          fetch('/api/client-log', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              level: 'info',
-              tag: 'SW_NOTIF_FALLBACK_SHOWN',
-              message: `Notification fallback shown: ${finalTitle}`,
-              data: { tag: notifTag }
-            })
-          }).catch(() => {});
-        } catch (e) {}
+        fetch('/api/client-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            level: 'info',
+            tag: 'SW_NOTIF_FALLBACK_SHOWN',
+            message: `Notification fallback shown: ${finalTitle}`,
+            data: { tag: notifTag }
+          })
+        }).catch(() => {});
       } catch (fallbackErr) {
         console.error('[-] showNotification fallback error:', fallbackErr);
-        try {
-          fetch('/api/client-log', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              level: 'error',
-              tag: 'SW_NOTIF_FAILED',
-              message: `Notification failed: ${fallbackErr.message || fallbackErr}`,
-              data: { error: String(fallbackErr) }
-            })
-          }).catch(() => {});
-        } catch (e) {}
+        fetch('/api/client-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            level: 'error',
+            tag: 'SW_NOTIF_FAILED',
+            message: `Notification failed: ${fallbackErr.message || fallbackErr}`,
+            data: { error: String(fallbackErr) }
+          })
+        }).catch(() => {});
       }
     }
-  })());
+  };
+
+  self.pushProcessQueue = self.pushProcessQueue.then(handlePushTask, handlePushTask);
+  event.waitUntil(self.pushProcessQueue);
+});
+
+// Clear stack state if user swipes notification away from Android drawer
+self.addEventListener('notificationclose', (event) => {
+  if (event.notification && event.notification.tag) {
+    clearNotifStackByTag(event.notification.tag);
+  }
 });
 
 // Notification Click Handler (Targeted foreground focus + Continuous Quick Reply & Mark Read actions)
@@ -515,6 +661,9 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   // Only close notification if it's NOT an ongoing inline reply!
+  if (event.notification && event.notification.tag) {
+    clearNotifStackByTag(event.notification.tag);
+  }
   event.notification.close();
 
   // Clear App Badge when notification is clicked
@@ -525,6 +674,7 @@ self.addEventListener('notificationclick', (event) => {
   // 2. Mark Read directly from notification button (disappears automatically in background)
   if (action === 'mark_read') {
     const targetTag = event.notification.tag;
+    clearNotifStackByTag(targetTag);
     const payload = {
       contactId: notifData.contactId || notifData.senderId,
       salonId: notifData.salonId
@@ -666,8 +816,80 @@ self.addEventListener('sync', (event) => {
   }
 });
 
-// Track current active chat in SW for instant foreground suppression
-self.currentActiveChat = { contactId: null, salonId: null, isVisible: false };
+// Helper: Convert base64 VAPID key to Uint8Array in Service Worker context
+function swUrlB64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+// Automatic Background Push Token Rotation Handler (FCM / WebPush token refresh while app is closed)
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        let applicationServerKey =
+          event.oldSubscription &&
+          event.oldSubscription.options &&
+          event.oldSubscription.options.applicationServerKey;
+
+        if (!applicationServerKey) {
+          const keyRes = await fetch('/api/vapid-public-key');
+          const keyData = await keyRes.json();
+          if (keyData && keyData.publicKey) {
+            applicationServerKey = swUrlB64ToUint8Array(keyData.publicKey);
+          }
+        }
+
+        const newSubscription =
+          event.newSubscription ||
+          (await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey
+          }));
+
+        if (newSubscription) {
+          await fetch('/api/subscribe', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subscription: newSubscription.toJSON()
+            })
+          });
+        }
+      } catch (err) {
+        console.warn('[-] SW pushsubscriptionchange sync error:', err);
+      }
+    })()
+  );
+});
+
+// Periodic Background Sync (keeps Android TWA / Chrome App Standby Bucket active)
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'digicom-push-keepalive') {
+    event.waitUntil(
+      (async () => {
+        try {
+          const sub = await self.registration.pushManager.getSubscription();
+          if (sub) {
+            await fetch('/api/subscribe', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ subscription: sub.toJSON() })
+            });
+          }
+        } catch (e) {}
+      })()
+    );
+  }
+});
 
 // Real-time Push Notification Dismissal & Active Chat Presence Handler
 self.addEventListener('message', (event) => {
@@ -693,8 +915,9 @@ self.addEventListener('message', (event) => {
       isVisible: event.data.isVisible !== false
     };
 
-    // When a chat is made active, immediately dismiss any lingering notifications for it!
+    // When a chat is made active, immediately dismiss any lingering notifications & reset stack for it!
     const { contactId, salonId } = self.currentActiveChat;
+    clearNotifStackByMatch(contactId, salonId, false);
     event.waitUntil(
       self.registration.getNotifications().then((notifications) => {
         if (!notifications || notifications.length === 0) return;
@@ -719,6 +942,7 @@ self.addEventListener('message', (event) => {
             }
           }
           if (shouldClose) {
+            clearNotifStackByTag(tag);
             notif.close();
           }
         });
@@ -728,6 +952,7 @@ self.addEventListener('message', (event) => {
     self.currentActiveChat = { contactId: null, salonId: null, isVisible: false };
   } else if (event.data.type === 'DISMISS_NOTIFICATIONS') {
     const { contactId, salonId, all } = event.data;
+    clearNotifStackByMatch(contactId, salonId, Boolean(all));
     const sweepNotifications = async () => {
       try {
         const notifications = await self.registration.getNotifications();
@@ -739,6 +964,7 @@ self.addEventListener('message', (event) => {
         }
         notifications.forEach((notif) => {
           if (all) {
+            clearNotifStackByTag(notif.tag);
             notif.close();
             return;
           }
@@ -767,6 +993,7 @@ self.addEventListener('message', (event) => {
             }
           }
           if (shouldClose) {
+            clearNotifStackByTag(tag);
             notif.close();
           }
         });

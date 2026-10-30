@@ -1,0 +1,29 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <radialGradient id='g-face' cx='40%' cy='35%' r='65%'>
+      <stop offset='0%' stop-color='#ffe066'/>
+      <stop offset='70%' stop-color='#ffb703'/>
+      <stop offset='100%' stop-color='#fb8500'/>
+    </radialGradient>
+    <linearGradient id='g-tear' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#60a5fa'/>
+      <stop offset='100%' stop-color='#1d4ed8'/>
+    </linearGradient>
+    <filter id='sh-l' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='7' stdDeviation='6' flood-color='#fb8500' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-l)'>
+    <circle cx='80' cy='80' r='62' fill='url(#g-face)'/>
+    <!-- Squeinting Eyes -->
+    <path d='M44 65l18-8-18-6' stroke='#5c2400' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' fill='none'/>
+    <path d='M116 65l-18-8 18-6' stroke='#5c2400' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' fill='none'/>
+    <!-- Giant Laughing Mouth -->
+    <path d='M42 85c0 28 17 44 38 44s38-16 38-44H42z' fill='#450a0a'/>
+    <path d='M50 85h60c0 10-13 16-30 16s-30-6-30-16z' fill='#ffffff'/>
+    <path d='M62 124c6-8 12-10 18-10s12 2 18 10c-5 3-11 5-18 5s-13-2-18-5z' fill='#f43f5e'/>
+    <!-- Tears of Joy -->
+    <path d='M26 68c-10 0-18 10-14 20 4 10 22 22 26 22 2 0 2-4 0-8-4-8-8-14-8-18 0-8-2-16-4-16z' fill='url(#g-tear)'/>
+    <path d='M134 68c10 0 18 10 14 20-4 10-22 22-26 22-2 0-2-4 0-8 4-8 8-14 8-18 0-8 2-16 4-16z' fill='url(#g-tear)'/>
+  </g>
+</svg>

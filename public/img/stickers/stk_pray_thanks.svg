@@ -1,0 +1,33 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <radialGradient id='g-pglow' cx='50%' cy='50%' r='50%'>
+      <stop offset='0%' stop-color='#ffd159' stop-opacity='0.5'/>
+      <stop offset='100%' stop-color='#ffd159' stop-opacity='0'/>
+    </radialGradient>
+    <linearGradient id='g-skin-l' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='100%' stop-color='#f59e0b'/>
+    </linearGradient>
+    <linearGradient id='g-skin-r' x1='100%' y1='0%' x2='0%' y2='100%'>
+      <stop offset='0%' stop-color='#ffe082'/>
+      <stop offset='100%' stop-color='#f59e0b'/>
+    </linearGradient>
+    <filter id='sh-pr' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='7' stdDeviation='6' flood-color='#f59e0b' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <circle cx='80' cy='80' r='75' fill='url(#g-pglow)'/>
+  <g filter='url(#sh-pr)'>
+    <!-- Left Hand -->
+    <path d='M78 30c-4 0-8 6-7 14l5 45-12-18c-3-5-10-6-14-2s-4 10 0 15l22 36c4 6 10 10 17 10h-2v15H64v-8H52v18h36V130c0-6-3-12-7-16L78 30z' fill='url(#g-skin-l)'/>
+    <!-- Right Hand -->
+    <path d='M82 30c4 0 8 6 7 14l-5 45 12-18c3-5 10-6 14-2s4 10 0 15l-22 36c-4 6-10 10-17 10h2v15h23v-8h12v18H73V130c0-6 3-12 7-16l2-84z' fill='url(#g-skin-r)'/>
+    <!-- Sleeves -->
+    <path d='M50 142h26v12H50z' fill='#00a884'/>
+    <path d='M84 142h26v12H84z' fill='#00a884'/>
+    <!-- Sparkles -->
+    <path d='M80 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' fill='#ffffff'/>
+    <path d='M35 60l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+    <path d='M125 60l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+  </g>
+</svg>

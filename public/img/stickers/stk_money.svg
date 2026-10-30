@@ -1,0 +1,27 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-bag' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='60%' stop-color='#f59e0b'/>
+      <stop offset='100%' stop-color='#d97706'/>
+    </linearGradient>
+    <filter id='sh-m' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='7' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-m)'>
+    <!-- Coins falling -->
+    <circle cx='35' cy='45' r='12' fill='#ffd159' stroke='#b45309' stroke-width='2'/>
+    <text x='35' y='50' font-size='12' font-weight='bold' fill='#78350f' text-anchor='middle'>$</text>
+    <circle cx='125' cy='55' r='10' fill='#ffd159' stroke='#b45309' stroke-width='2'/>
+    <text x='125' y='59' font-size='10' font-weight='bold' fill='#78350f' text-anchor='middle'>$</text>
+    <!-- Money Bag -->
+    <path d='M80 52c-12 0-22-12-22-18 10-2 34-2 44 0 0 6-10 18-22 18z' fill='#f59e0b'/>
+    <path d='M58 52h44l4 10H54z' fill='#b45309'/>
+    <path d='M54 62c-20 6-32 28-32 46 0 20 22 36 58 36s58-16 58-36c0-18-12-40-32-46H54z' fill='url(#g-bag)'/>
+    <!-- Currency sign on bag -->
+    <circle cx='80' cy='102' r='20' fill='#ffffff' opacity='0.25'/>
+    <text x='80' y='110' font-size='26' font-weight='900' fill='#005c4b' text-anchor='middle'>$</text>
+    <path d='M130 115l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+  </g>
+</svg>

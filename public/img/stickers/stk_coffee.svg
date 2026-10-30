@@ -1,0 +1,25 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-cup' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#00d29d'/>
+      <stop offset='100%' stop-color='#008f6f'/>
+    </linearGradient>
+    <filter id='sh-cf' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='6' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-cf)'>
+    <!-- Steam -->
+    <path d='M55 48c-4-8 4-14 0-22' stroke='#94a3b8' stroke-width='4' stroke-linecap='round' fill='none'/>
+    <path d='M75 44c-5-10 5-16 0-26' stroke='#94a3b8' stroke-width='4' stroke-linecap='round' fill='none'/>
+    <path d='M95 48c-4-8 4-14 0-22' stroke='#94a3b8' stroke-width='4' stroke-linecap='round' fill='none'/>
+    <!-- Mug Body -->
+    <path d='M35 55h80v45c0 20-16 35-35 35H70c-19 0-35-15-35-35V55z' fill='url(#g-cup)'/>
+    <!-- Mug Handle -->
+    <path d='M115 65h12c8 0 14 6 14 14v10c0 8-6 14-14 14h-12' stroke='url(#g-cup)' stroke-width='10' stroke-linecap='round' fill='none'/>
+    <!-- Saucer -->
+    <ellipse cx='75' cy='140' rx='52' ry='7' fill='#005c4b'/>
+    <!-- Heart on mug -->
+    <path d='M75 95s-12-8-15-15c-3-7 2-12 8-12 4 0 6 2 7 4 1-2 3-4 7-4 6 0 11 5 8 12-3 7-15 15-15 15z' fill='#ffffff' opacity='0.85'/>
+  </g>
+</svg>

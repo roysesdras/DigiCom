@@ -57,8 +57,8 @@ android {
         applicationId "com.digiroys.digicom"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 6
-        versionName "1.0.0.5"
+        versionCode 10
+        versionName "1.0.0.9"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
@@ -86,7 +86,7 @@ android {
 
         
             // The data for the app to support web share target.
-            resValue "string", "shareTarget", '{\\"action\\":\\"/\\",\\"method\\":\\"GET\\",\\"enctype\\":\\"application/x-www-form-urlencoded\\",\\"params\\":{\\"title\\":\\"title\\",\\"text\\":\\"text\\",\\"url\\":\\"url\\"}}'
+            resValue "string", "shareTarget", '{\\"action\\":\\"https://chat.digiroys.com/share-target\\",\\"method\\":\\"POST\\",\\"enctype\\":\\"multipart/form-data\\",\\"params\\":{\\"title\\":\\"title\\",\\"text\\":\\"text\\",\\"url\\":\\"url\\",\\"files\\":[{\\"name\\":\\"media\\",\\"accept\\":[\\"image/*\\",\\"video/*\\",\\"audio/*\\",\\"application/pdf\\"]}]}}'
         
 
         // The hostname is used when building the intent-filter, so the TWA is able to
@@ -212,5 +212,6 @@ dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     
         implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+        implementation 'com.android.installreferrer:installreferrer:2.2'
     
 }

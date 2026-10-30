@@ -201,18 +201,35 @@ async function sendNotificationToSubscription(subscription, payload) {
     const payloadString = JSON.stringify(payloadObj);
 
     const isCall = payloadObj && payloadObj.data && (payloadObj.data.type === 'call_incoming' || payloadObj.data.callerId);
+    const isAppleEndpoint = Boolean(subscription.endpoint && subscription.endpoint.includes('apple.com'));
 
-    // Call notifications need short TTL (45s) and high urgency to wake screen, while messages get long TTL
-    const pushOptions = {
-      TTL: isCall ? 45 : 2419200,
-      urgency: 'high',
-      topic: isCall ? 'call' : undefined,
-      headers: {
-        Urgency: 'high',
-        'apns-priority': '10',
-        'apns-push-type': isCall ? 'voip' : 'alert',
-        ...(isCall ? { Topic: 'call' } : {})
+    // Generate RFC 8030 compliant topic (max 32 URL-safe base64 chars)
+    // Unique per messageId so FCM treats it as an immediate high-priority event without overwriting previous unread messages in transit
+    let pushTopic = undefined;
+    if (isCall) {
+      pushTopic = 'call';
+    } else {
+      const rawMsgId = (payloadObj && payloadObj.data && payloadObj.data.messageId) || (payloadObj && payloadObj.messageId);
+      if (rawMsgId) {
+        const cleanTopic = String(rawMsgId).replace(/[^A-Za-z0-9\-_]/g, '').slice(0, 32);
+        if (cleanTopic.length > 0) {
+          pushTopic = cleanTopic;
+        }
       }
+    }
+
+    // Call notifications need short TTL (45s), while chat messages use 24h (86400s) TTL for immediate high-priority FCM delivery
+    const extraHeaders = {};
+    if (isAppleEndpoint) {
+      extraHeaders['apns-priority'] = '10';
+      extraHeaders['apns-push-type'] = isCall ? 'voip' : 'alert';
+    }
+
+    const pushOptions = {
+      TTL: isCall ? 45 : 86400,
+      urgency: 'high',
+      topic: pushTopic,
+      headers: extraHeaders
     };
 
     await webpush.sendNotification(pushSubscription, payloadString, pushOptions);
@@ -254,25 +271,28 @@ async function sendNotificationToUser(userId, payload, options = {}) {
   const isAnnouncement = payload && payload.data && payload.data.type === 'admin_announcement';
 
   const payloadData = payload && payload.data ? payload.data : {};
-  const senderOrSalonId = payloadData.contactId || payloadData.senderId || payloadData.salonId || options.senderId || options.salonId;
 
-  // Optional server-side suppression if user is actively in the chat room
-  if (options.suppressIfActiveInChat && senderOrSalonId && isUserActiveInChat(userId, senderOrSalonId) && !isCall && !isAnnouncement) {
-    logger.info('PUSH', `Suppressed push notification to user: ${userId} (User is currently active in chat with ${senderOrSalonId})`);
-    return { success: true, sentCount: 0, reason: 'User active in chat' };
-  }
+  // Note: Active chat suppression is handled per-device by the Service Worker (sw.js -> isChatActivelyViewed)
+  // so that backgrounded mobile devices or secondary devices never miss notifications due to a stale socket state.
 
-
-  // Anti-Spam Rate-Limiting: Throttle rapid push notifications to same user within 2.5s window
+  // Duplicate Protection: Only throttle if the exact same messageId (or identical title+body) is triggered twice within 500ms
   if (!isCall && !isAnnouncement) {
-    const key = String(userId);
+    const msgId = payloadData.messageId || (payload && payload.messageId);
+    const dedupKey = msgId
+      ? `${userId}:${msgId}`
+      : `${userId}:${payload && payload.title ? payload.title : ''}:${payload && payload.body ? payload.body : ''}`;
     const now = Date.now();
-    const lastTime = lastPushTimestamps.get(key) || 0;
+    const lastTime = lastPushTimestamps.get(dedupKey) || 0;
     if (now - lastTime < PUSH_THROTTLE_MS) {
-      logger.info('PUSH', `Throttled rapid push notification to user: ${userId} (${now - lastTime}ms since last push)`);
-      return { success: true, sentCount: 0, reason: 'Throttled (Anti-spam rate limit)' };
+      logger.info('PUSH', `Throttled duplicate push notification to user: ${userId} (${now - lastTime}ms since last identical push)`);
+      return { success: true, sentCount: 0, reason: 'Throttled (Duplicate protection)' };
     }
-    lastPushTimestamps.set(key, now);
+    lastPushTimestamps.set(dedupKey, now);
+    if (lastPushTimestamps.size > 500) {
+      for (const [k, ts] of lastPushTimestamps.entries()) {
+        if (now - ts > 60000) lastPushTimestamps.delete(k);
+      }
+    }
   }
 
   const subscriptions = await getCachedSubscriptions(userId);

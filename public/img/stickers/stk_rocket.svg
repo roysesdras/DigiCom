@@ -1,0 +1,34 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-rb' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffffff'/>
+      <stop offset='60%' stop-color='#e2e8f0'/>
+      <stop offset='100%' stop-color='#94a3b8'/>
+    </linearGradient>
+    <linearGradient id='g-rf' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ff3366'/>
+      <stop offset='100%' stop-color='#c2002f'/>
+    </linearGradient>
+    <filter id='sh-r' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='8' stdDeviation='6' flood-color='#000000' flood-opacity='0.4'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-r)'>
+    <!-- Fire exhaust -->
+    <path d='M50 110l-14 26 26-14c-4-4-8-8-12-12z' fill='#ff9e1b'/>
+    <path d='M44 116l-8 16 16-8c-2-3-5-5-8-8z' fill='#ffea00'/>
+    <!-- Left & Right Fins -->
+    <path d='M58 84l-24 16 12 24 18-12z' fill='url(#g-rf)'/>
+    <path d='M96 46l16-24 24 12-12 18z' fill='url(#g-rf)'/>
+    <!-- Fuselage -->
+    <path d='M132 28c-28 6-64 36-74 66l28 28c30-10 60-46 66-74-6-10-14-18-20-20z' fill='url(#g-rb)'/>
+    <!-- Nosecone tip -->
+    <path d='M132 28c-12 2-24 9-32 17l15 15c8-8 15-20 17-32z' fill='url(#g-rf)'/>
+    <!-- Porthole -->
+    <circle cx='96' cy='64' r='12' fill='#34b7f1' stroke='#0f172a' stroke-width='3'/>
+    <circle cx='93' cy='61' r='4' fill='#ffffff' opacity='0.8'/>
+    <!-- Stars -->
+    <path d='M30 40l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' fill='#ffd159'/>
+    <path d='M135 110l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+  </g>
+</svg>

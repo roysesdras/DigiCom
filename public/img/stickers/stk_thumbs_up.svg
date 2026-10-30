@@ -1,0 +1,29 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <radialGradient id='g-glow' cx='50%' cy='50%' r='50%'>
+      <stop offset='0%' stop-color='#00a884' stop-opacity='0.4'/>
+      <stop offset='100%' stop-color='#00a884' stop-opacity='0'/>
+    </radialGradient>
+    <linearGradient id='g-thumb' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='100%' stop-color='#ff9e1b'/>
+    </linearGradient>
+    <linearGradient id='g-cuff' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#00d29d'/>
+      <stop offset='100%' stop-color='#008f6f'/>
+    </linearGradient>
+    <filter id='sh' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='8' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <circle cx='80' cy='80' r='75' fill='url(#g-glow)'/>
+  <g filter='url(#sh)'>
+    <path d='M36 102c0-3.3 2.7-6 6-6h20v40H42c-3.3 0-6-2.7-6-6v-28z' fill='url(#g-cuff)'/>
+    <path d='M62 96h36c6 0 11 4.5 11.8 10.5.5 3.5-.8 6.8-3.2 9 3.5 1.5 5.5 5.3 4.8 9.2-.6 3.4-3 6.1-6.2 7 2.5 1.7 3.5 5 2.5 8-.9 2.8-3.5 4.8-6.5 4.8H62V96z' fill='url(#g-thumb)'/>
+    <path d='M62 96V68c0-12 8-24 16-24 5 0 8 4 6 11l-8 25h26c7.7 0 14 6.3 14 14 0 2.2-.5 4.3-1.4 6.2' fill='url(#g-thumb)'/>
+    <!-- Sparkles -->
+    <path d='M120 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='#ffd159'/>
+    <path d='M40 46l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' fill='#00d29d'/>
+    <path d='M132 95l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z' fill='#ffd159'/>
+  </g>
+</svg>

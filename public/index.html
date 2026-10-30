@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1475" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1475">
+    <link rel="preload" href="/css/style.min.css?v=1490" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1490">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -1154,41 +1154,41 @@
             </div>
           </div>
 
-          <!-- Normal Composer Bar (WhatsApp Web Layout) -->
+          <!-- Normal Composer Bar (WhatsApp Mobile Layout) -->
           <div class="composer-row" id="normal-composer-pill">
-            <button type="button" class="composer-icon-btn" id="btn-emoji" title="Smileys & Émojis">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
-                <line x1="9" y1="9" x2="9.01" y2="9"></line>
-                <line x1="15" y1="9" x2="15.01" y2="9"></line>
-              </svg>
-            </button>
-
-            <button type="button" class="composer-icon-btn" id="btn-attach" title="Joindre une photo, vidéo ou document">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path
-                  d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48">
-                </path>
-              </svg>
-            </button>
-
-            <button type="button" class="composer-icon-btn" id="btn-create-poll" title="Créer un sondage"
-              style="display: none;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="20" x2="18" y2="10"></line>
-                <line x1="12" y1="20" x2="12" y2="4"></line>
-                <line x1="6" y1="20" x2="6" y2="14"></line>
-              </svg>
-            </button>
-
             <div class="composer-pill">
+              <button type="button" class="composer-icon-btn" id="btn-emoji" title="Smileys & Émojis">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
+                  <line x1="9" y1="9" x2="9.01" y2="9"></line>
+                  <line x1="15" y1="9" x2="15.01" y2="9"></line>
+                </svg>
+              </button>
+
               <textarea id="message-input" name="digicom_msg_body" class="composer-input"
                 placeholder="Écrivez votre message..." rows="1" spellcheck="false" autocomplete="on" autocorrect="on"
                 autocapitalize="sentences" data-1p-ignore="true" data-lpignore="true" data-form-type="other" inputmode="text"></textarea>
+
+              <button type="button" class="composer-icon-btn" id="btn-attach" title="Joindre une photo, vidéo ou document">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path
+                    d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48">
+                  </path>
+                </svg>
+              </button>
+
+              <button type="button" class="composer-icon-btn" id="btn-create-poll" title="Créer un sondage"
+                style="display: none;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="20" x2="18" y2="10"></line>
+                  <line x1="12" y1="20" x2="12" y2="4"></line>
+                  <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+              </button>
             </div>
 
             <button type="button" class="btn-voice-record" id="btn-record-voice" title="Note vocale">
@@ -1229,15 +1229,8 @@
       <div class="msg-context-sheet">
         <div class="sheet-grab-handle"></div>
 
-        <!-- Quick Emoji Reactions Bar -->
-        <div class="ctx-reaction-bar" id="ctx-reaction-bar">
-          <button type="button" class="ctx-emoji-btn" data-emoji="👍">👍</button>
-          <button type="button" class="ctx-emoji-btn" data-emoji="❤️">❤️</button>
-          <button type="button" class="ctx-emoji-btn" data-emoji="😂">😂</button>
-          <button type="button" class="ctx-emoji-btn" data-emoji="😮">😮</button>
-          <button type="button" class="ctx-emoji-btn" data-emoji="😢">😢</button>
-          <button type="button" class="ctx-emoji-btn" data-emoji="🙏">🙏</button>
-          <button type="button" class="ctx-emoji-btn" data-emoji="🔥">🔥</button>
+        <!-- Quick Emoji Reactions Bar (Disabled per user request) -->
+        <div class="ctx-reaction-bar" id="ctx-reaction-bar" style="display: none !important;">
         </div>
 
         <!-- Message Preview Snippet Header -->
@@ -3330,6 +3323,42 @@
       </div>
     </div>
 
+    <!-- MODAL: Partage Système Android / Web Share Target (Captures d'écran, Photos, Documents, Liens) -->
+    <div class="modal-backdrop" id="modal-share-target" style="display: none;">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-title-group">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" style="color: var(--emerald);">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+            <h3 id="share-target-modal-title">Partager sur DigiCom</h3>
+          </div>
+          <button type="button" class="btn-close-modal" onclick="window.closeShareTargetModal && window.closeShareTargetModal()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+              stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div id="share-target-preview-box" style="margin-bottom: 0.75rem;"></div>
+          <input type="text" id="share-target-caption-input" class="form-input-clean"
+            placeholder="Ajouter un message ou une légende (optionnel)..."
+            style="margin-bottom: 0.65rem;" autocomplete="off">
+          <input type="search" id="share-target-search-input" class="form-input-clean"
+            placeholder="Envoyer à un contact ou salon..." oninput="window.filterShareTargetDestinations && window.filterShareTargetDestinations(this.value)"
+            autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <div class="forward-destinations-list" id="share-target-destinations-list"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Floating Context Menu: Conversation Options (Pin, Archive, Clear) -->
     <div id="conversation-context-menu" class="context-dropdown-menu" style="display: none;">
       <button type="button" class="context-menu-item" id="ctx-btn-pin"
@@ -3486,22 +3515,24 @@
     <!-- About DigiCom Modal (Fiche de Présentation) -->
     <div class="modal-backdrop" id="modal-about-digicom" style="display: none;" onclick="if(event.target===this)window.closeAboutModal();">
       <div class="modal-card about-modal-card">
-        <div class="modal-header">
-          <div class="about-modal-header-title" style="display: flex; align-items: center; gap: 0.6rem;">
-            <img src="/img/icon-192.webp" alt="Logo DigiCom" width="28" height="28" style="border-radius: 7px; object-fit: contain;">
-            <h3>À propos de DigiCom</h3>
-          </div>
-          <button type="button" class="btn-close-modal" onclick="window.closeAboutModal()" title="Fermer">✕</button>
+        <div class="modal-header about-modal-header" style="justify-content: center !important; text-align: center; padding-top: 1.8rem; padding-bottom: 1rem; margin-bottom: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.08);">
+          <h3 style="margin: 0; font-size: 1.25rem; font-weight: 700; color: #e9edef; text-align: center; width: 100%;">À propos de DigiCom</h3>
         </div>
 
         <div class="about-modal-body">
-          <div class="about-section">
-            <div class="about-badge-tag">Plateforme Souveraine • v1462</div>
-            <p class="about-lead">
-              <strong>DigiCom</strong> (Digital Communication) est une plateforme souveraine de communication privée et collaborative, pensée pour offrir une expérience fluide, confidentielle et avec <strong>zéro distraction</strong>. Conçue comme une alternative indépendante et éthique aux messageries grand public, DigiCom garantit la protection intégrale de vos échanges en s'affranchissant des serveurs tiers et des géants du web.
+          <div class="about-section about-intro-section" style="gap: 1.15rem; padding-top: 0.25rem;">
+            <p style="margin: 0; font-size: 0.95rem; line-height: 1.65; color: #e9edef;">
+              <strong>DigiCom</strong> est pensée pour celles et ceux qui construisent des projets sérieux et veulent préserver l'intimité de leurs échanges. Loin du bruit permanent des réseaux, du buzz et des statuts éphémères.
             </p>
-            <p class="about-sublead">
-              Installable comme une <strong>application moderne et légère</strong>, DigiCom fonctionne sur ordinateur, tablette et smartphone sans dépendre d'un magasin d'applications centralisé.
+
+            <div style="background: rgba(37, 211, 102, 0.08); border-left: 3px solid #25d366; border-radius: 6px; padding: 0.85rem 1rem;">
+              <p style="margin: 0; font-size: 0.95rem; line-height: 1.65; color: #e9edef; font-weight: 500;">
+                L'Afrique n'a pas besoin de plus de distraction. Elle a besoin de concentration et d'outils souverains qui protègent son temps et ses données.
+              </p>
+            </div>
+
+            <p style="margin: 0; font-size: 0.92rem; line-height: 1.65; color: #aebac1;">
+              <strong>DigiCom</strong> offre un espace épuré, confidentiel et sans distraction sur smartphone, tablette et ordinateur.
             </p>
           </div>
 
@@ -3632,11 +3663,43 @@
       <button type="button" id="btn-pwa-banner-action" class="pwa-banner-btn">Installer</button>
     </div>
 
+    <!-- Sleek Floating iOS Safari Install Banner -->
+    <div id="ios-install-banner" class="ios-install-banner" role="dialog" aria-label="Installer DigiCom sur l'écran d'accueil" style="display: none;">
+      <button type="button" class="ios-banner-close" onclick="window.dismissIosInstallBanner && window.dismissIosInstallBanner()" aria-label="Fermer" title="Fermer">✕</button>
+      <div class="ios-banner-top">
+        <img src="/img/icon-192.webp" alt="DigiCom" class="ios-banner-icon" width="30" height="30">
+        <div class="ios-banner-info">
+          <span class="ios-banner-title">Installer DigiCom</span>
+          <span class="ios-banner-desc">Plein écran &amp; accès direct sur iPhone</span>
+        </div>
+      </div>
+      <div class="ios-banner-instruction">
+        <span>Touchez</span>
+        <span class="ios-instruction-badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+            <polyline points="16 6 12 2 8 6"></polyline>
+            <line x1="12" y1="2" x2="12" y2="15"></line>
+          </svg>
+          Partager
+        </span>
+        <span>puis</span>
+        <span class="ios-instruction-badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          Sur l'écran d'accueil
+        </span>
+      </div>
+      <div class="ios-banner-pointer" aria-hidden="true"></div>
+    </div>
+
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1475" defer></script>
-    <script src="/js/idb-store.min.js?v=1475" defer></script>
-    <script src="/js/push-client.min.js?v=1475" defer></script>
-    <script src="/js/app.min.js?v=1475" defer></script>
+    <script src="/socket.io/socket.io.js?v=1490" defer></script>
+    <script src="/js/idb-store.min.js?v=1490" defer></script>
+    <script src="/js/push-client.min.js?v=1490" defer></script>
+    <script src="/js/app.min.js?v=1490" defer></script>
   </body>
 
 </html>

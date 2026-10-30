@@ -1,0 +1,33 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <radialGradient id='g-fglow' cx='50%' cy='60%' r='50%'>
+      <stop offset='0%' stop-color='#ff5722' stop-opacity='0.45'/>
+      <stop offset='100%' stop-color='#ff9800' stop-opacity='0'/>
+    </radialGradient>
+    <linearGradient id='g-fire-outer' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ff3d00'/>
+      <stop offset='100%' stop-color='#d50000'/>
+    </linearGradient>
+    <linearGradient id='g-fire-mid' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffab00'/>
+      <stop offset='100%' stop-color='#ff6d00'/>
+    </linearGradient>
+    <linearGradient id='g-fire-core' x1='0%' y1='0%' x2='0%' y2='100%'>
+      <stop offset='0%' stop-color='#ffff8d'/>
+      <stop offset='100%' stop-color='#ffd600'/>
+    </linearGradient>
+    <filter id='sh-f' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='8' stdDeviation='7' flood-color='#ff3d00' flood-opacity='0.4'/>
+    </filter>
+  </defs>
+  <circle cx='80' cy='90' r='70' fill='url(#g-fglow)'/>
+  <g filter='url(#sh-f)'>
+    <path d='M80 20c4 18 16 28 26 42 12 16 18 32 18 48 0 28-20 46-44 46s-44-18-44-46c0-18 10-36 22-50 4 10 10 16 16 18-2-18 0-38 6-58z' fill='url(#g-fire-outer)'/>
+    <path d='M80 54c3 12 10 18 18 28 8 10 12 20 12 30 0 18-13 30-30 30s-30-12-30-30c0-12 7-22 15-32 3 7 7 11 11 12-1-12 0-24 4-38z' fill='url(#g-fire-mid)'/>
+    <path d='M80 88c2 7 6 11 11 17 5 6 7 12 7 18 0 11-8 18-18 18s-18-7-18-18c0-7 4-13 9-19 2 4 4 7 7 7 0-7 0-14 2-23z' fill='url(#g-fire-core)'/>
+    <!-- Embers -->
+    <circle cx='40' cy='50' r='3.5' fill='#ffab00'/>
+    <circle cx='124' cy='62' r='4' fill='#ff6d00'/>
+    <circle cx='116' cy='38' r='2.5' fill='#ffd600'/>
+  </g>
+</svg>

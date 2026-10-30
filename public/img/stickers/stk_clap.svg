@@ -1,0 +1,23 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-cskin' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='100%' stop-color='#ff9e1b'/>
+    </linearGradient>
+    <filter id='sh-cl' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='6' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-cl)'>
+    <!-- Left Hand -->
+    <path d='M52 135l32-44c3-4 8-5 12-2s5 8 2 12l-22 38z' fill='url(#g-cskin)'/>
+    <path d='M40 120l46-52c3-4 8-5 12-2s5 8 2 12L60 134z' fill='url(#g-cskin)'/>
+    <path d='M34 100l54-52c4-4 10-4 14 0s4 10 0 14l-48 50z' fill='url(#g-cskin)'/>
+    <!-- Right Hand Clapping -->
+    <path d='M108 135l-32-44c-3-4-8-5-12-2s-5 8-2 12l22 38z' fill='url(#g-cskin)'/>
+    <path d='M120 120l-46-52c-3-4-8-5-12-2s-5 8-2 12l40 56z' fill='url(#g-cskin)'/>
+    <!-- Clapping Sound Rays -->
+    <path d='M80 20v14M58 28l8 11M102 28l-8 11M42 46l12 7M118 46l-12 7' stroke='#ffd159' stroke-width='5' stroke-linecap='round'/>
+    <path d='M80 10l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+  </g>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-musc' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='100%' stop-color='#ea580c'/>
+    </linearGradient>
+    <filter id='sh-mu' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='7' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-mu)'>
+    <!-- Flexed Bicep -->
+    <path d='M30 115c6-20 22-38 42-44 14-4 26 2 34 12 12-14 26-10 30 4 4 12-6 26-16 32-12 8-28 16-46 16-24 0-42-8-44-20z' fill='url(#g-musc)'/>
+    <!-- Fist -->
+    <path d='M100 48c0-10 8-18 18-18s18 8 18 18c0 4-1 8-4 11 6 2 10 8 10 15 0 8-7 15-15 15h-15l-12-41z' fill='url(#g-musc)'/>
+    <!-- Power Lines -->
+    <path d='M105 20l4 8M130 18l-3 9M85 32l8 6M150 36l-8 5' stroke='#ffd159' stroke-width='4' stroke-linecap='round'/>
+    <path d='M138 90l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+  </g>
+</svg>

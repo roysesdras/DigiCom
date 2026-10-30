@@ -22,10 +22,31 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.digiroys.digicom">
 
-    
-        <uses-permission android:name="android.permission.INTERNET"/>
-    
-        <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Permissions réseau, Wi-Fi et notifications -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
+    <!-- Micro, Audio & Casques Bluetooth (Notes vocales, Appels & Réunions) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Caméra (Visioconférence & Prise de photos) -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
+    <!-- Vibreur & Retours haptiques -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
+
+    <!-- Maintien en éveil pendant vocaux et appels -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     
 
     
@@ -145,13 +166,15 @@
 
             
                 <intent-filter>
-                    
-                        <action android:name="android.intent.action.SEND" />
-                    
+                    <action android:name="android.intent.action.SEND" />
+                    <action android:name="android.intent.action.SEND_MULTIPLE" />
                     <category android:name="android.intent.category.DEFAULT" />
-                    
-                        <data android:mimeType="text/plain" />
-                    
+                    <data android:mimeType="text/plain" />
+                    <data android:mimeType="image/*" />
+                    <data android:mimeType="video/*" />
+                    <data android:mimeType="audio/*" />
+                    <data android:mimeType="application/pdf" />
+                    <data android:mimeType="application/*" />
                 </intent-filter>
             
 

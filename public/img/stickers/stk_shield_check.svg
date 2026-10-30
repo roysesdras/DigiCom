@@ -1,0 +1,26 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <radialGradient id='g-sglow' cx='50%' cy='50%' r='50%'>
+      <stop offset='0%' stop-color='#00a884' stop-opacity='0.5'/>
+      <stop offset='100%' stop-color='#00a884' stop-opacity='0'/>
+    </radialGradient>
+    <linearGradient id='g-shield' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#00e5a3'/>
+      <stop offset='50%' stop-color='#00a884'/>
+      <stop offset='100%' stop-color='#005c4b'/>
+    </linearGradient>
+    <filter id='sh-s' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='8' stdDeviation='7' flood-color='#005c4b' flood-opacity='0.4'/>
+    </filter>
+  </defs>
+  <circle cx='80' cy='80' r='75' fill='url(#g-sglow)'/>
+  <g filter='url(#sh-s)'>
+    <path d='M80 20l48 18v40c0 36-26 58-48 68-22-10-48-32-48-68V38z' fill='url(#g-shield)'/>
+    <path d='M80 28l40 15v35c0 30-22 48-40 57V28z' fill='#ffffff' opacity='0.18'/>
+    <!-- Huge White Checkmark -->
+    <path d='M54 78l20 20 36-38' stroke='#ffffff' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/>
+    <!-- Stars -->
+    <path d='M132 40l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' fill='#ffd159'/>
+    <path d='M25 90l2 4 4 2-4 2-2 4-2-4-4-2 4-2z' fill='#ffd159'/>
+  </g>
+</svg>

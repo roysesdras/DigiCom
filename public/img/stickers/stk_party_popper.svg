@@ -1,0 +1,31 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' width='160' height='160'>
+  <defs>
+    <linearGradient id='g-cone' x1='0%' y1='0%' x2='100%' y2='100%'>
+      <stop offset='0%' stop-color='#ffd159'/>
+      <stop offset='50%' stop-color='#ff9e1b'/>
+      <stop offset='100%' stop-color='#e65100'/>
+    </linearGradient>
+    <filter id='sh-p' x='-10%' y='-10%' width='130%' height='130%'>
+      <feDropShadow dx='0' dy='6' stdDeviation='6' flood-color='#000000' flood-opacity='0.35'/>
+    </filter>
+  </defs>
+  <g filter='url(#sh-p)'>
+    <!-- Confetti explosion -->
+    <path d='M75 50l-4-15 10 10 15-4-8 12 12 8-15 1-4 14-8-12-14 6 6-14-12-8 14-2z' fill='#ff2d55'/>
+    <circle cx='60' cy='32' r='5' fill='#00d29d'/>
+    <circle cx='115' cy='48' r='5.5' fill='#34b7f1'/>
+    <circle cx='130' cy='85' r='4.5' fill='#ffd159'/>
+    <circle cx='95' cy='22' r='4' fill='#a855f7'/>
+    <rect x='42' y='55' width='8' height='8' rx='2' transform='rotate(25 46 59)' fill='#ff9e1b'/>
+    <rect x='105' y='68' width='9' height='9' rx='2' transform='rotate(40 109 72)' fill='#00d29d'/>
+    <rect x='80' y='18' width='7' height='7' rx='2' transform='rotate(15 83 21)' fill='#34b7f1'/>
+    <path d='M100 35c8 12 18 10 24 22' stroke='#ffd159' stroke-width='4' stroke-linecap='round' fill='none'/>
+    <path d='M48 38c-10 8-8 18-18 24' stroke='#ff2d55' stroke-width='4' stroke-linecap='round' fill='none'/>
+    <!-- Cone -->
+    <path d='M30 135l18-50 48 48z' fill='url(#g-cone)'/>
+    <path d='M44 95l38 38' stroke='#d84315' stroke-width='4'/>
+    <path d='M37 115l22 22' stroke='#d84315' stroke-width='4'/>
+    <ellipse cx='72' cy='107' rx='34' ry='10' transform='rotate(-45 72 107)' fill='#ff1744'/>
+    <ellipse cx='72' cy='107' rx='28' ry='7' transform='rotate(-45 72 107)' fill='#ffea00'/>
+  </g>
+</svg>

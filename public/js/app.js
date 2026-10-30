@@ -35,12 +35,83 @@ let state = {
 window.state = state;
 
 // Early capture of ?invite= parameter into localStorage so it survives login/registration
+let isRedirectingToPlayStoreInvite = false;
 try {
-  const earlyInviteParam = new URLSearchParams(window.location.search).get('invite');
+  const urlParams = new URLSearchParams(window.location.search);
+  const isTwaSession = urlParams.get('twa') === '1'
+    || sessionStorage.getItem('digicom_is_twa') === '1'
+    || window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true
+    || (document.referrer && document.referrer.includes('android-app://'));
+
+  if (isTwaSession) {
+    sessionStorage.setItem('digicom_is_twa', '1');
+  }
+
+  const earlyInviteParam = urlParams.get('invite');
   if (earlyInviteParam) {
-    const cleanEarlyInvite = earlyInviteParam.trim().replace(/^@/, '');
+    const cleanEarlyInvite = earlyInviteParam.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_.-]/g, '');
     if (cleanEarlyInvite) {
       localStorage.setItem('digicom_pending_invite', cleanEarlyInvite);
+
+      // Universal Smart Invite Routing on Android (works for ALL users dynamically):
+      // If opened in an external browser or WebView on Android (not inside the installed TWA/Standalone app),
+      // immediately launch the installed com.digiroys.digicom app, or fallback straight to Google Play Store
+      // with referrer=invite%3D<username> so the user never has to register in a web browser.
+      const ua = (window.navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
+      const isAndroid = /android/i.test(ua);
+      if (isAndroid && !isTwaSession) {
+        isRedirectingToPlayStoreInvite = true;
+        const encodedInvite = encodeURIComponent(cleanEarlyInvite);
+        const referrerParam = encodeURIComponent('invite=' + cleanEarlyInvite);
+        const playStoreUrl = `https://play.google.com/store/apps/details?id=com.digiroys.digicom&referrer=${referrerParam}`;
+        const appIntentUrl = `intent://chat.digiroys.com/?invite=${encodedInvite}&twa=1#Intent;scheme=https;package=com.digiroys.digicom;S.browser_fallback_url=${encodeURIComponent(playStoreUrl)};end`;
+
+        try {
+          window.location.replace(appIntentUrl);
+        } catch (err) {
+          window.location.href = playStoreUrl;
+        }
+
+        const renderPlayStoreGate = () => {
+          if (document.getElementById('digicom-playstore-invite-gate')) return;
+          const gate = document.createElement('div');
+          gate.id = 'digicom-playstore-invite-gate';
+          gate.style.cssText = 'position:fixed;inset:0;z-index:999999;background:#0b141a;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;';
+          const card = document.createElement('div');
+          card.style.cssText = 'max-width:380px;width:100%;background:rgba(30,41,59,0.85);border:1px solid rgba(16,185,129,0.28);border-radius:20px;padding:28px 22px;box-shadow:0 20px 50px rgba(0,0,0,0.5);';
+          const badge = document.createElement('div');
+          badge.style.cssText = 'display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(16,185,129,0.15);color:#34d399;font-size:0.85rem;font-weight:600;margin-bottom:14px;';
+          badge.textContent = `Invitation de @${cleanEarlyInvite}`;
+          const title = document.createElement('h2');
+          title.style.cssText = 'margin:0 0 10px;font-size:1.35rem;color:#fff;';
+          title.textContent = 'Rejoindre sur DigiCom';
+          const desc = document.createElement('p');
+          desc.style.cssText = 'margin:0 0 22px;font-size:0.92rem;line-height:1.5;color:#94a3b8;';
+          desc.textContent = `Téléchargez l'application DigiCom sur Google Play pour créer votre compte et discuter directement avec @${cleanEarlyInvite}.`;
+          const btnPlay = document.createElement('a');
+          btnPlay.href = playStoreUrl;
+          btnPlay.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:14px 18px;border-radius:12px;background:#10b981;color:#052e16;font-weight:700;font-size:0.98rem;text-decoration:none;margin-bottom:12px;';
+          btnPlay.textContent = 'Installer sur Google Play';
+          const btnOpenApp = document.createElement('a');
+          btnOpenApp.href = appIntentUrl;
+          btnOpenApp.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:11px 16px;border-radius:12px;background:rgba(255,255,255,0.06);color:#cbd5e1;font-weight:500;font-size:0.86rem;text-decoration:none;';
+          btnOpenApp.textContent = "J'ai déjà l'application — Ouvrir";
+          card.appendChild(badge);
+          card.appendChild(title);
+          card.appendChild(desc);
+          card.appendChild(btnPlay);
+          card.appendChild(btnOpenApp);
+          gate.appendChild(card);
+          document.body.appendChild(gate);
+        };
+
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', renderPlayStoreGate);
+        } else {
+          renderPlayStoreGate();
+        }
+      }
     }
   }
 } catch (e) { }
@@ -48,12 +119,13 @@ try {
 // ---------------- IN-APP BROWSER (WHATSAPP / WEBVIEW) ESCAPE ENGINE ----------------
 function checkAndBreakoutFromInAppBrowser() {
   try {
+    if (isRedirectingToPlayStoreInvite) return;
     const ua = (window.navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
     const isAndroid = /android/i.test(ua);
     if (!isAndroid) return;
 
     // Do not interfere if running as standalone PWA or TWA
-    if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true || document.referrer.includes('android-app://')) {
+    if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true || document.referrer.includes('android-app://') || sessionStorage.getItem('digicom_is_twa') === '1') {
       return;
     }
 
@@ -497,9 +569,22 @@ const EMOJI_CATEGORIES = [
 ];
 
 const STICKERS = [
-  '👍 Validé !', '🎉 Félicitations !', '🙏 Merci !', '🔥 Incroyable !',
-  '💪 Force à vous !', '❤️ Merci beaucoup !', '👋 Bonjour !', '👌 C\'est noté !',
-  '🚀 C\'est parti !', '⭐ Parfait !', '😊 Avec plaisir !', '🤝 D\'accord !'
+  { id: 'stk_thumbs_up', name: 'Validé !', url: '/img/stickers/stk_thumbs_up.svg' },
+  { id: 'stk_fire', name: 'Incroyable !', url: '/img/stickers/stk_fire.svg' },
+  { id: 'stk_heart_love', name: 'Amour & Merci', url: '/img/stickers/stk_heart_love.svg' },
+  { id: 'stk_party_popper', name: 'Félicitations !', url: '/img/stickers/stk_party_popper.svg' },
+  { id: 'stk_rocket', name: 'C\'est parti !', url: '/img/stickers/stk_rocket.svg' },
+  { id: 'stk_laugh', name: 'MDR', url: '/img/stickers/stk_laugh.svg' },
+  { id: 'stk_cool', name: 'Au calme', url: '/img/stickers/stk_cool.svg' },
+  { id: 'stk_pray_thanks', name: 'Merci beaucoup !', url: '/img/stickers/stk_pray_thanks.svg' },
+  { id: 'stk_shield_check', name: 'Validé & Sécurisé', url: '/img/stickers/stk_shield_check.svg' },
+  { id: 'stk_100', name: '100% Carré', url: '/img/stickers/stk_100.svg' },
+  { id: 'stk_clap', name: 'Bravo !', url: '/img/stickers/stk_clap.svg' },
+  { id: 'stk_muscle', name: 'Force !', url: '/img/stickers/stk_muscle.svg' },
+  { id: 'stk_money', name: 'Wari & Succès', url: '/img/stickers/stk_money.svg' },
+  { id: 'stk_handshake', name: 'D\'accord !', url: '/img/stickers/stk_handshake.svg' },
+  { id: 'stk_coffee', name: 'Pause café', url: '/img/stickers/stk_coffee.svg' },
+  { id: 'stk_mind_blown', name: 'Choc / Wow !', url: '/img/stickers/stk_mind_blown.svg' }
 ];
 
 // Dynamic On-Demand Script Loader (Zero Initial Overhead)
@@ -670,7 +755,45 @@ async function authFetch(url, options = {}, retries = 1) {
 let isAppInitializing = false;
 let isAppInitialized = false;
 
+function syncRegisterInviteBanner() {
+  try {
+    const pendingInvite = (localStorage.getItem('digicom_pending_invite') || new URLSearchParams(window.location.search).get('invite') || '')
+      .trim()
+      .replace(/^@/, '')
+      .replace(/[^a-zA-Z0-9_.-]/g, '');
+    const regForm = document.getElementById('register-form');
+    if (!regForm) return pendingInvite;
+
+    let banner = document.getElementById('register-invite-banner');
+    if (pendingInvite) {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'register-invite-banner';
+        banner.style.cssText = 'margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.32);color:#34d399;font-size:0.86rem;line-height:1.4;text-align:center;';
+        regForm.parentNode.insertBefore(banner, regForm);
+      }
+      banner.textContent = `Invitation de @${pendingInvite} activée — inscrivez-vous pour discuter directement ensemble.`;
+      banner.style.display = 'block';
+    } else if (banner) {
+      banner.style.display = 'none';
+    }
+    return pendingInvite;
+  } catch (e) {
+    return '';
+  }
+}
+
+function showDefaultAuthModal() {
+  const pendingInvite = syncRegisterInviteBanner();
+  if (pendingInvite) {
+    showModal('register-modal');
+  } else {
+    showModal('login-modal');
+  }
+}
+
 async function checkAuthAndInit() {
+  if (isRedirectingToPlayStoreInvite) return;
   if (isAppInitializing) return;
   isAppInitializing = true;
 
@@ -704,12 +827,12 @@ async function checkAuthAndInit() {
       localStorage.removeItem('digicom_user');
       localStorage.removeItem('digicom_token');
       isAppInitialized = false;
-      showModal('login-modal');
+      showDefaultAuthModal();
     }
   } catch (err) {
     console.error('[-] Initialization check error:', err);
     if (!state.user) {
-      showModal('login-modal');
+      showDefaultAuthModal();
     }
   } finally {
     isAppInitializing = false;
@@ -2749,6 +2872,7 @@ function getMessagePreviewText(content) {
   if (typeof content === 'string') {
     try {
       const obj = JSON.parse(content);
+      if (obj.type === 'sticker') return obj.name ? `🎨 Sticker · ${obj.name}` : '🎨 Sticker';
       if (obj.type === 'image') return 'Photo';
       if (obj.type === 'file') return `Fichier : ${obj.fileName}`;
       if (obj.type === 'audio') return 'Note vocale';
@@ -2756,6 +2880,7 @@ function getMessagePreviewText(content) {
     return content;
   }
   if (typeof content === 'object' && content !== null) {
+    if (content.type === 'sticker') return content.name ? `🎨 Sticker · ${content.name}` : '🎨 Sticker';
     if (content.type === 'image') return 'Photo';
     if (content.type === 'file') return `Fichier : ${content.fileName}`;
     if (content.type === 'audio') return 'Note vocale';
@@ -3533,6 +3658,7 @@ function setupEventListeners() {
   // Page Visibility & Tab Focus Handler (Instant synchronous leave on backgrounding, debounced on resume)
   let currentActiveRoomId = null;
   let activeRoomSyncTimeout = null;
+  let lastPushWakeSyncAt = Date.now();
 
   function syncActiveChatPresence() {
     const isVisible = !document.hidden && document.visibilityState === 'visible' && (typeof document.hasFocus === 'function' ? document.hasFocus() : true);
@@ -3556,6 +3682,17 @@ function setupEventListeners() {
         syncActiveChatToServiceWorker({ isVisible: false });
       }
       return;
+    }
+
+    // Ensure WebSocket is connected immediately upon waking screen / resuming app
+    if (state.socket && !state.socket.connected) {
+      try { state.socket.connect(); } catch (e) { }
+    }
+
+    // Keep Web Push subscription & Service Worker warm on wake (throttled to every 15 mins)
+    if (state.user && state.pushClient && (Date.now() - lastPushWakeSyncAt > 15 * 60 * 1000)) {
+      lastPushWakeSyncAt = Date.now();
+      state.pushClient.autoSync(state.user.id).catch(() => { });
     }
 
     // Check if a notification was clicked while the app was in background or under notification drawer
@@ -4061,13 +4198,18 @@ function setupEventListeners() {
     btnEmoji.addEventListener('click', (e) => {
       e.stopPropagation();
       const isVisible = emojiPopover.style.display === 'flex';
+      const attachMenu = document.getElementById('composer-attachment-menu');
+      if (attachMenu) attachMenu.style.display = 'none';
+
       if (isVisible) {
         emojiPopover.style.display = 'none';
+        btnEmoji.classList.remove('active');
       } else {
         renderEmojiTab();
         if (tabEmojis) tabEmojis.className = 'emoji-nav-tab active';
         if (tabStickers) tabStickers.className = 'emoji-nav-tab';
         emojiPopover.style.display = 'flex';
+        btnEmoji.classList.add('active');
       }
     });
 
@@ -4092,6 +4234,7 @@ function setupEventListeners() {
     document.addEventListener('click', (e) => {
       if (!emojiPopover.contains(e.target) && e.target !== btnEmoji && !btnEmoji.contains(e.target)) {
         emojiPopover.style.display = 'none';
+        btnEmoji.classList.remove('active');
       }
       const mentionsPopover = document.getElementById('mentions-popover');
       if (mentionsPopover && !mentionsPopover.contains(e.target) && e.target !== msgInput) {
@@ -4102,6 +4245,7 @@ function setupEventListeners() {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && emojiPopover.style.display !== 'none') {
         emojiPopover.style.display = 'none';
+        btnEmoji.classList.remove('active');
       }
     });
   }
@@ -4387,6 +4531,7 @@ function setupEventListeners() {
       if (typeof showToast === 'function') showToast(`Échec de l'envoi : ${err.message || 'Erreur réseau'}`, 'error');
     }
   }
+  window.handleOptimisticFileUpload = handleOptimisticFileUpload;
 
   // Bind change listener to dedicated and legacy file inputs
   [fileInputMedia, fileInputDoc, fileInputAudio, fileInputLegacy].forEach(inp => {
@@ -5692,6 +5837,10 @@ function renderEmojiTab() {
       item.addEventListener('click', (e) => {
         e.stopPropagation();
         insertEmojiAtCursor(emo);
+        const popover = document.getElementById('emoji-picker-popover');
+        if (popover) popover.style.display = 'none';
+        const btnEmoji = document.getElementById('btn-emoji');
+        if (btnEmoji) btnEmoji.classList.remove('active');
       });
       grid.appendChild(item);
     });
@@ -5711,13 +5860,32 @@ function renderStickerTab() {
   STICKERS.forEach(stk => {
     const item = document.createElement('div');
     item.className = 'sticker-item';
-    item.textContent = stk;
-    item.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sendMessage({ type: 'text', text: stk });
-      const popover = document.getElementById('emoji-picker-popover');
-      if (popover) popover.style.display = 'none';
-    });
+    const isObject = typeof stk === 'object' && stk !== null;
+    const name = isObject ? (stk.name || 'Sticker') : String(stk);
+    const url = isObject ? stk.url : '';
+
+    item.title = name;
+    if (url) {
+      item.innerHTML = `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="sticker-thumb" loading="lazy">`;
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sendMessage({ type: 'sticker', name, url });
+        const popover = document.getElementById('emoji-picker-popover');
+        if (popover) popover.style.display = 'none';
+        const btnEmoji = document.getElementById('btn-emoji');
+        if (btnEmoji) btnEmoji.classList.remove('active');
+      });
+    } else {
+      item.textContent = name;
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sendMessage({ type: 'text', text: name });
+        const popover = document.getElementById('emoji-picker-popover');
+        if (popover) popover.style.display = 'none';
+        const btnEmoji = document.getElementById('btn-emoji');
+        if (btnEmoji) btnEmoji.classList.remove('active');
+      });
+    }
     grid.appendChild(item);
   });
 
@@ -6150,7 +6318,378 @@ async function loadContacts() {
 
   // Process any pending direct invite link (?invite=username)
   checkAndProcessPendingInvite();
+
+  // Process any incoming Android / Web Share Target payload (screenshots, images, files, links)
+  checkAndProcessSharedTarget();
 }
+
+let pendingShareTargetPayload = null;
+let isCheckingShareTarget = false;
+const processedShareTargetIds = new Set();
+
+function decodeSharePayloadBase64Url(spStr) {
+  if (!spStr) return null;
+  try {
+    let b64 = String(spStr).replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (b64.length % 4)) % 4;
+    if (padLen > 0) b64 += '='.repeat(padLen);
+    const rawBin = window.atob(b64);
+    let jsonStr;
+    if (typeof TextDecoder !== 'undefined') {
+      const bytes = new Uint8Array(rawBin.length);
+      for (let i = 0; i < rawBin.length; i++) bytes[i] = rawBin.charCodeAt(i);
+      jsonStr = new TextDecoder('utf-8').decode(bytes);
+    } else {
+      jsonStr = decodeURIComponent(escape(rawBin));
+    }
+    return JSON.parse(jsonStr);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function checkAndProcessSharedTarget() {
+  if (!state.user || isCheckingShareTarget) return;
+  isCheckingShareTarget = true;
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasSharedFlag = urlParams.get('shared') === '1';
+    const spParam = urlParams.get('sp');
+
+    let meta = null;
+    const loadedFiles = [];
+    let serverFiles = [];
+    let shareId = null;
+
+    if (window.caches) {
+      try {
+        const shareCache = await window.caches.open('digicom-share-target-v1');
+        const metaRes = await shareCache.match('/__shared_meta__');
+        if (metaRes) {
+          meta = await metaRes.json();
+          if (meta && Array.isArray(meta.files)) {
+            for (const fInfo of meta.files) {
+              const fileRes = await shareCache.match(fInfo.cacheKey);
+              if (fileRes) {
+                const blob = await fileRes.blob();
+                const fileObj = new File([blob], fInfo.name || 'capture.png', {
+                  type: fInfo.type || blob.type || 'image/png',
+                  lastModified: Date.now()
+                });
+                loadedFiles.push(fileObj);
+              }
+            }
+          }
+          await window.caches.delete('digicom-share-target-v1');
+        }
+      } catch (cacheErr) {
+        console.warn('[-] Share Target cache read warning:', cacheErr);
+      }
+    }
+
+    if (!meta && spParam) {
+      const parsed = decodeSharePayloadBase64Url(spParam);
+      if (parsed) {
+        shareId = parsed.id || null;
+        meta = {
+          title: parsed.title || '',
+          text: parsed.text || '',
+          url: parsed.url || ''
+        };
+        serverFiles = Array.isArray(parsed.files) ? parsed.files : [];
+      }
+      fetch('/api/native-share-consume', { method: 'POST' }).catch(() => {});
+    }
+
+    // Check server-side staged native share (for when Android TWA was already open in background)
+    if (!meta && loadedFiles.length === 0 && serverFiles.length === 0) {
+      try {
+        const pendRes = await fetch('/api/native-share-pending', { cache: 'no-store' });
+        if (pendRes.ok) {
+          const pendData = await pendRes.json();
+          if (pendData && pendData.pending && pendData.sp) {
+            const parsed = decodeSharePayloadBase64Url(pendData.sp);
+            if (parsed) {
+              shareId = parsed.id || pendData.id || null;
+              meta = {
+                title: parsed.title || '',
+                text: parsed.text || '',
+                url: parsed.url || ''
+              };
+              serverFiles = Array.isArray(parsed.files) ? parsed.files : [];
+            }
+          }
+        }
+      } catch (pendErr) {}
+    }
+
+    if (shareId) {
+      if (processedShareTargetIds.has(shareId)) {
+        return;
+      }
+      processedShareTargetIds.add(shareId);
+    }
+
+    // Clean ?shared=1 from address bar without reload
+    if (window.history && window.history.replaceState && (hasSharedFlag || spParam)) {
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+
+    if (!meta && !hasSharedFlag) return;
+
+    const sharedTextParts = [];
+    if (meta && meta.title) sharedTextParts.push(meta.title.trim());
+    if (meta && meta.text && meta.text.trim() !== (meta.title || '').trim()) sharedTextParts.push(meta.text.trim());
+    if (meta && meta.url && !sharedTextParts.some(p => p.includes(meta.url.trim()))) sharedTextParts.push(meta.url.trim());
+    const combinedText = sharedTextParts.filter(Boolean).join(' — ');
+
+    if (loadedFiles.length === 0 && serverFiles.length === 0 && !combinedText) {
+      return;
+    }
+
+    pendingShareTargetPayload = {
+      files: loadedFiles,
+      serverFiles,
+      text: combinedText,
+      previewUrls: []
+    };
+
+    const previewBox = document.getElementById('share-target-preview-box');
+    const captionInput = document.getElementById('share-target-caption-input');
+    const searchInput = document.getElementById('share-target-search-input');
+
+    if (captionInput) captionInput.value = combinedText || '';
+    if (searchInput) searchInput.value = '';
+
+    if (previewBox) {
+      let previewHtml = '';
+      loadedFiles.forEach((f) => {
+        if (f.type && f.type.startsWith('image/')) {
+          const objUrl = URL.createObjectURL(f);
+          pendingShareTargetPayload.previewUrls.push(objUrl);
+          previewHtml += `
+            <div style="display:flex;align-items:center;gap:12px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:12px;padding:10px;margin-bottom:6px;">
+              <img src="${escapeHtml(objUrl)}" alt="Aperçu" style="width:64px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid rgba(255,255,255,0.12);">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:600;font-size:0.88rem;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(f.name || 'Capture d\'écran')}</div>
+                <div style="font-size:0.76rem;color:#94a3b8;margin-top:2px;">Image prête à être envoyée (${formatBytes(f.size || 0)})</div>
+              </div>
+            </div>
+          `;
+        } else {
+          previewHtml += `
+            <div class="forward-preview-chip" style="margin-bottom:6px;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+              <span class="forward-file-title">${escapeHtml(f.name || 'Fichier partagé')} (${formatBytes(f.size || 0)})</span>
+            </div>
+          `;
+        }
+      });
+
+      serverFiles.forEach((sf) => {
+        if (sf.type && sf.type.startsWith('image/')) {
+          previewHtml += `
+            <div style="display:flex;align-items:center;gap:12px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:12px;padding:10px;margin-bottom:6px;">
+              <img src="${escapeHtml(sf.url)}" alt="Aperçu" style="width:64px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid rgba(255,255,255,0.12);">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:600;font-size:0.88rem;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(sf.name || 'Capture d\'écran')}</div>
+                <div style="font-size:0.76rem;color:#94a3b8;margin-top:2px;">Image prête à être envoyée (${formatBytes(sf.size || 0)})</div>
+              </div>
+            </div>
+          `;
+        } else {
+          previewHtml += `
+            <div class="forward-preview-chip" style="margin-bottom:6px;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+              <span class="forward-file-title">${escapeHtml(sf.name || 'Fichier partagé')}</span>
+            </div>
+          `;
+        }
+      });
+
+      previewBox.innerHTML = previewHtml;
+    }
+
+    if ((!state.contacts || state.contacts.length === 0)) {
+      await loadContacts().catch(() => { });
+    }
+    if ((!state.salons || state.salons.length === 0)) {
+      try {
+        const sRes = await authFetch('/api/salons');
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          state.salons = sData.salons || sData || [];
+        }
+      } catch (e) { }
+    }
+
+    renderShareTargetDestinations('');
+    showModal('modal-share-target');
+  } catch (err) {
+    console.error('[-] Error in checkAndProcessSharedTarget:', err);
+  } finally {
+    isCheckingShareTarget = false;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.user) {
+    checkAndProcessSharedTarget();
+    setTimeout(() => {
+      if (document.visibilityState === 'visible' && state.user) {
+        checkAndProcessSharedTarget();
+      }
+    }, 750);
+  }
+});
+
+window.addEventListener('focus', () => {
+  if (state.user) {
+    checkAndProcessSharedTarget();
+    setTimeout(() => {
+      if (state.user) {
+        checkAndProcessSharedTarget();
+      }
+    }, 750);
+  }
+});
+
+function renderShareTargetDestinations(query = '') {
+  const list = document.getElementById('share-target-destinations-list');
+  if (!list) return;
+
+  const cleanQ = (query || '').toLowerCase().trim();
+  const contacts = (state.contacts || []).filter(c => !cleanQ || (c.displayName || c.display_name || c.username || '').toLowerCase().includes(cleanQ));
+  const salons = (state.salons || []).filter(s => !cleanQ || (s.name || '').toLowerCase().includes(cleanQ));
+
+  let html = '';
+
+  if (contacts.length > 0) {
+    html += `<div class="forward-section-heading">Contacts</div>`;
+    contacts.forEach(c => {
+      const name = c.displayName || c.display_name || c.username || 'Contact';
+      const initial = (name[0] || 'C').toUpperCase();
+      const avUrl = c.avatar_url || c.avatarUrl || c.avatar || null;
+      const avHtml = avUrl
+        ? `<img src="${escapeHtml(avUrl)}" alt="${escapeHtml(name)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">${initial}</span>`
+        : `<span class="forward-avatar-fallback">${initial}</span>`;
+
+      html += `
+        <div class="forward-dest-item" onclick="window.sendSharedTargetToDestination('contact', '${c.id}', '${escapeHtml(name).replace(/'/g, "\\'")}')">
+          <div class="forward-dest-avatar">${avHtml}</div>
+          <div class="forward-dest-info">
+            <span class="forward-dest-name">${escapeHtml(name)}</span>
+            <span class="forward-dest-sub">Discussion privée</span>
+          </div>
+          <button type="button" class="btn-forward-send" title="Envoyer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+      `;
+    });
+  }
+
+  if (salons.length > 0) {
+    html += `<div class="forward-section-heading" style="margin-top: 0.75rem;">Salons &amp; Groupes</div>`;
+    salons.forEach(s => {
+      const sName = (typeof formatSalonName === 'function') ? formatSalonName(s.name) : (s.name || 'Salon');
+      const sAvUrl = s.avatar_url || s.avatarUrl || s.avatar || null;
+      const sAvHtml = sAvUrl
+        ? `<img src="${escapeHtml(sAvUrl)}" alt="${escapeHtml(sName)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">#</span>`
+        : `<span class="forward-avatar-fallback">#</span>`;
+
+      html += `
+        <div class="forward-dest-item" onclick="window.sendSharedTargetToDestination('salon', '${s.id}', '${escapeHtml(sName).replace(/'/g, "\\'")}')">
+          <div class="forward-dest-avatar salon-av">${sAvHtml}</div>
+          <div class="forward-dest-info">
+            <span class="forward-dest-name">${escapeHtml(sName)}</span>
+            <span class="forward-dest-sub">${s.membersCount || 1} membre(s)</span>
+          </div>
+          <button type="button" class="btn-forward-send" title="Envoyer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+      `;
+    });
+  }
+
+  if (!html) {
+    html = `<div style="text-align: center; color: #64748b; padding: 1.5rem; font-size: 0.85rem;">Aucun destinataire trouvé</div>`;
+  }
+
+  list.innerHTML = html;
+}
+
+window.filterShareTargetDestinations = function (query) {
+  renderShareTargetDestinations(query);
+};
+
+window.closeShareTargetModal = function () {
+  if (pendingShareTargetPayload && Array.isArray(pendingShareTargetPayload.previewUrls)) {
+    pendingShareTargetPayload.previewUrls.forEach(u => {
+      try { URL.revokeObjectURL(u); } catch (e) { }
+    });
+  }
+  pendingShareTargetPayload = null;
+  hideModal('modal-share-target');
+};
+
+window.sendSharedTargetToDestination = async function (destType, destId, destName) {
+  if (!pendingShareTargetPayload) return;
+  const payload = pendingShareTargetPayload;
+  const captionInput = document.getElementById('share-target-caption-input');
+  const captionText = captionInput ? captionInput.value.trim() : (payload.text || '');
+
+  window.closeShareTargetModal();
+
+  if (destType === 'contact') {
+    await switchTab('contacts');
+    let found = (state.contacts || []).find(c => String(c.id) === String(destId));
+    if (!found) found = { id: destId, username: destName, displayName: destName };
+    selectContact(found);
+    openMobileChat();
+  } else if (destType === 'salon') {
+    await switchTab('salons');
+    let found = (state.salons || []).find(s => String(s.id) === String(destId));
+    if (!found) found = { id: destId, name: destName };
+    await selectSalon(found);
+    openMobileChat();
+  }
+
+  // Send shared File objects (screenshots, images, PDFs, videos) using the optimistic upload pipeline
+  if (Array.isArray(payload.files) && payload.files.length > 0 && typeof window.handleOptimisticFileUpload === 'function') {
+    for (const fileObj of payload.files) {
+      await window.handleOptimisticFileUpload(fileObj);
+    }
+  }
+
+  // Send any server-fallback uploaded files
+  if (Array.isArray(payload.serverFiles) && payload.serverFiles.length > 0) {
+    for (const sf of payload.serverFiles) {
+      let fType = 'file';
+      if (sf.type && sf.type.startsWith('image/')) fType = 'image';
+      else if (sf.type && sf.type.startsWith('video/')) fType = 'video';
+      else if (sf.type && sf.type.startsWith('audio/')) fType = 'audio';
+      await sendMessage({
+        type: fType,
+        url: sf.url,
+        fileName: sf.name,
+        fileSize: sf.size,
+        mimeType: sf.type
+      });
+    }
+  }
+
+  // Send optional caption or shared text/link
+  if (captionText) {
+    await sendMessage({ type: 'text', text: captionText });
+  }
+
+  if (typeof showToast === 'function') {
+    showToast(`Envoyé à ${destName} !`);
+  }
+};
 
 async function checkAndProcessPendingInvite() {
   if (!state.user) return;
@@ -6800,7 +7339,28 @@ function formatConversationPreviewInfo(content) {
     }
   }
 
+  // Unwrap nested JSON if any
+  while (parsed && typeof parsed.text === 'string' && (parsed.text.startsWith('{"') || parsed.text.startsWith('{&quot;'))) {
+    try {
+      parsed = JSON.parse(parsed.text.replace(/&quot;/g, '"'));
+    } catch (e) {
+      break;
+    }
+  }
+
   if (typeof parsed === 'object' && parsed !== null) {
+    // 0. Sticker
+    if (parsed.type === 'sticker') {
+      const name = (parsed.name || '').trim();
+      const label = name ? `Sticker · ${name}` : 'Sticker';
+      const stickerSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg sticker-svg"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>`;
+      const truncated = label.length > 32 ? label.substring(0, 32) + '...' : label;
+      return {
+        snippet: label,
+        previewHtml: `<span class="preview-media-wrap">${stickerSvg}<span class="preview-media-label">${escapeHtml(truncated)}</span></span>`
+      };
+    }
+
     // 1. Appel vocal (Call Log)
     if (parsed.type === 'call_log' || (parsed.text && typeof parsed.text === 'string' && parsed.text.includes('"type":"call_log"'))) {
       if (parsed.type !== 'call_log' && typeof parsed.text === 'string') {
@@ -8114,6 +8674,8 @@ window.startReply = function (msgId, senderName, content) {
       previewText = dur > 0 ? `Note vocale (${formatDuration(dur)})` : 'Note vocale';
     } else if (parsed.type === 'file') {
       previewText = parsed.fileName || 'Document';
+    } else if (parsed.type === 'sticker') {
+      previewText = parsed.name ? `Sticker · ${parsed.name}` : 'Sticker';
     } else {
       previewText = parsed.text || '';
     }
@@ -8397,7 +8959,8 @@ window.addMessageToSelection = function (msgId, senderName, content, canDelete, 
     btnEdit.style.display = canEdit ? 'inline-flex' : 'none';
   }
 
-  window.renderFloatingReactionContainer(row);
+  // Quick emoji reactions removed per user request
+  // window.renderFloatingReactionContainer(row);
 
   if (navigator.vibrate) {
     try { navigator.vibrate(25); } catch (e) { }
@@ -8435,9 +8998,9 @@ window.toggleMessageSelection = function (msgId, senderName, content, canDelete,
       btnEdit.style.display = canEdit ? 'inline-flex' : 'none';
     }
 
+    // Quick emoji reactions removed per user request
     const lastKey = Array.from(window.selectedMessagesMap.keys()).pop();
     const lastRow = document.getElementById(lastKey);
-    window.renderFloatingReactionContainer(lastRow);
 
     if (navigator.vibrate) {
       try { navigator.vibrate(25); } catch (e) { }
@@ -8450,66 +9013,6 @@ window.toggleMessageSelection = function (msgId, senderName, content, canDelete,
 window.renderFloatingReactionContainer = function (row) {
   const oldBar = document.getElementById('floating-reaction-bar');
   if (oldBar) oldBar.remove();
-
-  if (!row || !window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
-
-  const bubble = row.querySelector('.msg-bubble') || row;
-  const isOutgoing = row.classList.contains('me');
-  const bar = document.createElement('div');
-  bar.id = 'floating-reaction-bar';
-  bar.className = 'floating-reaction-bar ' + (isOutgoing ? 'bar-outgoing' : 'bar-incoming');
-
-  const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥'];
-  let emojisHtml = '';
-  emojis.forEach(emoji => {
-    emojisHtml += `<button type="button" class="floating-emoji-btn" data-emoji="${emoji}" title="${emoji}">${emoji}</button>`;
-  });
-  bar.innerHTML = emojisHtml;
-
-  bar.addEventListener('click', (e) => {
-    const btn = e.target.closest('.floating-emoji-btn');
-    if (!btn) return;
-    e.stopPropagation();
-    const emoji = btn.dataset.emoji;
-
-    const socketToUse = state.socket || window.socket;
-    if (socketToUse && socketToUse.connected) {
-      window.selectedMessagesMap.forEach(item => {
-        socketToUse.emit('message_reaction', {
-          messageId: item.id,
-          emoji: emoji
-        });
-      });
-    }
-    if (navigator.vibrate) {
-      try { navigator.vibrate(30); } catch (err) { }
-    }
-    if (typeof showToast === 'function') showToast(`Réaction ${emoji} ajoutée !`);
-    window.exitMessageSelection();
-  });
-
-  bubble.style.position = 'relative';
-  bubble.appendChild(bar);
-
-  // Positionnement adaptatif harmonisé Desktop & Mobile
-  requestAnimationFrame(() => {
-    if (!bar.isConnected) return;
-    const barRect = bar.getBoundingClientRect();
-    const feed = document.getElementById('messages-feed');
-    const containerRect = feed ? feed.getBoundingClientRect() : { left: 0, right: window.innerWidth, top: 0 };
-
-    if (barRect.right > containerRect.right - 10) {
-      const shiftX = barRect.right - (containerRect.right - 10);
-      bar.style.transform = `translateX(-${shiftX}px)`;
-    } else if (barRect.left < containerRect.left + 10) {
-      const shiftX = (containerRect.left + 10) - barRect.left;
-      bar.style.transform = `translateX(${shiftX}px)`;
-    }
-
-    if (barRect.top < containerRect.top + 50) {
-      bar.classList.add('placement-bottom');
-    }
-  });
 };
 
 window.enterMessageSelection = function (msgId, senderName, content, canDelete, msgTimestamp, isMe) {
@@ -9304,7 +9807,16 @@ function createMessageRowElement(msg, isSos = false) {
   let bodyHtml = '';
   let textContent = '';
 
-  if (parsedContent && parsedContent.type === 'image') {
+  if (parsedContent && parsedContent.type === 'sticker') {
+    const fn = escapeHtml(parsedContent.name || 'Sticker');
+    const safeUrl = sanitizeMediaUrl(parsedContent.url);
+    const escapedUrl = escapeHtml(safeUrl);
+    bodyHtml = `
+      <div class="chat-sticker-card">
+        <img src="${escapedUrl}" alt="${fn}" class="chat-sticker-img" loading="lazy">
+      </div>
+    `;
+  } else if (parsedContent && parsedContent.type === 'image') {
     const fn = escapeHtml(parsedContent.fileName || 'Image');
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
@@ -9933,17 +10445,18 @@ function createMessageRowElement(msg, isSos = false) {
   `;
 
   const contentType = parsedContent ? parsedContent.type : 'text';
+  const isStickerBubble = contentType === 'sticker';
   const isMediaBubble = contentType === 'image' || contentType === 'video' || contentType === 'file';
 
   let emojiClass = '';
-  if (!isMediaBubble && contentType !== 'audio') {
+  if (!isMediaBubble && !isStickerBubble && contentType !== 'audio') {
     const emojiCount = getOnlyEmojisCount(textContent);
     if (emojiCount >= 1 && emojiCount <= 3) {
       emojiClass = `emoji-only-bubble emoji-only-${emojiCount}`;
     }
   }
 
-  const bubbleTypeClass = isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass;
+  const bubbleTypeClass = isStickerBubble ? 'sticker-bubble' : (isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass);
   const reactionsBadgeHtml = typeof window.renderReactionsBadgeHtml === 'function' ? window.renderReactionsBadgeHtml(msg.reactions, msg.id) : '';
 
   const isForwarded = Boolean(
@@ -9964,9 +10477,9 @@ function createMessageRowElement(msg, isSos = false) {
   if (!isSalon) {
     // 1-on-1 private chat: purely clean bubbles, no sender name floating above or below (WhatsApp style)
     row.innerHTML = `
-      <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%;">
+      <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%; min-width: 0;">
         ${actionsHtml}
-        <div class="msg-col" style="display: flex; flex-direction: column; ${isMe ? 'align-items: flex-end;' : 'align-items: flex-start;'} max-width: 100%;">
+        <div class="msg-col" style="display: flex; flex-direction: column; ${isMe ? 'align-items: flex-end;' : 'align-items: flex-start;'} max-width: 100%; min-width: 0;">
           <div class="msg-bubble ${bubbleTypeClass}">
             ${forwardedBadgeHtml}
             ${auditBadgeHtml}
@@ -9983,9 +10496,9 @@ function createMessageRowElement(msg, isSos = false) {
     if (isMe) {
       // My own messages in Salon: no "Vous", no avatar, clean bubble on the right
       row.innerHTML = `
-        <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row; width: fit-content; max-width: 100%;">
+        <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row; width: fit-content; max-width: 100%; min-width: 0;">
           ${actionsHtml}
-          <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-end; max-width: 100%;">
+          <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; min-width: 0;">
             <div class="msg-bubble ${bubbleTypeClass}">
               ${forwardedBadgeHtml}
               ${auditBadgeHtml}
@@ -10009,11 +10522,11 @@ function createMessageRowElement(msg, isSos = false) {
       `;
 
       row.innerHTML = `
-        <div style="display: flex; align-items: flex-end; gap: 6px; width: fit-content; max-width: 100%;">
+        <div style="display: flex; align-items: flex-end; gap: 6px; width: fit-content; max-width: 100%; min-width: 0;">
           ${salonAvatarHtml}
-          <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row-reverse; width: fit-content; max-width: 100%;">
+          <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row-reverse; width: fit-content; max-width: 100%; min-width: 0;">
             ${actionsHtml}
-            <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-start; max-width: 100%;">
+            <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; min-width: 0;">
               <div class="msg-bubble ${bubbleTypeClass}">
                 <div class="salon-sender-name">${escapeHtml(senderInfo.name)}</div>
                 ${forwardedBadgeHtml}
@@ -11627,6 +12140,12 @@ if (btnCloseEditModal) {
 }
 
 function showModal(id) {
+  if (isRedirectingToPlayStoreInvite && (id === 'login-modal' || id === 'register-modal')) {
+    return;
+  }
+  if (id === 'register-modal') {
+    syncRegisterInviteBanner();
+  }
   const modal = document.getElementById(id);
   if (modal) modal.style.display = 'flex';
 }
@@ -11694,7 +12213,49 @@ function updatePWAInstallUI() {
     floatingBanner.classList.remove('pwa-banner-visible');
     floatingBanner.style.display = 'none';
   }
+  const iosBanner = document.getElementById('ios-install-banner');
+  if (iosBanner && installed) {
+    iosBanner.classList.remove('ios-banner-visible');
+    iosBanner.style.display = 'none';
+  }
 }
+
+// iOS Safari Dedicated Install Banner Logic
+function checkAndShowIosInstallBanner() {
+  const userAgent = window.navigator.userAgent.toLowerCase();
+  const isIOS = /iphone|ipad|ipod/.test(userAgent);
+  if (!isIOS) return;
+
+  if (isPWAInstalled()) return;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const forceShow = urlParams.get('ios_install') === '1';
+  const dismissedTime = localStorage.getItem('digicom_ios_install_dismissed');
+
+  // If already dismissed, suppress for 5 days unless ?ios_install=1 is present
+  if (!forceShow && dismissedTime && (Date.now() - parseInt(dismissedTime, 10)) < (5 * 24 * 60 * 60 * 1000)) {
+    return;
+  }
+
+  const banner = document.getElementById('ios-install-banner');
+  if (!banner) return;
+
+  banner.style.display = 'block';
+  requestAnimationFrame(() => {
+    banner.classList.add('ios-banner-visible');
+  });
+}
+
+window.dismissIosInstallBanner = function () {
+  const banner = document.getElementById('ios-install-banner');
+  if (banner) {
+    banner.classList.remove('ios-banner-visible');
+    setTimeout(() => {
+      banner.style.display = 'none';
+    }, 450);
+  }
+  localStorage.setItem('digicom_ios_install_dismissed', Date.now().toString());
+};
 
 // PWA Direct Install & Cross-Platform Installation Guide Handling
 let deferredInstallPrompt = null;
@@ -11876,11 +12437,19 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Floating banner appearance: show after 1.5s if not installed, auto-hide after 7s
+  // Banner appearance: iOS Safari dedicated guide or Chrome/Android floating banner
   if (!isPWAInstalled()) {
-    setTimeout(() => {
-      showFloatingInstallBanner(7000);
-    }, 1500);
+    const ua = window.navigator.userAgent.toLowerCase();
+    const isIOSDevice = /iphone|ipad|ipod/.test(ua);
+    if (isIOSDevice) {
+      setTimeout(() => {
+        checkAndShowIosInstallBanner();
+      }, 1600);
+    } else {
+      setTimeout(() => {
+        showFloatingInstallBanner(7000);
+      }, 1500);
+    }
   }
 });
 
@@ -12268,18 +12837,18 @@ async function loadSalonHistory(salonId, loadMore = false) {
           feed.appendChild(sep);
           lastDateKey = dateKey;
         }
-        appendMessageToFeed(msg, false, false, false);
-      });
-      scrollToBottom(false);
-      setTimeout(() => {
-        scrollToBottom(false);
-        state.isInitialFeedLoading = false;
-      }, 500);
-    }
-  } catch (err) {
-    console.error('[-] Error loading Salon history:', err);
+    appendMessageToFeed(msg, false, false, false);
+  });
+  scrollToBottom(false);
+  setTimeout(() => {
+    scrollToBottom(false);
     state.isInitialFeedLoading = false;
-  }
+  }, 500);
+}
+  } catch (err) {
+  console.error('[-] Error loading Salon history:', err);
+  state.isInitialFeedLoading = false;
+}
 }
 
 // Format timestamp for reader list (e.g. "Aujourd'hui à 14:20")
@@ -12630,20 +13199,23 @@ async function openSalonInfoModal(salonId) {
 
             if (updateRes.ok) {
               const updatedData = await updateRes.json();
-              if (updatedData.salon && state.activeSalon && state.activeSalon.id === salonId) {
+              if (updatedData.salon && state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
                 state.activeSalon.name = updatedData.salon.name;
                 state.activeSalon.description = updatedData.salon.description;
-                renderChatHeader();
+                const nameEl = document.getElementById('active-contact-name');
+                if (nameEl) nameEl.textContent = formatSalonName(updatedData.salon.name);
               }
               await loadSalons();
               if (editSection) editSection.style.display = 'none';
               await openSalonInfoModal(salonId);
+              if (typeof showToast === 'function') showToast('Salon mis à jour avec succès');
             } else {
-              const errData = await updateRes.json();
+              const errData = await updateRes.json().catch(() => ({}));
               alert(errData.error || 'Erreur lors de la modification du Salon.');
             }
           } catch (e) {
-            alert('Erreur de connexion au serveur.');
+            console.error('[-] Error saving salon edit:', e);
+            alert(e.message || 'Erreur lors de la modification du Salon.');
           } finally {
             btnSaveEdit.disabled = false;
           }
@@ -14009,6 +14581,7 @@ window.updatePinnedMessageBanner = function (channelType, targetId, pinnedMessag
     else if (parsed.type === 'voice') rawText = '🎤 Note vocale';
     else if (parsed.type === 'image') rawText = '🖼️ Photo';
     else if (parsed.type === 'video') rawText = '🎥 Vidéo';
+    else if (parsed.type === 'sticker') rawText = parsed.name ? `🎨 Sticker · ${parsed.name}` : '🎨 Sticker';
   } catch (e) { }
 
   if (rawText.length > 55) {
@@ -16372,6 +16945,7 @@ async function triggerDeepServerSearch(query) {
       try {
         const parsed = JSON.parse(snippet);
         if (parsed && parsed.text) snippet = parsed.text;
+        else if (parsed && parsed.type === 'sticker') snippet = parsed.name ? `[Sticker · ${parsed.name}]` : '[Sticker]';
         else if (parsed && parsed.type) snippet = `[${parsed.type}]`;
       } catch (e) { }
 
