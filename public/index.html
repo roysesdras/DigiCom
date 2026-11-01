@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1490" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1490">
+    <link rel="preload" href="/css/style.min.css?v=1497" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1497">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -1025,9 +1025,9 @@
         <div class="composer-container" id="chat-input-area" style="display: none;">
           <!-- Clean, lightweight file inputs (prevents Samsung Galaxy OOM Intent crashes) -->
           <input type="file" id="file-input-media" style="display: none;" accept="image/*,video/*">
-          <input type="file" id="file-input-doc" style="display: none;" accept="*/*">
+          <input type="file" id="file-input-doc" style="display: none;" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,application/zip">
           <input type="file" id="file-input-audio" style="display: none;" accept="audio/*">
-          <input type="file" id="file-input" style="display: none;" accept="*/*">
+          <input type="file" id="file-input" style="display: none;" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,image/*,video/*,audio/*,application/pdf">
 
           <!-- Mentions / Tagging Autocomplete Popover -->
           <div class="mentions-popover" id="mentions-popover" style="display: none;">
@@ -3695,11 +3695,23 @@
       <div class="ios-banner-pointer" aria-hidden="true"></div>
     </div>
 
+    <!-- Simple Custom Confirmation Modal (Zero SVG, Zero Emoji, Pure Native Style) -->
+    <div class="confirm-dialog-backdrop" id="custom-confirm-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div class="confirm-dialog-card">
+        <h3 class="confirm-dialog-title" id="confirm-modal-title">Confirmation</h3>
+        <p class="confirm-dialog-text" id="confirm-modal-text">Voulez-vous continuer ?</p>
+        <div class="confirm-dialog-actions">
+          <button type="button" class="confirm-btn confirm-btn-cancel" id="confirm-modal-btn-cancel">Annuler</button>
+          <button type="button" class="confirm-btn confirm-btn-confirm" id="confirm-modal-btn-confirm">Supprimer</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1490" defer></script>
-    <script src="/js/idb-store.min.js?v=1490" defer></script>
-    <script src="/js/push-client.min.js?v=1490" defer></script>
-    <script src="/js/app.min.js?v=1490" defer></script>
+    <script src="/socket.io/socket.io.js?v=1497" defer></script>
+    <script src="/js/idb-store.min.js?v=1497" defer></script>
+    <script src="/js/push-client.min.js?v=1497" defer></script>
+    <script src="/js/app.min.js?v=1497" defer></script>
   </body>
 
 </html>

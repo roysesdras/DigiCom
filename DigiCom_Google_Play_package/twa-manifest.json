@@ -15,13 +15,13 @@
   "startUrl": "/",
   "iconUrl": "https://chat.digiroys.com/img/icon-512.png",
   "maskableIconUrl": "https://chat.digiroys.com/img/maskable-icon-512.png",
-  "splashScreenFadeOutDuration": 700,
+  "splashScreenFadeOutDuration": 1600,
   "signingKey": {
     "path": "./signing.keystore",
     "alias": "my-key-alias"
   },
-  "appVersionName": "1.0.0.9",
-  "appVersionCode": 10,
+  "appVersionName": "1.0.1.3",
+  "appVersionCode": 14,
   "shortcuts": [
     {
       "name": "Discussions",
@@ -87,5 +87,5 @@
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
   "displayOverride": [],
-  "appVersion": "1.0.0.4"
+  "appVersion": "1.0.1.3"
 }

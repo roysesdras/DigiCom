@@ -551,20 +551,16 @@ function updateConversationCardTypingState(type, id, data) {
 // ---------------- EMOJIS & STICKERS DATA ----------------
 const EMOJI_CATEGORIES = [
   {
-    name: 'Fréquents',
-    emojis: ['😀', '😂', '😊', '👍', '❤️', '🙏', '🔥', '🎉', '🚀', '👌', '👏', '😍', '🤔', '💯']
-  },
-  {
     name: 'Smileys & Visages',
-    emojis: ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😋', '😜', '😎', '🤩', '🥳', '😏', '😒', '😔', '😟', '😕', '🙁', '😣', '😖', '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤬', '🤯', '😳', '🥵', '🥶', '😱', '😨', '😰', '😥', '😓', '🤗', '🤔', '🤭', '🤫', '🤥', '😶', '😐', '😑', '😬', '🙄', '😯', '😮', '😲', '🥱', '😴', '🤤', '😪', '😵', '🤐', '🥴', '🤢', '🤮', '🤧', '😷', '🤒', '🤕', '🤑', '🤠', '😈', '👿', '👹', '👺', '🤡', '💩', '👻', '💀', '👽', '👾', '🤖']
+    emojis: ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😋', '😜', '😎', '🤩', '🥳', '😏', '😒', '😔', '😟', '😕', '🙁', '😣', '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤬', '🤯', '😳', '🥵', '🥶', '😱', '😨', '😰', '🤗', '🤔', '🤭', '🤫', '🤥', '😶', '😐', '😬', '🙄', '😲', '🥱', '😴', '🤤', '😵', '🤐', '🥴', '🤢', '🤮', '🤧', '😷', '🤒', '🤕', '🤑', '🤠', '😈', '🤡', '💩', '👻', '💀', '👽', '🤖']
   },
   {
     name: 'Mains & Gestes',
-    emojis: ['👋', '🤚', '🖐', '✋', '🖖', '👌', '🤏', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉', '👆', '🖕', '👇', '☝️', '👍', '👎', '✊', '👊', '🤛', '🤜', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '✍️', '💅', '🤳', '💪']
+    emojis: ['👋', '✋', '👌', '🤏', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉', '☝️', '👇', '👍', '👎', '✊', '👏', '🙌', '🤝', '🙏', '✍️', '💅', '🤳', '💪']
   },
   {
     name: 'Cœurs & Symboles',
-    emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '🔥', '✨', '🌟', '💫', '💥', '⚡', '🎯', '🏆', '👑', '💎', '💡', '📌', '📈', '✅', '❌', '⚠️', 'ℹ️', '🔔']
+    emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '💖', '💕', '🔥', '✨', '🌟', '💥', '⚡', '🎉', '🚀', '🎯', '🏆', '👑', '💎', '💡', '📌', '📈', '💯', '✅', '❌', '⚠️', 'ℹ️', '🔔']
   }
 ];
 
@@ -1811,10 +1807,22 @@ function initSocket() {
     }
   });
 
-  state.socket.on('salon_updated', (data) => {
+  state.socket.on('salon_updated', async (data) => {
     if (data && data.salonId) {
-      loadSalons();
+      await loadSalons();
       if (state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
+        const refreshed = (state.salons || []).find(s => String(s.id) === String(data.salonId));
+        if (refreshed && refreshed.my_role) {
+          state.activeSalon.my_role = refreshed.my_role;
+        }
+        try {
+          const memRes = await authFetch(`/api/salons/${data.salonId}/members`);
+          if (memRes.ok) {
+            const memData = await memRes.json();
+            state.activeSalonMembers = memData.members || [];
+          }
+        } catch (e) { }
+
         if (data.name) {
           state.activeSalon.name = data.name;
           const formattedName = formatSalonName(data.name);
@@ -1828,9 +1836,13 @@ function initSocket() {
         }
         if (data.broadcastOnly !== undefined) {
           state.activeSalon.broadcast_only = data.broadcastOnly ? 1 : 0;
-          const isSalonAdmin = (state.activeSalon.created_by === (state.user ? state.user.id : '')) || (state.user && state.user.role === 'admin');
-          updateSalonBroadcastComposerState(Boolean(data.broadcastOnly), isSalonAdmin);
         }
+        const isSalonAdmin = isCurrentActiveSalonAdmin();
+        const menuItemBroadcast = document.getElementById('menu-item-salon-broadcast');
+        if (menuItemBroadcast) {
+          menuItemBroadcast.style.display = isSalonAdmin ? 'flex' : 'none';
+        }
+        updateSalonBroadcastComposerState(Boolean(state.activeSalon.broadcast_only), isSalonAdmin);
       }
     }
   });
@@ -1871,6 +1883,46 @@ function initSocket() {
           body: 'Ce Salon a été supprimé.',
           type: 'private'
         });
+      }
+    }
+  });
+
+  // Realtime Salon Collaborative Modules Listeners (Tâches, Décisions, Caisse, Fils)
+  state.socket.on('salon_task_updated', (data) => {
+    if (data && state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
+      window.salonModulesState.tasks = data.tasks || [];
+      const modal = document.getElementById('modal-salon-tasks');
+      if (modal && modal.style.display !== 'none') {
+        renderKanbanBoard(window.salonModulesState.tasks);
+      }
+    }
+  });
+
+  state.socket.on('salon_decision_updated', (data) => {
+    if (data && state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
+      window.salonModulesState.decisions = data.decisions || [];
+      const modal = document.getElementById('modal-salon-decisions');
+      if (modal && modal.style.display !== 'none') {
+        applyDecisionFilters();
+      }
+    }
+  });
+
+  state.socket.on('salon_finance_updated', (data) => {
+    if (data && state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
+      window.salonModulesState.finances = data.finances;
+      const modal = document.getElementById('modal-salon-caisse');
+      if (modal && modal.style.display !== 'none') {
+        renderCaisse(data.finances);
+      }
+    }
+  });
+
+  state.socket.on('salon_thread_updated', (data) => {
+    if (data && state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
+      const drawer = document.getElementById('drawer-salon-threads');
+      if (drawer && drawer.style.display !== 'none' && String(window.salonModulesState.activeThreadParentId) === String(data.parentMessageId)) {
+        renderThreadReplies(data.messages || []);
       }
     }
   });
@@ -2502,17 +2554,41 @@ function initSocket() {
   });
 
   state.socket.on('direct_deadline_updated', (data) => {
-    if (state.activeContact && (state.activeContact.id === data.contactId || (state.user && state.user.id === data.contactId))) {
+    const isRelated = state.activeContact && (
+      state.activeContact.id === data.contactId ||
+      (state.user && state.user.id === data.contactId) ||
+      (data.user1Id && [data.user1Id, data.user2Id].includes(state.activeContact.id))
+    );
+    if (isRelated) {
+      if (data.deadlines) {
+        window.directModulesState.deadlines = data.deadlines;
+      }
       if (document.getElementById('modal-direct-deadlines')?.style.display !== 'none') {
-        if (typeof openDirectDeadlinesModal === 'function') openDirectDeadlinesModal();
+        if (typeof renderDirectDeadlines === 'function' && data.deadlines) {
+          renderDirectDeadlines(data.deadlines);
+        } else if (typeof openDirectDeadlinesModal === 'function') {
+          openDirectDeadlinesModal();
+        }
       }
     }
   });
 
   state.socket.on('direct_payment_updated', (data) => {
-    if (state.activeContact && (state.activeContact.id === data.contactId || (state.user && state.user.id === data.contactId))) {
+    const isRelated = state.activeContact && (
+      state.activeContact.id === data.contactId ||
+      (state.user && state.user.id === data.contactId) ||
+      (data.user1Id && [data.user1Id, data.user2Id].includes(state.activeContact.id))
+    );
+    if (isRelated) {
+      if (data.payments) {
+        window.directModulesState.payments = data.payments;
+      }
       if (document.getElementById('modal-direct-payments')?.style.display !== 'none') {
-        if (typeof openDirectPaymentsModal === 'function') openDirectPaymentsModal();
+        if (typeof renderDirectPayments === 'function' && data.payments) {
+          renderDirectPayments(data.payments, window.directModulesState.contracts);
+        } else if (typeof openDirectPaymentsModal === 'function') {
+          openDirectPaymentsModal();
+        }
       }
     }
   });
@@ -3223,6 +3299,18 @@ function setupEventListeners() {
         }
         return;
       }
+      const threadBtn = e.target.closest('.msg-btn-thread');
+      if (threadBtn) {
+        e.stopPropagation();
+        const row = threadBtn.closest('.message-row');
+        if (row && typeof window.openSalonThreadDrawer === 'function') {
+          const previewText = typeof getCleanMessageDisplayText === 'function'
+            ? getCleanMessageDisplayText(row._msgContent)
+            : (row.querySelector('.msg-bubble')?.innerText || 'Message');
+          window.openSalonThreadDrawer(row.dataset.msgId || row.id, previewText, row.dataset.sender || 'Membre');
+        }
+        return;
+      }
       const fwdBtn = e.target.closest('.msg-btn-forward');
       if (fwdBtn) {
         e.stopPropagation();
@@ -3289,7 +3377,6 @@ function setupEventListeners() {
         target.closest('.voice-progress-container') ||
         target.closest('.voice-play-btn') ||
         target.closest('.voice-speed-badge') ||
-        target.closest('.chat-video-player') ||
         target.closest('.msg-actions') ||
         target.closest('.media-download-overlay') ||
         target.closest('.btn-join-salon-meeting-card') ||
@@ -4289,6 +4376,7 @@ function setupEventListeners() {
     btnAttachMedia.addEventListener('click', (e) => {
       e.stopPropagation();
       hideAttachmentMenu();
+      try { fileInputMedia.value = ''; } catch (_) { }
       fileInputMedia.click();
     });
   }
@@ -4297,6 +4385,7 @@ function setupEventListeners() {
     btnAttachDoc.addEventListener('click', (e) => {
       e.stopPropagation();
       hideAttachmentMenu();
+      try { fileInputDoc.value = ''; } catch (_) { }
       fileInputDoc.click();
     });
   }
@@ -4305,6 +4394,7 @@ function setupEventListeners() {
     btnAttachAudio.addEventListener('click', (e) => {
       e.stopPropagation();
       hideAttachmentMenu();
+      try { fileInputAudio.value = ''; } catch (_) { }
       fileInputAudio.click();
     });
   }
@@ -5816,10 +5906,65 @@ async function compressVideo(file) {
 }
 
 // ---------------- EMOJI & STICKER RENDERERS ----------------
+const RECENT_EMOJIS_KEY = 'digicom_recent_emojis';
+const MAX_RECENT_EMOJIS = 14;
+
+function getRecentEmojis() {
+  try {
+    const raw = localStorage.getItem(RECENT_EMOJIS_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function addRecentEmoji(emoji) {
+  if (!emoji || typeof emoji !== 'string') return;
+  try {
+    let list = getRecentEmojis().filter(e => e !== emoji);
+    list.unshift(emoji);
+    if (list.length > MAX_RECENT_EMOJIS) {
+      list = list.slice(0, MAX_RECENT_EMOJIS);
+    }
+    localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
 function renderEmojiTab() {
   const body = document.getElementById('emoji-picker-body');
   if (!body) return;
   body.innerHTML = '';
+
+  const recents = getRecentEmojis();
+  if (recents && recents.length > 0) {
+    const title = document.createElement('div');
+    title.className = 'emoji-category-title';
+    title.textContent = 'Récents';
+    body.appendChild(title);
+
+    const grid = document.createElement('div');
+    grid.className = 'emoji-grid';
+
+    recents.forEach(emo => {
+      const item = document.createElement('div');
+      item.className = 'emoji-item';
+      item.textContent = emo;
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        addRecentEmoji(emo);
+        insertEmojiAtCursor(emo);
+        const popover = document.getElementById('emoji-picker-popover');
+        if (popover) popover.style.display = 'none';
+        const btnEmoji = document.getElementById('btn-emoji');
+        if (btnEmoji) btnEmoji.classList.remove('active');
+      });
+      grid.appendChild(item);
+    });
+
+    body.appendChild(grid);
+  }
 
   EMOJI_CATEGORIES.forEach(cat => {
     const title = document.createElement('div');
@@ -5836,6 +5981,7 @@ function renderEmojiTab() {
       item.textContent = emo;
       item.addEventListener('click', (e) => {
         e.stopPropagation();
+        addRecentEmoji(emo);
         insertEmojiAtCursor(emo);
         const popover = document.getElementById('emoji-picker-popover');
         if (popover) popover.style.display = 'none';
@@ -6398,7 +6544,7 @@ async function checkAndProcessSharedTarget() {
         };
         serverFiles = Array.isArray(parsed.files) ? parsed.files : [];
       }
-      fetch('/api/native-share-consume', { method: 'POST' }).catch(() => {});
+      fetch('/api/native-share-consume', { method: 'POST' }).catch(() => { });
     }
 
     // Check server-side staged native share (for when Android TWA was already open in background)
@@ -6420,7 +6566,7 @@ async function checkAndProcessSharedTarget() {
             }
           }
         }
-      } catch (pendErr) {}
+      } catch (pendErr) { }
     }
 
     if (shareId) {
@@ -8830,16 +8976,98 @@ window.scrollToMessage = function (targetMsgId) {
   }
 };
 
-window.deleteMessage = function (msgId) {
+// Global Native-Style Confirmation Dialog (Zero SVG, Zero Emoji, Pure In-App Modal)
+window.showConfirmDialog = function ({
+  title = 'Confirmation',
+  message = 'Voulez-vous continuer ?',
+  confirmText = 'Supprimer',
+  cancelText = 'Annuler',
+  danger = true
+} = {}) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('custom-confirm-modal');
+    const titleEl = document.getElementById('confirm-modal-title');
+    const textEl = document.getElementById('confirm-modal-text');
+    const btnCancel = document.getElementById('confirm-modal-btn-cancel');
+    const btnConfirm = document.getElementById('confirm-modal-btn-confirm');
+
+    if (!backdrop || !btnConfirm || !btnCancel) {
+      resolve(confirm(message));
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = title;
+    if (textEl) textEl.textContent = message;
+    btnConfirm.textContent = confirmText;
+    btnCancel.textContent = cancelText;
+
+    if (danger) {
+      btnConfirm.className = 'confirm-btn confirm-btn-confirm';
+    } else {
+      btnConfirm.className = 'confirm-btn confirm-btn-primary';
+    }
+
+    backdrop.style.display = 'flex';
+
+    function cleanup(result) {
+      backdrop.style.display = 'none';
+      btnConfirm.removeEventListener('click', onConfirm);
+      btnCancel.removeEventListener('click', onCancel);
+      backdrop.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKeyDown);
+      resolve(result);
+    }
+
+    function onConfirm(e) {
+      e.stopPropagation();
+      cleanup(true);
+    }
+
+    function onCancel(e) {
+      e.stopPropagation();
+      cleanup(false);
+    }
+
+    function onBackdrop(e) {
+      if (e.target === backdrop) {
+        cleanup(false);
+      }
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        cleanup(false);
+      } else if (e.key === 'Enter') {
+        cleanup(true);
+      }
+    }
+
+    btnConfirm.addEventListener('click', onConfirm);
+    btnCancel.addEventListener('click', onCancel);
+    backdrop.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKeyDown);
+  });
+};
+
+window.deleteMessage = async function (msgId, skipConfirm = false) {
   if (!msgId) return;
-  const isConfirmed = confirm('Voulez-vous vraiment supprimer ce message ?');
-  if (!isConfirmed) return;
+  if (!skipConfirm) {
+    const isConfirmed = await window.showConfirmDialog({
+      title: 'Supprimer le message ?',
+      message: 'Voulez-vous vraiment supprimer ce message ?',
+      confirmText: 'Supprimer',
+      cancelText: 'Annuler',
+      danger: true
+    });
+    if (!isConfirmed) return;
+  }
 
   if (state.socket) {
     state.socket.emit('delete_message', { messageId: msgId });
   }
 
   fetch(`/api/messages/${msgId}`, { method: 'DELETE' }).catch(() => { });
+  authFetch(`/api/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => { });
 };
 
 window.startEdit = function (msgId, plainText) {
@@ -9126,17 +9354,24 @@ window.handleHeaderCopy = function () {
   window.exitMessageSelection();
 };
 
-window.handleHeaderDelete = function () {
+window.handleHeaderDelete = async function () {
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
   const count = window.selectedMessagesMap.size;
-  const isConfirmed = confirm(`Voulez-vous vraiment supprimer ${count > 1 ? count + ' messages' : 'ce message'} ?`);
+  const isConfirmed = await window.showConfirmDialog({
+    title: count > 1 ? 'Supprimer les messages ?' : 'Supprimer le message ?',
+    message: `Voulez-vous vraiment supprimer ${count > 1 ? count + ' messages' : 'ce message'} ?`,
+    confirmText: 'Supprimer',
+    cancelText: 'Annuler',
+    danger: true
+  });
   if (!isConfirmed) return;
 
-  window.selectedMessagesMap.forEach(item => {
+  const items = Array.from(window.selectedMessagesMap.values());
+  for (const item of items) {
     if (typeof deleteMessage === 'function') {
-      deleteMessage(item.id);
+      deleteMessage(item.id, true);
     }
-  });
+  }
   window.exitMessageSelection();
 };
 
@@ -10026,21 +10261,21 @@ function createMessageRowElement(msg, isSos = false) {
 
     let actionsHtml = '';
     if (['pending', 'adjustment_requested'].includes(ctrStatus)) {
-      if (!isCreator) {
+      if (!isCreator || ctrStatus === 'adjustment_requested') {
         actionsHtml = `
           <div class="contract-actions-group">
             <button type="button" class="btn-contract-btn btn-contract-accept-lg" onclick="window.handleContractAction('${ctrId}', 'accept')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span>Accepter</span>
+              <span>${ctrStatus === 'adjustment_requested' && isCreator ? "Accepter l'ajustement" : 'Accepter'}</span>
             </button>
             <div class="contract-actions-subrow">
               <button type="button" class="btn-contract-btn btn-contract-adjust-sm" onclick="window.handleContractAction('${ctrId}', 'adjust')">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                 <span>Ajuster</span>
               </button>
-              <button type="button" class="btn-contract-btn btn-contract-reject-sm" onclick="window.handleContractAction('${ctrId}', 'reject')">
+              <button type="button" class="btn-contract-btn btn-contract-reject-sm" onclick="window.handleContractAction('${ctrId}', '${isCreator ? 'cancel' : 'reject'}')">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                <span>Rejeter</span>
+                <span>${isCreator ? 'Annuler' : 'Rejeter'}</span>
               </button>
             </div>
           </div>
@@ -10073,7 +10308,7 @@ function createMessageRowElement(msg, isSos = false) {
     }
 
     bodyHtml = `
-      <div class="chat-contract-card-premium status-${ctrStatus}">
+      <div class="chat-contract-card-premium status-${ctrStatus}" data-contract-id="${escapeHtml(ctrId)}">
         <div class="contract-card-header-bar">
           <div class="contract-card-badge-pill">
             <span>MICRO-CONTRAT</span>
@@ -10110,27 +10345,28 @@ function createMessageRowElement(msg, isSos = false) {
     const payAmount = `${Number(parsedContent.amount || 0).toLocaleString('fr-FR')} ${escapeHtml(parsedContent.currency || 'FCFA')}`;
     const payMethod = escapeHtml(parsedContent.paymentMethod || 'Mobile Money');
     const isMe = (parsedContent.paidBy === (state.user ? state.user.id : ''));
+    const isConfirmed = (parsedContent.status === 'confirmed');
 
     bodyHtml = `
       <div class="direct-chat-contract-card" style="background: linear-gradient(145deg, #064e3b, #0f172a);">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <span style="font-size:0.7rem; font-weight:700; color:#34d399; text-transform:uppercase; letter-spacing:0.04em;">Versement Déclaré</span>
+          <span style="font-size:0.7rem; font-weight:700; color:#34d399; text-transform:uppercase; letter-spacing:0.04em;">${isConfirmed ? 'Paiement Confirmé ✓' : 'Versement Déclaré'}</span>
           <span style="background:rgba(52,211,153,0.2); color:#34d399; font-weight:700; font-size:0.8rem; padding:2px 8px; border-radius:12px;">${payAmount}</span>
         </div>
         <div style="font-size:0.82rem; color:#e2e8f0; margin-top:2px;">Via <strong>${payMethod}</strong> ${parsedContent.reference ? `• Réf: ${escapeHtml(parsedContent.reference)}` : ''}</div>
         ${parsedContent.note ? `<div style="font-size:0.75rem; color:#cbd5e1; font-style:italic;">"${escapeHtml(parsedContent.note)}"</div>` : ''}
         <button type="button" class="btn-contract-action btn-contract-accept" style="margin-top:6px;" onclick="window.openDirectPaymentsModal && window.openDirectPaymentsModal()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
-          <span>${isMe ? 'Consulter le règlement' : 'Confirmer la réception'}</span>
+          <span>${isConfirmed ? 'Voir la quittance' : (isMe ? 'Consulter le règlement' : 'Confirmer la réception')}</span>
         </button>
       </div>
     `;
-  } else if (parsedContent && parsedContent.type === 'direct_deadline_card') {
-    const dlTitle = escapeHtml(parsedContent.title || 'Échéance');
-    const dlDate = parsedContent.dueDate ? new Date(parsedContent.dueDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'À définir';
-    const dlDesc = parsedContent.description ? escapeHtml(parsedContent.description) : '';
+    } else if (parsedContent && parsedContent.type === 'direct_deadline_card') {
+      const dlTitle = escapeHtml(parsedContent.title || 'Échéance');
+      const dlDate = parsedContent.dueDate ? new Date(parsedContent.dueDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'À définir';
+      const dlDesc = parsedContent.description ? escapeHtml(parsedContent.description) : '';
 
-    bodyHtml = `
+      bodyHtml = `
       <div class="chat-contract-card-premium" style="background: linear-gradient(145deg, #0b1f1a, #091814);">
         <div class="contract-card-header-bar">
           <div class="contract-card-badge-pill">
@@ -10156,29 +10392,29 @@ function createMessageRowElement(msg, isSos = false) {
         </button>
       </div>
     `;
-  } else if (parsedContent && (parsedContent.isTaskAnnouncement || parsedContent.type === 'task_announcement')) {
-    const isCreated = parsedContent.action !== 'updated';
-    const taskTitle = escapeHtml(parsedContent.title || 'Tâche du salon');
-    const creator = escapeHtml(parsedContent.creatorName || parsedContent.changerName || 'Membre');
-    const assigned = escapeHtml(parsedContent.assignedName || 'Toute l\'équipe');
+    } else if (parsedContent && (parsedContent.isTaskAnnouncement || parsedContent.type === 'task_announcement')) {
+      const isCreated = parsedContent.action !== 'updated';
+      const taskTitle = escapeHtml(parsedContent.title || 'Tâche du salon');
+      const creator = escapeHtml(parsedContent.creatorName || parsedContent.changerName || 'Membre');
+      const assigned = escapeHtml(parsedContent.assignedName || 'Toute l\'équipe');
 
-    // Status theme determination (in_progress = Orange, done = Cyan, todo = Purple)
-    let statusTheme = 'todo';
-    let statusLbl = parsedContent.statusLabel || (isCreated ? 'À faire' : 'Mise à jour');
-    const rawStatus = (parsedContent.status || '').toLowerCase();
-    if (rawStatus === 'in_progress' || /cours/i.test(statusLbl)) {
-      statusTheme = 'in_progress';
-      statusLbl = 'En cours';
-    } else if (rawStatus === 'done' || /termin/i.test(statusLbl)) {
-      statusTheme = 'done';
-      statusLbl = 'Terminé';
-    } else if (rawStatus === 'todo' || /faire/i.test(statusLbl) || isCreated) {
-      statusTheme = 'todo';
-      statusLbl = 'À faire';
-    }
-    const escapedStatusLbl = escapeHtml(statusLbl);
+      // Status theme determination (in_progress = Orange, done = Cyan, todo = Purple)
+      let statusTheme = 'todo';
+      let statusLbl = parsedContent.statusLabel || (isCreated ? 'À faire' : 'Mise à jour');
+      const rawStatus = (parsedContent.status || '').toLowerCase();
+      if (rawStatus === 'in_progress' || /cours/i.test(statusLbl)) {
+        statusTheme = 'in_progress';
+        statusLbl = 'En cours';
+      } else if (rawStatus === 'done' || /termin/i.test(statusLbl)) {
+        statusTheme = 'done';
+        statusLbl = 'Terminé';
+      } else if (rawStatus === 'todo' || /faire/i.test(statusLbl) || isCreated) {
+        statusTheme = 'todo';
+        statusLbl = 'À faire';
+      }
+      const escapedStatusLbl = escapeHtml(statusLbl);
 
-    bodyHtml = `
+      bodyHtml = `
       <div class="chat-task-card">
         <div class="task-card-header">
           <div class="task-card-badge">
@@ -10213,12 +10449,12 @@ function createMessageRowElement(msg, isSos = false) {
         </button>
       </div>
     `;
-  } else if (parsedContent && parsedContent.type === 'task_reminder') {
-    const taskTitle = escapeHtml(parsedContent.title || 'Tâche');
-    const assignedName = escapeHtml(parsedContent.assignedName || 'Toute l\'équipe');
-    const taskId = escapeHtml(parsedContent.taskId || '');
+    } else if (parsedContent && parsedContent.type === 'task_reminder') {
+      const taskTitle = escapeHtml(parsedContent.title || 'Tâche');
+      const assignedName = escapeHtml(parsedContent.assignedName || 'Toute l\'équipe');
+      const taskId = escapeHtml(parsedContent.taskId || '');
 
-    bodyHtml = `
+      bodyHtml = `
       <div class="chat-task-card task-reminder-card">
         <div class="task-card-header">
           <div class="task-card-badge reminder-badge">
@@ -10250,13 +10486,13 @@ function createMessageRowElement(msg, isSos = false) {
         </div>
       </div>
     `;
-  } else if (parsedContent && (parsedContent.isDecisionAnnouncement || parsedContent.type === 'decision_announcement')) {
-    const decisionTitle = escapeHtml(parsedContent.title || 'Décision Actée');
-    const responsible = escapeHtml(parsedContent.responsibleName || 'Toute l\'équipe');
-    const creator = escapeHtml(parsedContent.creatorName || 'Membre');
-    const desc = escapeHtml(parsedContent.description || '');
+    } else if (parsedContent && (parsedContent.isDecisionAnnouncement || parsedContent.type === 'decision_announcement')) {
+      const decisionTitle = escapeHtml(parsedContent.title || 'Décision Actée');
+      const responsible = escapeHtml(parsedContent.responsibleName || 'Toute l\'équipe');
+      const creator = escapeHtml(parsedContent.creatorName || 'Membre');
+      const desc = escapeHtml(parsedContent.description || '');
 
-    bodyHtml = `
+      bodyHtml = `
       <div class="chat-task-card chat-decision-card">
         <div class="task-card-header">
           <div class="task-card-badge decision-badge">
@@ -10285,38 +10521,38 @@ function createMessageRowElement(msg, isSos = false) {
         </button>
       </div>
     `;
-  } else if (msg.pollId || (parsedContent && parsedContent.pollId)) {
-    const pollId = msg.pollId || parsedContent.pollId;
-    bodyHtml = `<div class="poll-container-placeholder" id="poll-container-${pollId}">Chargement du sondage...</div>`;
-    setTimeout(() => loadAndRenderPollCard(pollId), 50);
-  } else {
-    if (parsedContent && typeof parsedContent.text === 'string') {
-      textContent = parsedContent.text;
-    } else if (typeof msg.content === 'string') {
-      textContent = msg.content;
+    } else if (msg.pollId || (parsedContent && parsedContent.pollId)) {
+      const pollId = msg.pollId || parsedContent.pollId;
+      bodyHtml = `<div class="poll-container-placeholder" id="poll-container-${pollId}">Chargement du sondage...</div>`;
+      setTimeout(() => loadAndRenderPollCard(pollId), 50);
     } else {
-      textContent = (parsedContent && parsedContent.text !== undefined) ? String(parsedContent.text) : (typeof msg.content === 'object' ? (msg.content.text || '') : String(msg.content || ''));
-    }
-
-    // Fully unwrap stringified JSON in case of nested payload
-    while (typeof textContent === 'string' && (textContent.startsWith('{"') || textContent.startsWith('{&quot;'))) {
-      try {
-        const inner = JSON.parse(textContent.replace(/&quot;/g, '"'));
-        if (inner.text !== undefined) textContent = inner.text;
-        else break;
-      } catch (e) {
-        break;
+      if (parsedContent && typeof parsedContent.text === 'string') {
+        textContent = parsedContent.text;
+      } else if (typeof msg.content === 'string') {
+        textContent = msg.content;
+      } else {
+        textContent = (parsedContent && parsedContent.text !== undefined) ? String(parsedContent.text) : (typeof msg.content === 'object' ? (msg.content.text || '') : String(msg.content || ''));
       }
+
+      // Fully unwrap stringified JSON in case of nested payload
+      while (typeof textContent === 'string' && (textContent.startsWith('{"') || textContent.startsWith('{&quot;'))) {
+        try {
+          const inner = JSON.parse(textContent.replace(/&quot;/g, '"'));
+          if (inner.text !== undefined) textContent = inner.text;
+          else break;
+        } catch (e) {
+          break;
+        }
+      }
+
+      bodyHtml = linkifyText(textContent);
     }
 
-    bodyHtml = linkifyText(textContent);
-  }
+    const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    const isDeletedAudit = (msg.deleted_scope === 'sender_only' || msg.deletedScope === 'sender_only') && state.user && state.user.role === 'admin';
+    const auditBadgeHtml = isDeletedAudit ? `<div class="msg-deleted-badge"><span style="display: inline-flex; align-items: center; gap: 4px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>Supprimé par le membre</span></div>` : '';
 
-  const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-  const isDeletedAudit = (msg.deleted_scope === 'sender_only' || msg.deletedScope === 'sender_only') && state.user && state.user.role === 'admin';
-  const auditBadgeHtml = isDeletedAudit ? `<div class="msg-deleted-badge"><span style="display: inline-flex; align-items: center; gap: 4px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>Supprimé par le membre</span></div>` : '';
-
-  const deleteBtnHtml = canDelete ? `
+    const deleteBtnHtml = canDelete ? `
     <button type="button" class="msg-action-btn msg-btn-del" title="Supprimer ce message">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="3 6 5 6 21 6"></polyline>
@@ -10325,7 +10561,15 @@ function createMessageRowElement(msg, isSos = false) {
     </button>
   ` : '';
 
-  const actionsHtml = `
+    const threadBtnHtml = isSalon ? `
+    <button type="button" class="msg-action-btn msg-btn-thread" title="Discuter en fil">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+      </svg>
+    </button>
+  ` : '';
+
+    const actionsHtml = `
     <div class="msg-actions">
       <button type="button" class="msg-action-btn msg-btn-reply" title="Répondre à ce message">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -10333,6 +10577,7 @@ function createMessageRowElement(msg, isSos = false) {
           <path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>
         </svg>
       </button>
+      ${threadBtnHtml}
       <button type="button" class="msg-action-btn msg-btn-forward" title="Transférer ce message">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 14 20 9 15 4"></polyline>
@@ -10343,10 +10588,10 @@ function createMessageRowElement(msg, isSos = false) {
     </div>
   `;
 
-  const isRead = Boolean(msg.is_read === 1 || msg.is_read === true || msg.isRead === true);
-  const isPending = msg.status === 'pending';
+    const isRead = Boolean(msg.is_read === 1 || msg.is_read === true || msg.isRead === true);
+    const isPending = msg.status === 'pending';
 
-  const pendingClockHtml = `
+    const pendingClockHtml = `
     <span class="msg-status-pending" onclick="event.stopPropagation(); if (window.flushOutbox) window.flushOutbox();" title="En attente d'envoi. Touchez pour forcer l'envoi immédiat" style="font-size: 0.75rem; margin-left: 4px; color: #fbbf24; display: inline-flex; align-items: center; cursor: pointer;">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"></circle>
@@ -10355,15 +10600,15 @@ function createMessageRowElement(msg, isSos = false) {
     </span>
   `;
 
-  const currentSalonId = (msg.channel_type === 'salon' || msg.channelType === 'salon')
-    ? (msg.receiver_id || msg.receiverId || (state.activeSalon ? state.activeSalon.id : ''))
-    : (state.activeSalon ? state.activeSalon.id : '');
-  const rawReadCount = Number(msg.read_count || msg.readCount || 0);
-  const readCount = isRead ? Math.max(rawReadCount, 1) : 0;
+    const currentSalonId = (msg.channel_type === 'salon' || msg.channelType === 'salon')
+      ? (msg.receiver_id || msg.receiverId || (state.activeSalon ? state.activeSalon.id : ''))
+      : (state.activeSalon ? state.activeSalon.id : '');
+    const rawReadCount = Number(msg.read_count || msg.readCount || 0);
+    const readCount = isRead ? Math.max(rawReadCount, 1) : 0;
 
-  let readIndicatorHtml = '';
-  if (msg.status === 'uploading') {
-    readIndicatorHtml = `
+    let readIndicatorHtml = '';
+    if (msg.status === 'uploading') {
+      readIndicatorHtml = `
       <span class="optimistic-upload-indicator" title="Envoi en cours...">
         <svg class="spin-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8696a0" stroke-width="2.5">
           <circle cx="12" cy="12" r="9" stroke-opacity="0.3"></circle>
@@ -10371,12 +10616,12 @@ function createMessageRowElement(msg, isSos = false) {
         </svg>
       </span>
     `;
-  } else if (isPending) {
-    readIndicatorHtml = pendingClockHtml;
-  } else if (isSalon && currentSalonId) {
-    if (isRead) {
-      const countBadge = readCount > 0 ? `<span class="salon-read-count">${readCount}</span>` : '';
-      readIndicatorHtml = `
+    } else if (isPending) {
+      readIndicatorHtml = pendingClockHtml;
+    } else if (isSalon && currentSalonId) {
+      if (isRead) {
+        const countBadge = readCount > 0 ? `<span class="salon-read-count">${readCount}</span>` : '';
+        readIndicatorHtml = `
         <button type="button" class="msg-read-receipt msg-status-eye read salon-read-btn" data-msg-id="${msgId}" data-salon-id="${currentSalonId}" title="Lu par ${readCount} membre(s) - Cliquer pour voir les détails" onclick="event.stopPropagation(); window.showSalonMessageReaders('${currentSalonId}', '${msgId}')">
           <div class="msg-read-avatar" style="width: 14px; height: 14px; box-shadow: none;">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
@@ -10386,8 +10631,8 @@ function createMessageRowElement(msg, isSos = false) {
           ${countBadge}
         </button>
       `;
-    } else {
-      readIndicatorHtml = `
+      } else {
+        readIndicatorHtml = `
         <span class="msg-read-receipt msg-status-eye unread" title="Message distribué (non lu)">
           <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L11.5 2"/>
@@ -10395,15 +10640,15 @@ function createMessageRowElement(msg, isSos = false) {
           </svg>
         </span>
       `;
-    }
-  } else {
-    // 1-to-1 Direct Messaging 4-State Read Receipt System
-    const activeContactId = state.activeContact ? state.activeContact.id : msg.receiver_id;
-    const isRecipientOnline = isUserOnline(activeContactId);
+      }
+    } else {
+      // 1-to-1 Direct Messaging 4-State Read Receipt System
+      const activeContactId = state.activeContact ? state.activeContact.id : msg.receiver_id;
+      const isRecipientOnline = isUserOnline(activeContactId);
 
-    if (isRead) {
-      // 4. Lu (Read) -> Double coche BLEUE (#34b7f1)
-      readIndicatorHtml = `
+      if (isRead) {
+        // 4. Lu (Read) -> Double coche BLEUE (#34b7f1)
+        readIndicatorHtml = `
         <span class="msg-read-receipt msg-status-eye read" title="Message lu">
           <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#34b7f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L11.5 2"/>
@@ -10411,9 +10656,9 @@ function createMessageRowElement(msg, isSos = false) {
           </svg>
         </span>
       `;
-    } else if (isRecipientOnline) {
-      // 3. Connecté mais pas encore lu (Delivered & Online) -> Double coche GRISE (#8696a0)
-      readIndicatorHtml = `
+      } else if (isRecipientOnline) {
+        // 3. Connecté mais pas encore lu (Delivered & Online) -> Double coche GRISE (#8696a0)
+        readIndicatorHtml = `
         <span class="msg-read-receipt msg-status-eye delivered" title="Message distribué (destinataire en ligne)">
           <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L11.5 2"/>
@@ -10421,22 +10666,22 @@ function createMessageRowElement(msg, isSos = false) {
           </svg>
         </span>
       `;
-    } else {
-      // 2. Envoyé au serveur mais destinataire hors-ligne -> Simple coche GRISE (#8696a0)
-      readIndicatorHtml = `
+      } else {
+        // 2. Envoyé au serveur mais destinataire hors-ligne -> Simple coche GRISE (#8696a0)
+        readIndicatorHtml = `
         <span class="msg-read-receipt msg-status-eye sent" title="Message envoyé (destinataire hors-ligne)">
           <svg width="12" height="11" viewBox="0 0 12 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L10.5 2"/>
           </svg>
         </span>
       `;
+      }
     }
-  }
 
-  const isEdited = Boolean(msg.is_edited === 1 || msg.is_edited === true || msg.isEdited === true);
-  const editedTagHtml = isEdited ? `<span class="msg-edited-tag">modifié</span>` : '';
+    const isEdited = Boolean(msg.is_edited === 1 || msg.is_edited === true || msg.isEdited === true);
+    const editedTagHtml = isEdited ? `<span class="msg-edited-tag">modifié</span>` : '';
 
-  const metaHtml = `
+    const metaHtml = `
     <span class="msg-meta">
       ${editedTagHtml}
       <span class="msg-meta-time">${timeStr}</span>
@@ -10444,27 +10689,27 @@ function createMessageRowElement(msg, isSos = false) {
     </span>
   `;
 
-  const contentType = parsedContent ? parsedContent.type : 'text';
-  const isStickerBubble = contentType === 'sticker';
-  const isMediaBubble = contentType === 'image' || contentType === 'video' || contentType === 'file';
+    const contentType = parsedContent ? parsedContent.type : 'text';
+    const isStickerBubble = contentType === 'sticker';
+    const isMediaBubble = contentType === 'image' || contentType === 'video' || contentType === 'file';
 
-  let emojiClass = '';
-  if (!isMediaBubble && !isStickerBubble && contentType !== 'audio') {
-    const emojiCount = getOnlyEmojisCount(textContent);
-    if (emojiCount >= 1 && emojiCount <= 3) {
-      emojiClass = `emoji-only-bubble emoji-only-${emojiCount}`;
+    let emojiClass = '';
+    if (!isMediaBubble && !isStickerBubble && contentType !== 'audio') {
+      const emojiCount = getOnlyEmojisCount(textContent);
+      if (emojiCount >= 1 && emojiCount <= 3) {
+        emojiClass = `emoji-only-bubble emoji-only-${emojiCount}`;
+      }
     }
-  }
 
-  const bubbleTypeClass = isStickerBubble ? 'sticker-bubble' : (isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass);
-  const reactionsBadgeHtml = typeof window.renderReactionsBadgeHtml === 'function' ? window.renderReactionsBadgeHtml(msg.reactions, msg.id) : '';
+    const bubbleTypeClass = isStickerBubble ? 'sticker-bubble' : (isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass);
+    const reactionsBadgeHtml = typeof window.renderReactionsBadgeHtml === 'function' ? window.renderReactionsBadgeHtml(msg.reactions, msg.id) : '';
 
-  const isForwarded = Boolean(
-    msg.is_forwarded === 1 || msg.is_forwarded === true || msg.isForwarded === true ||
-    (parsedContent && (parsedContent.is_forwarded === true || parsedContent.isForwarded === true))
-  );
+    const isForwarded = Boolean(
+      msg.is_forwarded === 1 || msg.is_forwarded === true || msg.isForwarded === true ||
+      (parsedContent && (parsedContent.is_forwarded === true || parsedContent.isForwarded === true))
+    );
 
-  const forwardedBadgeHtml = isForwarded ? `
+    const forwardedBadgeHtml = isForwarded ? `
     <div class="msg-forwarded-badge">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="15 14 20 9 15 4"></polyline>
@@ -10474,9 +10719,9 @@ function createMessageRowElement(msg, isSos = false) {
     </div>
   ` : '';
 
-  if (!isSalon) {
-    // 1-on-1 private chat: purely clean bubbles, no sender name floating above or below (WhatsApp style)
-    row.innerHTML = `
+    if (!isSalon) {
+      // 1-on-1 private chat: purely clean bubbles, no sender name floating above or below (WhatsApp style)
+      row.innerHTML = `
       <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; ${isMe ? 'flex-direction: row;' : 'flex-direction: row-reverse;'} width: fit-content; max-width: 100%; min-width: 0;">
         ${actionsHtml}
         <div class="msg-col" style="display: flex; flex-direction: column; ${isMe ? 'align-items: flex-end;' : 'align-items: flex-start;'} max-width: 100%; min-width: 0;">
@@ -10491,11 +10736,11 @@ function createMessageRowElement(msg, isSos = false) {
         </div>
       </div>
     `;
-  } else {
-    // Salon (group chat):
-    if (isMe) {
-      // My own messages in Salon: no "Vous", no avatar, clean bubble on the right
-      row.innerHTML = `
+    } else {
+      // Salon (group chat):
+      if (isMe) {
+        // My own messages in Salon: no "Vous", no avatar, clean bubble on the right
+        row.innerHTML = `
         <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row; width: fit-content; max-width: 100%; min-width: 0;">
           ${actionsHtml}
           <div class="msg-col" style="display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; min-width: 0;">
@@ -10510,18 +10755,18 @@ function createMessageRowElement(msg, isSos = false) {
           </div>
         </div>
       `;
-    } else {
-      // Other members in Salon: display member's circular avatar on the side + their colored name at top of bubble
-      const salonAvatarHtml = `
+      } else {
+        // Other members in Salon: display member's circular avatar on the side + their colored name at top of bubble
+        const salonAvatarHtml = `
         <div class="salon-msg-avatar" title="${escapeHtml(senderInfo.name)}"${senderInfo.avatar ? ` onclick="openLightbox('${escapeHtml(senderInfo.avatar)}', '${escapeHtml(senderInfo.name)}')"` : ''}>
           ${senderInfo.avatar
-          ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'salon-avatar-initial\\'>${senderInfo.initial}</div>';">`
-          : `<div class="salon-avatar-initial">${senderInfo.initial}</div>`
-        }
+            ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'salon-avatar-initial\\'>${senderInfo.initial}</div>';">`
+            : `<div class="salon-avatar-initial">${senderInfo.initial}</div>`
+          }
         </div>
       `;
 
-      row.innerHTML = `
+        row.innerHTML = `
         <div style="display: flex; align-items: flex-end; gap: 6px; width: fit-content; max-width: 100%; min-width: 0;">
           ${salonAvatarHtml}
           <div style="display: inline-flex; align-items: flex-end; gap: 0.25rem; flex-direction: row-reverse; width: fit-content; max-width: 100%; min-width: 0;">
@@ -10540,281 +10785,262 @@ function createMessageRowElement(msg, isSos = false) {
           </div>
         </div>
       `;
-    }
-  }
-
-  if (parsedContent && parsedContent.type === 'audio') {
-    const audioEl = row.querySelector('audio');
-    if (audioEl) {
-      setupAudioPlayer(audioEl.id);
-    }
-  }
-
-  return row;
-}
-
-function prependOlderMessagesToFeed(olderMsgs) {
-  const feed = document.getElementById('messages-feed');
-  if (!feed || !olderMsgs || olderMsgs.length === 0) return;
-
-  const previousScrollHeight = feed.scrollHeight;
-  const previousScrollTop = feed.scrollTop;
-  const prevBehavior = feed.style.scrollBehavior;
-  feed.style.scrollBehavior = 'auto';
-
-  const fragment = document.createDocumentFragment();
-  let lastDateKey = null;
-
-  olderMsgs.forEach(msg => {
-    const dateKey = formatMessageDateGroup(msg.timestamp);
-    if (dateKey && dateKey !== lastDateKey) {
-      const sep = document.createElement('div');
-      sep.className = 'chat-date-separator';
-      sep.dataset.dateKey = dateKey;
-      sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
-      fragment.appendChild(sep);
-      lastDateKey = dateKey;
-    }
-    const row = createMessageRowElement(msg, false);
-    if (row) {
-      fragment.appendChild(row);
-      attachLinkPreviews(row);
-    }
-  });
-
-  feed.insertBefore(fragment, feed.firstChild);
-
-  // Maintain precise scroll position immediately
-  const newScrollHeight = feed.scrollHeight;
-  const heightDifference = newScrollHeight - previousScrollHeight;
-  feed.scrollTop = previousScrollTop + heightDifference;
-
-  requestAnimationFrame(() => {
-    feed.style.scrollBehavior = prevBehavior || '';
-  });
-}
-
-// RAM & VRAM Pruning Engine (Guarantees stability on 4GB / Older phones like Samsung Galaxy S9)
-const MAX_FEED_DOM_MESSAGES = 70;
-const PRUNE_BATCH_SIZE = 15;
-
-function pruneFeedDomIfNeeded() {
-  const feed = document.getElementById('messages-feed');
-  if (!feed) return;
-
-  const messageRows = feed.querySelectorAll('.message-row');
-  if (messageRows.length <= MAX_FEED_DOM_MESSAGES) return;
-
-  // Only prune from the top if user is reading near the bottom of the feed (within 700px)
-  const isNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 700;
-  if (!isNearBottom) return;
-
-  const countToRemove = Math.min(PRUNE_BATCH_SIZE, messageRows.length - (MAX_FEED_DOM_MESSAGES - 10));
-  for (let i = 0; i < countToRemove; i++) {
-    const row = messageRows[i];
-    if (row && row.parentNode === feed) {
-      // 1. Immediately pause and release media decoders/buffers to free RAM & VRAM
-      row.querySelectorAll('audio, video').forEach(media => {
-        try {
-          media.pause();
-          media.removeAttribute('src');
-          media.load();
-        } catch (e) { }
-      });
-      row.querySelectorAll('img').forEach(img => {
-        try { img.src = ''; } catch (e) { }
-      });
-      feed.removeChild(row);
-    }
-  }
-
-  // 2. Clean up any orphaned date separators at the top of the feed
-  const firstChild = feed.firstElementChild;
-  if (firstChild && firstChild.classList.contains('chat-date-separator')) {
-    const nextElem = firstChild.nextElementSibling;
-    if (!nextElem || nextElem.classList.contains('chat-date-separator')) {
-      feed.removeChild(firstChild);
-    }
-  }
-
-  // 3. Update pagination pointer so scrolling up seamlessly fetches older messages
-  const newTopRow = feed.querySelector('.message-row');
-  if (newTopRow && newTopRow.dataset.timestamp) {
-    if (state.activeTab === 'salons' && state.activeSalon) {
-      if (state.salonPagination && state.salonPagination[state.activeSalon.id]) {
-        state.salonPagination[state.activeSalon.id].hasMore = true;
-        state.salonPagination[state.activeSalon.id].oldestTimestamp = newTopRow.dataset.timestamp;
-      }
-    } else if (state.activeContact) {
-      if (state.feedPagination && state.feedPagination[state.activeContact.id]) {
-        state.feedPagination[state.activeContact.id].hasMore = true;
-        state.feedPagination[state.activeContact.id].oldestTimestamp = newTopRow.dataset.timestamp;
       }
     }
-  }
-}
 
-function appendMessageToFeed(msg, isSos = false, autoScroll = true, insertDateSep = true) {
-  const feed = document.getElementById('messages-feed');
-  if (!feed) return;
-
-  if (insertDateSep) {
-    const dateKey = formatMessageDateGroup(msg.timestamp);
-    const dateSeps = feed.querySelectorAll('.chat-date-separator');
-    const lastDateKey = dateSeps.length > 0 ? dateSeps[dateSeps.length - 1].dataset.dateKey : null;
-    if (dateKey && dateKey !== lastDateKey) {
-      const sep = document.createElement('div');
-      sep.className = 'chat-date-separator';
-      sep.dataset.dateKey = dateKey;
-      sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
-      feed.appendChild(sep);
+    if (parsedContent && parsedContent.type === 'audio') {
+      const audioEl = row.querySelector('audio');
+      if (audioEl) {
+        setupAudioPlayer(audioEl.id);
+      }
     }
+
+    return row;
   }
 
-  const row = createMessageRowElement(msg, isSos);
-  if (!row) return;
+  function prependOlderMessagesToFeed(olderMsgs) {
+    const feed = document.getElementById('messages-feed');
+    if (!feed || !olderMsgs || olderMsgs.length === 0) return;
 
-  const parsedContent = typeof msg.content === 'object' ? msg.content : null;
-  if (parsedContent && parsedContent.type === 'image') {
-    const imgEl = row.querySelector('.chat-image-card img');
-    if (imgEl) {
-      imgEl.addEventListener('load', () => {
-        const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-        if (autoScroll || distFromBottom < 60) {
-          scrollToBottom(false);
+    const previousScrollHeight = feed.scrollHeight;
+    const previousScrollTop = feed.scrollTop;
+    const prevBehavior = feed.style.scrollBehavior;
+    feed.style.scrollBehavior = 'auto';
+
+    const fragment = document.createDocumentFragment();
+    let lastDateKey = null;
+
+    olderMsgs.forEach(msg => {
+      const dateKey = formatMessageDateGroup(msg.timestamp);
+      if (dateKey && dateKey !== lastDateKey) {
+        const sep = document.createElement('div');
+        sep.className = 'chat-date-separator';
+        sep.dataset.dateKey = dateKey;
+        sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
+        fragment.appendChild(sep);
+        lastDateKey = dateKey;
+      }
+      const row = createMessageRowElement(msg, false);
+      if (row) {
+        fragment.appendChild(row);
+        attachLinkPreviews(row);
+      }
+    });
+
+    feed.insertBefore(fragment, feed.firstChild);
+
+    // Maintain precise scroll position immediately
+    const newScrollHeight = feed.scrollHeight;
+    const heightDifference = newScrollHeight - previousScrollHeight;
+    feed.scrollTop = previousScrollTop + heightDifference;
+
+    requestAnimationFrame(() => {
+      feed.style.scrollBehavior = prevBehavior || '';
+    });
+  }
+
+  // RAM & VRAM Pruning Engine (Guarantees stability on 4GB / Older phones like Samsung Galaxy S9)
+  const MAX_FEED_DOM_MESSAGES = 70;
+  const PRUNE_BATCH_SIZE = 15;
+
+  function pruneFeedDomIfNeeded() {
+    const feed = document.getElementById('messages-feed');
+    if (!feed) return;
+
+    const messageRows = feed.querySelectorAll('.message-row');
+    if (messageRows.length <= MAX_FEED_DOM_MESSAGES) return;
+
+    // Only prune from the top if user is reading near the bottom of the feed (within 700px)
+    const isNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 700;
+    if (!isNearBottom) return;
+
+    const countToRemove = Math.min(PRUNE_BATCH_SIZE, messageRows.length - (MAX_FEED_DOM_MESSAGES - 10));
+    for (let i = 0; i < countToRemove; i++) {
+      const row = messageRows[i];
+      if (row && row.parentNode === feed) {
+        // 1. Immediately pause and release media decoders/buffers to free RAM & VRAM
+        row.querySelectorAll('audio, video').forEach(media => {
+          try {
+            media.pause();
+            media.removeAttribute('src');
+            media.load();
+          } catch (e) { }
+        });
+        row.querySelectorAll('img').forEach(img => {
+          try { img.src = ''; } catch (e) { }
+        });
+        feed.removeChild(row);
+      }
+    }
+
+    // 2. Clean up any orphaned date separators at the top of the feed
+    const firstChild = feed.firstElementChild;
+    if (firstChild && firstChild.classList.contains('chat-date-separator')) {
+      const nextElem = firstChild.nextElementSibling;
+      if (!nextElem || nextElem.classList.contains('chat-date-separator')) {
+        feed.removeChild(firstChild);
+      }
+    }
+
+    // 3. Update pagination pointer so scrolling up seamlessly fetches older messages
+    const newTopRow = feed.querySelector('.message-row');
+    if (newTopRow && newTopRow.dataset.timestamp) {
+      if (state.activeTab === 'salons' && state.activeSalon) {
+        if (state.salonPagination && state.salonPagination[state.activeSalon.id]) {
+          state.salonPagination[state.activeSalon.id].hasMore = true;
+          state.salonPagination[state.activeSalon.id].oldestTimestamp = newTopRow.dataset.timestamp;
         }
-      }, { once: true });
+      } else if (state.activeContact) {
+        if (state.feedPagination && state.feedPagination[state.activeContact.id]) {
+          state.feedPagination[state.activeContact.id].hasMore = true;
+          state.feedPagination[state.activeContact.id].oldestTimestamp = newTopRow.dataset.timestamp;
+        }
+      }
     }
   }
 
-  feed.appendChild(row);
-  attachLinkPreviews(row);
+  function appendMessageToFeed(msg, isSos = false, autoScroll = true, insertDateSep = true) {
+    const feed = document.getElementById('messages-feed');
+    if (!feed) return;
 
-  // Auto-prune top messages if feed exceeds safe memory threshold
-  pruneFeedDomIfNeeded();
+    if (insertDateSep) {
+      const dateKey = formatMessageDateGroup(msg.timestamp);
+      const dateSeps = feed.querySelectorAll('.chat-date-separator');
+      const lastDateKey = dateSeps.length > 0 ? dateSeps[dateSeps.length - 1].dataset.dateKey : null;
+      if (dateKey && dateKey !== lastDateKey) {
+        const sep = document.createElement('div');
+        sep.className = 'chat-date-separator';
+        sep.dataset.dateKey = dateKey;
+        sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
+        feed.appendChild(sep);
+      }
+    }
 
-  if (autoScroll) {
-    scrollToBottom(false);
-    requestAnimationFrame(() => scrollToBottom(false));
-    setTimeout(() => scrollToBottom(false), 50);
-  }
-}
+    const row = createMessageRowElement(msg, isSos);
+    if (!row) return;
 
-function generateWaveformBars(seedStr, count = 28) {
-  let hash = 0;
-  const str = String(seedStr || 'audio');
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
-  }
-  const bars = [];
-  for (let i = 0; i < count; i++) {
-    const angle = i * 0.48 + (Math.abs(hash) % 13);
-    const wave1 = Math.sin(angle) * 0.5 + 0.5;
-    const wave2 = Math.cos(i * 0.95 + (Math.abs(hash) % 7)) * 0.5 + 0.5;
-    const combined = wave1 * 0.65 + wave2 * 0.35;
-    const bell = Math.sin((i / (count - 1)) * Math.PI);
-    const height = Math.round(5 + combined * 15 * (0.35 + bell * 0.65));
-    const finalH = Math.max(5, Math.min(22, height));
-    bars.push(`<span class="v-bar" style="height:${finalH}px;"></span>`);
-  }
-  return bars.join('');
-}
+    const parsedContent = typeof msg.content === 'object' ? msg.content : null;
+    if (parsedContent && parsedContent.type === 'image') {
+      const imgEl = row.querySelector('.chat-image-card img');
+      if (imgEl) {
+        imgEl.addEventListener('load', () => {
+          const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+          if (autoScroll || distFromBottom < 60) {
+            scrollToBottom(false);
+          }
+        }, { once: true });
+      }
+    }
 
-function formatDuration(sec) {
-  if (!sec || isNaN(sec) || !isFinite(sec)) return '0:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s < 10 ? '0' : ''}${s}`;
-}
+    feed.appendChild(row);
+    attachLinkPreviews(row);
 
-function setupAudioPlayer(audioId) {
-  const audio = document.getElementById(audioId);
-  const fill = document.getElementById('fill_' + audioId);
-  const timeEl = document.getElementById('time_' + audioId);
-  const playIcon = document.getElementById('icon_play_' + audioId);
-  const pauseIcon = document.getElementById('icon_pause_' + audioId);
+    // Auto-prune top messages if feed exceeds safe memory threshold
+    pruneFeedDomIfNeeded();
 
-  if (!audio) return;
-
-  const box = document.getElementById('box_' + audioId);
-  if (box) {
-    const container = box.querySelector('.voice-progress-container');
-    if (container && window.initVoiceScrubber) {
-      window.initVoiceScrubber(container, audioId);
+    if (autoScroll) {
+      scrollToBottom(false);
+      requestAnimationFrame(() => scrollToBottom(false));
+      setTimeout(() => scrollToBottom(false), 50);
     }
   }
 
-  const updateDuration = () => {
-    if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
-      if (timeEl && audio.paused && (!audio.currentTime || audio.currentTime === 0)) {
+  function generateWaveformBars(seedStr, count = 28) {
+    let hash = 0;
+    const str = String(seedStr || 'audio');
+    for (let i = 0; i < str.length; i++) {
+      hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
+    }
+    const bars = [];
+    for (let i = 0; i < count; i++) {
+      const angle = i * 0.48 + (Math.abs(hash) % 13);
+      const wave1 = Math.sin(angle) * 0.5 + 0.5;
+      const wave2 = Math.cos(i * 0.95 + (Math.abs(hash) % 7)) * 0.5 + 0.5;
+      const combined = wave1 * 0.65 + wave2 * 0.35;
+      const bell = Math.sin((i / (count - 1)) * Math.PI);
+      const height = Math.round(5 + combined * 15 * (0.35 + bell * 0.65));
+      const finalH = Math.max(5, Math.min(22, height));
+      bars.push(`<span class="v-bar" style="height:${finalH}px;"></span>`);
+    }
+    return bars.join('');
+  }
+
+  function formatDuration(sec) {
+    if (!sec || isNaN(sec) || !isFinite(sec)) return '0:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+
+  function setupAudioPlayer(audioId) {
+    const audio = document.getElementById(audioId);
+    const fill = document.getElementById('fill_' + audioId);
+    const timeEl = document.getElementById('time_' + audioId);
+    const playIcon = document.getElementById('icon_play_' + audioId);
+    const pauseIcon = document.getElementById('icon_pause_' + audioId);
+
+    if (!audio) return;
+
+    const box = document.getElementById('box_' + audioId);
+    if (box) {
+      const container = box.querySelector('.voice-progress-container');
+      if (container && window.initVoiceScrubber) {
+        window.initVoiceScrubber(container, audioId);
+      }
+    }
+
+    const updateDuration = () => {
+      if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
+        if (timeEl && audio.paused && (!audio.currentTime || audio.currentTime === 0)) {
+          timeEl.textContent = formatDuration(audio.duration);
+        }
+      }
+    };
+
+    audio.addEventListener('loadedmetadata', updateDuration);
+    audio.addEventListener('durationchange', updateDuration);
+
+    audio.addEventListener('timeupdate', () => {
+      if (audio.duration && isFinite(audio.duration)) {
+        const pct = (audio.currentTime / audio.duration) * 100;
+        if (fill) fill.style.width = pct + '%';
+        if (timeEl) timeEl.textContent = formatDuration(audio.currentTime);
+      }
+    });
+
+    audio.addEventListener('ended', () => {
+      if (playIcon) playIcon.style.display = 'block';
+      if (pauseIcon) pauseIcon.style.display = 'none';
+      if (fill) fill.style.width = '0%';
+      if (timeEl && audio.duration && isFinite(audio.duration)) {
         timeEl.textContent = formatDuration(audio.duration);
       }
+    });
+  }
+
+  let globalAudioCtx = null;
+  let currentBufferSource = null;
+
+  window.handleChatLinkClick = function (event, linkEl) {
+    if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+      if (event) { event.preventDefault(); event.stopPropagation(); }
+      return;
+    }
+    if (event) event.stopPropagation();
+    const url = typeof linkEl === 'string' ? linkEl : (linkEl.dataset ? linkEl.dataset.url : linkEl.getAttribute('href'));
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   };
 
-  audio.addEventListener('loadedmetadata', updateDuration);
-  audio.addEventListener('durationchange', updateDuration);
-
-  audio.addEventListener('timeupdate', () => {
-    if (audio.duration && isFinite(audio.duration)) {
-      const pct = (audio.currentTime / audio.duration) * 100;
-      if (fill) fill.style.width = pct + '%';
-      if (timeEl) timeEl.textContent = formatDuration(audio.currentTime);
+  window.handleFileCardClick = function (event, cardEl) {
+    if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+      if (event) { event.preventDefault(); event.stopPropagation(); }
+      return;
     }
-  });
-
-  audio.addEventListener('ended', () => {
-    if (playIcon) playIcon.style.display = 'block';
-    if (pauseIcon) pauseIcon.style.display = 'none';
-    if (fill) fill.style.width = '0%';
-    if (timeEl && audio.duration && isFinite(audio.duration)) {
-      timeEl.textContent = formatDuration(audio.duration);
-    }
-  });
-}
-
-let globalAudioCtx = null;
-let currentBufferSource = null;
-
-window.handleChatLinkClick = function (event, linkEl) {
-  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
-    if (event) { event.preventDefault(); event.stopPropagation(); }
-    return;
-  }
-  if (event) event.stopPropagation();
-  const url = typeof linkEl === 'string' ? linkEl : (linkEl.dataset ? linkEl.dataset.url : linkEl.getAttribute('href'));
-  if (url) {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-};
-
-window.handleFileCardClick = function (event, cardEl) {
-  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
-    if (event) { event.preventDefault(); event.stopPropagation(); }
-    return;
-  }
-  const url = cardEl.dataset.url;
-  const fn = cardEl.dataset.fn || 'Document';
-  if (!url) return;
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fn;
-  a.target = '_blank';
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-};
-
-window.handleMediaDownload = function (event, btnEl) {
-  if (event) event.stopPropagation();
-  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
-    return;
-  }
-  const parentCard = btnEl.closest('.chat-file-card') || btnEl.closest('.chat-image-card') || btnEl.closest('.chat-video-card');
-  const url = (parentCard && parentCard.dataset.url) || (btnEl.parentElement && btnEl.parentElement.href) || (btnEl.dataset && btnEl.dataset.url);
-  const fn = (parentCard && parentCard.dataset.fn) || 'Fichier';
-  if (url) {
+    const url = cardEl.dataset.url;
+    const fn = cardEl.dataset.fn || 'Document';
+    if (!url) return;
     const a = document.createElement('a');
     a.href = url;
     a.download = fn;
@@ -10823,486 +11049,505 @@ window.handleMediaDownload = function (event, btnEl) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-  }
-  if (btnEl) {
-    btnEl.classList.add('downloaded');
-    const span = btnEl.querySelector('span');
-    if (span) span.textContent = 'Téléchargé';
-    setTimeout(() => {
-      btnEl.style.opacity = '0.35';
-      btnEl.style.pointerEvents = 'none';
-    }, 1500);
-  }
-};
+  };
 
-window.toggleAudioPlay = async function (audioId) {
-  const audio = document.getElementById(audioId);
-  const playIcon = document.getElementById('icon_play_' + audioId);
-  const pauseIcon = document.getElementById('icon_pause_' + audioId);
-
-  if (!audio) return;
-
-  if (audio.paused) {
-    // Reset currentTime if audio ended or reached near end to allow seamless replay on mobile WebKit/Chrome
-    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
-    if (audio.ended || (dur > 0 && audio.currentTime >= dur - 0.1)) {
-      try { audio.currentTime = 0; } catch (e) { }
-    }
-
-    // Pause any other playing audios and reset their icons
-    document.querySelectorAll('audio').forEach(a => {
-      if (a !== audio && !a.paused) {
-        a.pause();
-        clearInterval(a._progressInterval);
-        const otherId = a.id;
-        const otherPlay = document.getElementById('icon_play_' + otherId);
-        const otherPause = document.getElementById('icon_pause_' + otherId);
-        if (otherPlay) otherPlay.style.display = 'block';
-        if (otherPause) otherPause.style.display = 'none';
-      }
-    });
-
-    try {
-      if (audio.error || !audio.currentSrc || (typeof HTMLMediaElement !== 'undefined' && audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE)) {
-        audio.load();
-      }
-      await audio.play();
-      if (playIcon) playIcon.style.display = 'none';
-      if (pauseIcon) pauseIcon.style.display = 'block';
-
-      // Start high-frequency smooth progress update
-      clearInterval(audio._progressInterval);
-      audio._progressInterval = setInterval(() => {
-        if (audio.paused || audio.ended) {
-          clearInterval(audio._progressInterval);
-          return;
-        }
-        updateAudioProgress(audioId);
-      }, 80);
-    } catch (err) {
-      if (err.name === 'NotSupportedError' || audio.error) {
-        try {
-          const audioUrl = audio.currentSrc || audio.src;
-          if (audioUrl && !audio._blobFallbackAttempted) {
-            audio._blobFallbackAttempted = true;
-            console.log('[+] Attempting Blob fallback playback for:', audioUrl);
-            const res = await fetch(audioUrl);
-            const arrayBuf = await res.arrayBuffer();
-            let u8 = new Uint8Array(arrayBuf);
-            if (u8[0] === 0x1a && u8[1] === 0x1a && u8[2] === 0x45 && u8[3] === 0xdf) {
-              u8 = u8.subarray(1);
-            }
-            const mime = audioUrl.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
-            const fixedBlob = new Blob([u8], { type: mime });
-            const blobUrl = URL.createObjectURL(fixedBlob);
-            audio.src = blobUrl;
-            audio.load();
-            await audio.play();
-            if (playIcon) playIcon.style.display = 'none';
-            if (pauseIcon) pauseIcon.style.display = 'block';
-
-            clearInterval(audio._progressInterval);
-            audio._progressInterval = setInterval(() => {
-              if (audio.paused || audio.ended) {
-                clearInterval(audio._progressInterval);
-                return;
-              }
-              updateAudioProgress(audioId);
-            }, 80);
-            return;
-          }
-        } catch (fallbackErr) {
-          console.warn('Audio fallback playback error:', fallbackErr);
-        }
-      }
-      console.warn('Native HTML5 audio playback error:', err);
-    }
-  } else {
-    audio.pause();
-    clearInterval(audio._progressInterval);
-    if (playIcon) playIcon.style.display = 'block';
-    if (pauseIcon) pauseIcon.style.display = 'none';
-  }
-};
-
-window.updateAudioProgress = function (audioId) {
-  const audio = document.getElementById(audioId);
-  const thumb = document.getElementById('thumb_' + audioId);
-  const timeEl = document.getElementById('time_' + audioId);
-  const wave = document.getElementById('wave_' + audioId);
-  if (!audio) return;
-
-  // Resolve duration handling Android / Chromium WebM Infinity issue
-  let dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
-  if (!dur || !isFinite(dur) || dur <= 0) {
-    if (audio.currentTime > 0) {
-      dur = Math.max(audio.currentTime, 1);
-    } else {
+  window.handleMediaDownload = function (event, btnEl) {
+    if (event) event.stopPropagation();
+    if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       return;
     }
-  }
+    const parentCard = btnEl.closest('.chat-file-card') || btnEl.closest('.chat-image-card') || btnEl.closest('.chat-video-card');
+    const url = (parentCard && parentCard.dataset.url) || (btnEl.parentElement && btnEl.parentElement.href) || (btnEl.dataset && btnEl.dataset.url);
+    const fn = (parentCard && parentCard.dataset.fn) || 'Fichier';
+    if (url) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fn;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    if (btnEl) {
+      btnEl.classList.add('downloaded');
+      const span = btnEl.querySelector('span');
+      if (span) span.textContent = 'Téléchargé';
+      setTimeout(() => {
+        btnEl.style.opacity = '0.35';
+        btnEl.style.pointerEvents = 'none';
+      }, 1500);
+    }
+  };
 
-  const curTime = audio.currentTime || 0;
-  const pct = Math.min(100, Math.max(0, (curTime / dur) * 100));
+  window.toggleAudioPlay = async function (audioId) {
+    const audio = document.getElementById(audioId);
+    const playIcon = document.getElementById('icon_play_' + audioId);
+    const pauseIcon = document.getElementById('icon_pause_' + audioId);
 
-  if (wave) {
-    const bars = wave.children;
-    const activeCount = Math.round((pct / 100) * bars.length);
-    for (let i = 0; i < bars.length; i++) {
-      if (i < activeCount) {
-        bars[i].classList.add('played');
+    if (!audio) return;
+
+    if (audio.paused) {
+      // Reset currentTime if audio ended or reached near end to allow seamless replay on mobile WebKit/Chrome
+      const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
+      if (audio.ended || (dur > 0 && audio.currentTime >= dur - 0.1)) {
+        try { audio.currentTime = 0; } catch (e) { }
+      }
+
+      // Pause any other playing audios and reset their icons
+      document.querySelectorAll('audio').forEach(a => {
+        if (a !== audio && !a.paused) {
+          a.pause();
+          clearInterval(a._progressInterval);
+          const otherId = a.id;
+          const otherPlay = document.getElementById('icon_play_' + otherId);
+          const otherPause = document.getElementById('icon_pause_' + otherId);
+          if (otherPlay) otherPlay.style.display = 'block';
+          if (otherPause) otherPause.style.display = 'none';
+        }
+      });
+
+      try {
+        if (audio.error || !audio.currentSrc || (typeof HTMLMediaElement !== 'undefined' && audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE)) {
+          audio.load();
+        }
+        await audio.play();
+        if (playIcon) playIcon.style.display = 'none';
+        if (pauseIcon) pauseIcon.style.display = 'block';
+
+        // Start high-frequency smooth progress update
+        clearInterval(audio._progressInterval);
+        audio._progressInterval = setInterval(() => {
+          if (audio.paused || audio.ended) {
+            clearInterval(audio._progressInterval);
+            return;
+          }
+          updateAudioProgress(audioId);
+        }, 80);
+      } catch (err) {
+        if (err.name === 'NotSupportedError' || audio.error) {
+          try {
+            const audioUrl = audio.currentSrc || audio.src;
+            if (audioUrl && !audio._blobFallbackAttempted) {
+              audio._blobFallbackAttempted = true;
+              console.log('[+] Attempting Blob fallback playback for:', audioUrl);
+              const res = await fetch(audioUrl);
+              const arrayBuf = await res.arrayBuffer();
+              let u8 = new Uint8Array(arrayBuf);
+              if (u8[0] === 0x1a && u8[1] === 0x1a && u8[2] === 0x45 && u8[3] === 0xdf) {
+                u8 = u8.subarray(1);
+              }
+              const mime = audioUrl.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
+              const fixedBlob = new Blob([u8], { type: mime });
+              const blobUrl = URL.createObjectURL(fixedBlob);
+              audio.src = blobUrl;
+              audio.load();
+              await audio.play();
+              if (playIcon) playIcon.style.display = 'none';
+              if (pauseIcon) pauseIcon.style.display = 'block';
+
+              clearInterval(audio._progressInterval);
+              audio._progressInterval = setInterval(() => {
+                if (audio.paused || audio.ended) {
+                  clearInterval(audio._progressInterval);
+                  return;
+                }
+                updateAudioProgress(audioId);
+              }, 80);
+              return;
+            }
+          } catch (fallbackErr) {
+            console.warn('Audio fallback playback error:', fallbackErr);
+          }
+        }
+        console.warn('Native HTML5 audio playback error:', err);
+      }
+    } else {
+      audio.pause();
+      clearInterval(audio._progressInterval);
+      if (playIcon) playIcon.style.display = 'block';
+      if (pauseIcon) pauseIcon.style.display = 'none';
+    }
+  };
+
+  window.updateAudioProgress = function (audioId) {
+    const audio = document.getElementById(audioId);
+    const thumb = document.getElementById('thumb_' + audioId);
+    const timeEl = document.getElementById('time_' + audioId);
+    const wave = document.getElementById('wave_' + audioId);
+    if (!audio) return;
+
+    // Resolve duration handling Android / Chromium WebM Infinity issue
+    let dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
+    if (!dur || !isFinite(dur) || dur <= 0) {
+      if (audio.currentTime > 0) {
+        dur = Math.max(audio.currentTime, 1);
       } else {
+        return;
+      }
+    }
+
+    const curTime = audio.currentTime || 0;
+    const pct = Math.min(100, Math.max(0, (curTime / dur) * 100));
+
+    if (wave) {
+      const bars = wave.children;
+      const activeCount = Math.round((pct / 100) * bars.length);
+      for (let i = 0; i < bars.length; i++) {
+        if (i < activeCount) {
+          bars[i].classList.add('played');
+        } else {
+          bars[i].classList.remove('played');
+        }
+      }
+    }
+
+    if (thumb) thumb.style.left = pct + '%';
+    if (timeEl) {
+      const curStr = formatDuration(curTime);
+      const totStr = formatDuration(dur);
+      timeEl.textContent = `${curStr} / ${totStr}`;
+    }
+  };
+
+  window.resetAudioPlayback = function (audioId) {
+    const audio = document.getElementById(audioId);
+    const playIcon = document.getElementById('icon_play_' + audioId);
+    const pauseIcon = document.getElementById('icon_pause_' + audioId);
+    const thumb = document.getElementById('thumb_' + audioId);
+    const timeEl = document.getElementById('time_' + audioId);
+    const wave = document.getElementById('wave_' + audioId);
+
+    if (audio) {
+      clearInterval(audio._progressInterval);
+      try { audio.currentTime = 0; } catch (e) { }
+      if (audio.src && audio.src.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(audio.src);
+        } catch (e) { }
+      }
+    }
+
+    if (playIcon) playIcon.style.display = 'block';
+    if (pauseIcon) pauseIcon.style.display = 'none';
+
+    if (wave) {
+      const bars = wave.children;
+      for (let i = 0; i < bars.length; i++) {
         bars[i].classList.remove('played');
       }
     }
-  }
 
-  if (thumb) thumb.style.left = pct + '%';
-  if (timeEl) {
-    const curStr = formatDuration(curTime);
-    const totStr = formatDuration(dur);
-    timeEl.textContent = `${curStr} / ${totStr}`;
-  }
-};
-
-window.resetAudioPlayback = function (audioId) {
-  const audio = document.getElementById(audioId);
-  const playIcon = document.getElementById('icon_play_' + audioId);
-  const pauseIcon = document.getElementById('icon_pause_' + audioId);
-  const thumb = document.getElementById('thumb_' + audioId);
-  const timeEl = document.getElementById('time_' + audioId);
-  const wave = document.getElementById('wave_' + audioId);
-
-  if (audio) {
-    clearInterval(audio._progressInterval);
-    try { audio.currentTime = 0; } catch (e) { }
-    if (audio.src && audio.src.startsWith('blob:')) {
-      try {
-        URL.revokeObjectURL(audio.src);
-      } catch (e) { }
+    if (thumb) thumb.style.left = '0%';
+    if (audio && timeEl) {
+      const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
+      if (dur > 0) {
+        timeEl.textContent = `0:00 / ${formatDuration(dur)}`;
+      }
     }
-  }
+  };
 
-  if (playIcon) playIcon.style.display = 'block';
-  if (pauseIcon) pauseIcon.style.display = 'none';
-
-  if (wave) {
-    const bars = wave.children;
-    for (let i = 0; i < bars.length; i++) {
-      bars[i].classList.remove('played');
-    }
-  }
-
-  if (thumb) thumb.style.left = '0%';
-  if (audio && timeEl) {
-    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
-    if (dur > 0) {
-      timeEl.textContent = `0:00 / ${formatDuration(dur)}`;
-    }
-  }
-};
-
-window.cycleAudioSpeed = function (audioId) {
-  const audio = document.getElementById(audioId);
-  const speedBtn = document.getElementById('speed_' + audioId);
-  if (!audio || !speedBtn) return;
-
-  let currentRate = audio.playbackRate || 1.0;
-  let nextRate = 1.0;
-  if (currentRate === 1.0) nextRate = 1.5;
-  else if (currentRate === 1.5) nextRate = 2.0;
-  else nextRate = 1.0;
-
-  audio.playbackRate = nextRate;
-  speedBtn.textContent = `${nextRate}x`;
-  if (nextRate > 1.0) {
-    speedBtn.classList.add('active-speed');
-  } else {
-    speedBtn.classList.remove('active-speed');
-  }
-};
-
-window.initVoiceScrubber = function (container, audioId) {
-  if (!container || container._scrubberAttached) return;
-  container._scrubberAttached = true;
-  let isDragging = false;
-
-  const doSeek = (e) => {
+  window.cycleAudioSpeed = function (audioId) {
     const audio = document.getElementById(audioId);
-    const wave = container.querySelector('.voice-waveform-track') || container.querySelector('.voice-progress-bar');
+    const speedBtn = document.getElementById('speed_' + audioId);
+    if (!audio || !speedBtn) return;
+
+    let currentRate = audio.playbackRate || 1.0;
+    let nextRate = 1.0;
+    if (currentRate === 1.0) nextRate = 1.5;
+    else if (currentRate === 1.5) nextRate = 2.0;
+    else nextRate = 1.0;
+
+    audio.playbackRate = nextRate;
+    speedBtn.textContent = `${nextRate}x`;
+    if (nextRate > 1.0) {
+      speedBtn.classList.add('active-speed');
+    } else {
+      speedBtn.classList.remove('active-speed');
+    }
+  };
+
+  window.initVoiceScrubber = function (container, audioId) {
+    if (!container || container._scrubberAttached) return;
+    container._scrubberAttached = true;
+    let isDragging = false;
+
+    const doSeek = (e) => {
+      const audio = document.getElementById(audioId);
+      const wave = container.querySelector('.voice-waveform-track') || container.querySelector('.voice-progress-bar');
+      if (!audio || !wave) return;
+      const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
+      if (!dur || !isFinite(dur) || dur <= 0) return;
+
+      const rect = wave.getBoundingClientRect();
+      const clientX = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+      const clickX = clientX - rect.left;
+      const pct = Math.max(0, Math.min(1, clickX / rect.width));
+      audio.currentTime = pct * dur;
+      updateAudioProgress(audioId);
+    };
+
+    container.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      isDragging = true;
+      container.classList.add('is-scrubbing');
+      try { container.setPointerCapture(e.pointerId); } catch (err) { }
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { } }
+      doSeek(e);
+    });
+
+    container.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      doSeek(e);
+    });
+
+    const stopDragging = (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      container.classList.remove('is-scrubbing');
+      try { if (e && e.pointerId) container.releasePointerCapture(e.pointerId); } catch (err) { }
+      if (navigator.vibrate) { try { navigator.vibrate(5); } catch (err) { } }
+    };
+
+    container.addEventListener('pointerup', stopDragging);
+    container.addEventListener('pointercancel', stopDragging);
+  };
+
+  window.seekAudio = function (event, audioId) {
+    const audio = document.getElementById(audioId);
+    const container = event.currentTarget;
+    const wave = container ? (container.querySelector('.voice-waveform-track') || container.querySelector('.voice-progress-bar')) : null;
     if (!audio || !wave) return;
+
     const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
     if (!dur || !isFinite(dur) || dur <= 0) return;
 
     const rect = wave.getBoundingClientRect();
-    const clientX = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
-    const clickX = clientX - rect.left;
+    const clickX = event.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, clickX / rect.width));
     audio.currentTime = pct * dur;
     updateAudioProgress(audioId);
   };
 
-  container.addEventListener('pointerdown', (e) => {
-    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-    isDragging = true;
-    container.classList.add('is-scrubbing');
-    try { container.setPointerCapture(e.pointerId); } catch (err) { }
-    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { } }
-    doSeek(e);
-  });
-
-  container.addEventListener('pointermove', (e) => {
-    if (!isDragging) return;
-    doSeek(e);
-  });
-
-  const stopDragging = (e) => {
-    if (!isDragging) return;
-    isDragging = false;
-    container.classList.remove('is-scrubbing');
-    try { if (e && e.pointerId) container.releasePointerCapture(e.pointerId); } catch (err) { }
-    if (navigator.vibrate) { try { navigator.vibrate(5); } catch (err) { } }
+  window.openLightbox = function (url, fileName = '') {
+    if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+      return;
+    }
+    const lightbox = document.getElementById('image-lightbox');
+    const img = document.getElementById('lightbox-img');
+    const downloadBtn = document.getElementById('btn-download-lightbox');
+    if (lightbox && img) {
+      img.src = url;
+      if (downloadBtn) {
+        downloadBtn.href = url;
+        downloadBtn.download = fileName || 'image_' + Date.now();
+      }
+      lightbox.style.display = 'flex';
+    }
   };
 
-  container.addEventListener('pointerup', stopDragging);
-  container.addEventListener('pointercancel', stopDragging);
-};
+  async function sendMessage(contentPayload) {
+    if (state.editingMessage) {
+      const editMsgId = state.editingMessage.id;
+      let textToEdit = typeof contentPayload === 'string' ? contentPayload : (contentPayload && contentPayload.text ? contentPayload.text : '');
+      if (textToEdit && textToEdit.trim()) {
+        const cleanText = textToEdit.trim();
 
-window.seekAudio = function (event, audioId) {
-  const audio = document.getElementById(audioId);
-  const container = event.currentTarget;
-  const wave = container ? (container.querySelector('.voice-waveform-track') || container.querySelector('.voice-progress-bar')) : null;
-  if (!audio || !wave) return;
+        // 1. Instant local optimistic update for UI and IndexedDB
+        if (window.applyMessageEditLocally) {
+          window.applyMessageEditLocally(editMsgId, cleanText, 1, new Date().toISOString());
+        }
 
-  const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
-  if (!dur || !isFinite(dur) || dur <= 0) return;
+        // 2. Realtime Socket emit
+        if (state.socket && state.socket.connected) {
+          state.socket.emit('edit_message', {
+            messageId: editMsgId,
+            newContent: cleanText
+          });
+        }
 
-  const rect = wave.getBoundingClientRect();
-  const clickX = event.clientX - rect.left;
-  const pct = Math.max(0, Math.min(1, clickX / rect.width));
-  audio.currentTime = pct * dur;
-  updateAudioProgress(audioId);
-};
-
-window.openLightbox = function (url, fileName = '') {
-  if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
-    return;
-  }
-  const lightbox = document.getElementById('image-lightbox');
-  const img = document.getElementById('lightbox-img');
-  const downloadBtn = document.getElementById('btn-download-lightbox');
-  if (lightbox && img) {
-    img.src = url;
-    if (downloadBtn) {
-      downloadBtn.href = url;
-      downloadBtn.download = fileName || 'image_' + Date.now();
+        // 3. Fallback REST API request (resilience for PWA/mobile reconnects)
+        authFetch(`/api/messages/${encodeURIComponent(editMsgId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ newContent: cleanText })
+        }).catch(() => { });
+      }
+      state.preEditDraftText = null;
+      cancelEdit();
+      return;
     }
-    lightbox.style.display = 'flex';
-  }
-};
+    // Dismiss any existing notification for current active chat upon sending a message
+    if (state.activeContact && typeof dismissPushNotificationForChat === 'function') {
+      dismissPushNotificationForChat({ contactId: state.activeContact.id });
+    } else if (state.activeSalon && typeof dismissPushNotificationForChat === 'function') {
+      dismissPushNotificationForChat({ salonId: state.activeSalon.id });
+    }
 
-async function sendMessage(contentPayload) {
-  if (state.editingMessage) {
-    const editMsgId = state.editingMessage.id;
-    let textToEdit = typeof contentPayload === 'string' ? contentPayload : (contentPayload && contentPayload.text ? contentPayload.text : '');
-    if (textToEdit && textToEdit.trim()) {
-      const cleanText = textToEdit.trim();
-
-      // 1. Instant local optimistic update for UI and IndexedDB
-      if (window.applyMessageEditLocally) {
-        window.applyMessageEditLocally(editMsgId, cleanText, 1, new Date().toISOString());
+    if (state.activeContact) {
+      const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+      let replyData = null;
+      if (state.replyingTo) {
+        replyData = { ...state.replyingTo };
+        cancelReply();
       }
 
-      // 2. Realtime Socket emit
-      if (state.socket && state.socket.connected) {
-        state.socket.emit('edit_message', {
-          messageId: editMsgId,
-          newContent: cleanText
+      let finalContent = contentPayload;
+      if (typeof contentPayload === 'string') {
+        finalContent = { type: 'text', text: contentPayload };
+      } else if (typeof contentPayload === 'object' && contentPayload !== null) {
+        finalContent = { ...contentPayload };
+      }
+      if (replyData) {
+        finalContent.replyTo = replyData;
+      }
+
+      const isConnected = state.socket && state.socket.connected;
+
+      const msgPayload = {
+        id: msgId,
+        senderId: state.user.id,
+        senderName: state.user.displayName || state.user.username,
+        receiverId: state.activeContact.id,
+        content: finalContent,
+        replyTo: replyData,
+        status: isConnected ? 'sent' : 'pending',
+        timestamp: new Date().toISOString()
+      };
+
+      if (window.digiStore) {
+        await window.digiStore.saveMessage(msgPayload).catch(() => { });
+      }
+
+      if (isConnected) {
+        state.socket.emit('private_message', msgPayload);
+      } else {
+        console.warn('[!] Socket offline. Storing in outbox & attempting Dual-Transport HTTP fallback:', msgId);
+        if (window.digiStore) {
+          await window.digiStore.addToOutbox(msgPayload).catch(() => { });
+        }
+        if ('serviceWorker' in navigator && 'SyncManager' in window) {
+          navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
+        }
+
+        // Dual-Transport: Immediate HTTP REST fallback (bypasses mobile carrier WebSocket blocks)
+        authFetch('/api/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(msgPayload)
+        }).then(async (res) => {
+          if (res && res.ok) {
+            console.log('[+] Private message delivered via HTTP fallback:', msgId);
+            msgPayload.status = 'sent';
+            if (window.digiStore) {
+              await window.digiStore.saveMessage(msgPayload).catch(() => { });
+              await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => { });
+            }
+            markMessageAsSentInUI(msgPayload.id);
+          }
+        }).catch((err) => {
+          console.warn('[-] HTTP fallback send failed, queued for retry:', err);
         });
       }
 
-      // 3. Fallback REST API request (resilience for PWA/mobile reconnects)
-      authFetch(`/api/messages/${encodeURIComponent(editMsgId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newContent: cleanText })
-      }).catch(() => { });
-    }
-    state.preEditDraftText = null;
-    cancelEdit();
-    return;
-  }
-  // Dismiss any existing notification for current active chat upon sending a message
-  if (state.activeContact && typeof dismissPushNotificationForChat === 'function') {
-    dismissPushNotificationForChat({ contactId: state.activeContact.id });
-  } else if (state.activeSalon && typeof dismissPushNotificationForChat === 'function') {
-    dismissPushNotificationForChat({ salonId: state.activeSalon.id });
-  }
-
-  if (state.activeContact) {
-    const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-    let replyData = null;
-    if (state.replyingTo) {
-      replyData = { ...state.replyingTo };
-      cancelReply();
-    }
-
-    let finalContent = contentPayload;
-    if (typeof contentPayload === 'string') {
-      finalContent = { type: 'text', text: contentPayload };
-    } else if (typeof contentPayload === 'object' && contentPayload !== null) {
-      finalContent = { ...contentPayload };
-    }
-    if (replyData) {
-      finalContent.replyTo = replyData;
-    }
-
-    const isConnected = state.socket && state.socket.connected;
-
-    const msgPayload = {
-      id: msgId,
-      senderId: state.user.id,
-      senderName: state.user.displayName || state.user.username,
-      receiverId: state.activeContact.id,
-      content: finalContent,
-      replyTo: replyData,
-      status: isConnected ? 'sent' : 'pending',
-      timestamp: new Date().toISOString()
-    };
-
-    if (window.digiStore) {
-      await window.digiStore.saveMessage(msgPayload).catch(() => { });
-    }
-
-    if (isConnected) {
-      state.socket.emit('private_message', msgPayload);
-    } else {
-      console.warn('[!] Socket offline. Storing in outbox & attempting Dual-Transport HTTP fallback:', msgId);
-      if (window.digiStore) {
-        await window.digiStore.addToOutbox(msgPayload).catch(() => { });
+      if (!state.directMessages[state.activeContact.id]) {
+        state.directMessages[state.activeContact.id] = [];
       }
-      if ('serviceWorker' in navigator && 'SyncManager' in window) {
-        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
+      state.directMessages[state.activeContact.id].push(msgPayload);
+      appendMessageToFeed(msgPayload, false, true);
+
+    } else if (state.activeSalon) {
+      const salonId = state.activeSalon.id;
+      const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+      let replyData = null;
+      if (state.replyingTo) {
+        replyData = { ...state.replyingTo };
+        cancelReply();
       }
 
-      // Dual-Transport: Immediate HTTP REST fallback (bypasses mobile carrier WebSocket blocks)
-      authFetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(msgPayload)
-      }).then(async (res) => {
-        if (res && res.ok) {
-          console.log('[+] Private message delivered via HTTP fallback:', msgId);
-          msgPayload.status = 'sent';
-          if (window.digiStore) {
-            await window.digiStore.saveMessage(msgPayload).catch(() => { });
-            await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => { });
-          }
-          markMessageAsSentInUI(msgPayload.id);
+      let finalContent = contentPayload;
+      if (typeof contentPayload === 'string') {
+        finalContent = { type: 'text', text: contentPayload };
+      } else if (typeof contentPayload === 'object' && contentPayload !== null) {
+        finalContent = { ...contentPayload };
+      }
+      if (replyData) {
+        finalContent.replyTo = replyData;
+      }
+
+      const isConnected = state.socket && state.socket.connected;
+
+      const msgPayload = {
+        id: msgId,
+        channelType: 'salon',
+        channel_type: 'salon',
+        salonId: salonId,
+        senderId: state.user.id,
+        sender_id: state.user.id,
+        senderName: state.user.displayName || state.user.username,
+        sender_name: state.user.displayName || state.user.username,
+        receiverId: salonId,
+        receiver_id: salonId,
+        content: finalContent,
+        replyTo: replyData,
+        status: isConnected ? 'sent' : 'pending',
+        timestamp: new Date().toISOString()
+      };
+
+      if (isConnected) {
+        state.socket.emit('salon_message', msgPayload);
+      } else {
+        console.warn('[!] Socket offline in Salon. Storing in outbox & attempting Dual-Transport HTTP fallback:', msgId);
+        if (window.digiStore) {
+          await window.digiStore.addToOutbox(msgPayload).catch(() => { });
         }
-      }).catch((err) => {
-        console.warn('[-] HTTP fallback send failed, queued for retry:', err);
-      });
-    }
-
-    if (!state.directMessages[state.activeContact.id]) {
-      state.directMessages[state.activeContact.id] = [];
-    }
-    state.directMessages[state.activeContact.id].push(msgPayload);
-    appendMessageToFeed(msgPayload, false, true);
-
-  } else if (state.activeSalon) {
-    const salonId = state.activeSalon.id;
-    const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-    let replyData = null;
-    if (state.replyingTo) {
-      replyData = { ...state.replyingTo };
-      cancelReply();
-    }
-
-    let finalContent = contentPayload;
-    if (typeof contentPayload === 'string') {
-      finalContent = { type: 'text', text: contentPayload };
-    } else if (typeof contentPayload === 'object' && contentPayload !== null) {
-      finalContent = { ...contentPayload };
-    }
-    if (replyData) {
-      finalContent.replyTo = replyData;
-    }
-
-    const isConnected = state.socket && state.socket.connected;
-
-    const msgPayload = {
-      id: msgId,
-      channelType: 'salon',
-      channel_type: 'salon',
-      salonId: salonId,
-      senderId: state.user.id,
-      sender_id: state.user.id,
-      senderName: state.user.displayName || state.user.username,
-      sender_name: state.user.displayName || state.user.username,
-      receiverId: salonId,
-      receiver_id: salonId,
-      content: finalContent,
-      replyTo: replyData,
-      status: isConnected ? 'sent' : 'pending',
-      timestamp: new Date().toISOString()
-    };
-
-    if (isConnected) {
-      state.socket.emit('salon_message', msgPayload);
-    } else {
-      console.warn('[!] Socket offline in Salon. Storing in outbox & attempting Dual-Transport HTTP fallback:', msgId);
-      if (window.digiStore) {
-        await window.digiStore.addToOutbox(msgPayload).catch(() => { });
-      }
-      if ('serviceWorker' in navigator && 'SyncManager' in window) {
-        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
-      }
-
-      // Dual-Transport: Immediate HTTP REST fallback
-      authFetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(msgPayload)
-      }).then(async (res) => {
-        if (res && res.ok) {
-          console.log('[+] Salon message delivered via HTTP fallback:', msgId);
-          msgPayload.status = 'sent';
-          if (window.digiStore) {
-            await window.digiStore.saveMessage(msgPayload).catch(() => { });
-            await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => { });
-          }
-          markMessageAsSentInUI(msgPayload.id);
+        if ('serviceWorker' in navigator && 'SyncManager' in window) {
+          navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
         }
-      }).catch((err) => {
-        console.warn('[-] Salon HTTP fallback send failed, queued for retry:', err);
-      });
+
+        // Dual-Transport: Immediate HTTP REST fallback
+        authFetch('/api/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(msgPayload)
+        }).then(async (res) => {
+          if (res && res.ok) {
+            console.log('[+] Salon message delivered via HTTP fallback:', msgId);
+            msgPayload.status = 'sent';
+            if (window.digiStore) {
+              await window.digiStore.saveMessage(msgPayload).catch(() => { });
+              await window.digiStore.removeFromOutbox(msgPayload.id).catch(() => { });
+            }
+            markMessageAsSentInUI(msgPayload.id);
+          }
+        }).catch((err) => {
+          console.warn('[-] Salon HTTP fallback send failed, queued for retry:', err);
+        });
+      }
+
+      if (!state.salonMessages[salonId]) {
+        state.salonMessages[salonId] = [];
+      }
+      state.salonMessages[salonId].push(msgPayload);
+      appendMessageToFeed(msgPayload, false, true);
+
+    } else if (state.activeSupportSession) {
+      const replyPayload = {
+        targetUserId: state.activeSupportSession,
+        senderName: state.user.displayName || 'Support DigiCom',
+        content: contentPayload
+      };
+
+      state.socket.emit('admin_reply', replyPayload);
     }
-
-    if (!state.salonMessages[salonId]) {
-      state.salonMessages[salonId] = [];
-    }
-    state.salonMessages[salonId].push(msgPayload);
-    appendMessageToFeed(msgPayload, false, true);
-
-  } else if (state.activeSupportSession) {
-    const replyPayload = {
-      targetUserId: state.activeSupportSession,
-      senderName: state.user.displayName || 'Support DigiCom',
-      content: contentPayload
-    };
-
-    state.socket.emit('admin_reply', replyPayload);
   }
-}
 
-function markMessageAsSentInUI(msgId) {
-  const el = document.getElementById(msgId);
-  if (el) {
-    const pendingBadge = el.querySelector('.msg-status-pending');
-    if (pendingBadge) {
-      pendingBadge.outerHTML = `
+  function markMessageAsSentInUI(msgId) {
+    const el = document.getElementById(msgId);
+    if (el) {
+      const pendingBadge = el.querySelector('.msg-status-pending');
+      if (pendingBadge) {
+        pendingBadge.outerHTML = `
         <span class="msg-read-receipt msg-status-eye unread" title="Message distribué (non lu)">
           <svg width="15" height="11" viewBox="0 0 16 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M1.5 6L4.5 9L11.5 2"/>
@@ -11310,647 +11555,647 @@ function markMessageAsSentInUI(msgId) {
           </svg>
         </span>
       `;
+      }
     }
   }
-}
-window.markMessageAsSentInUI = markMessageAsSentInUI;
+  window.markMessageAsSentInUI = markMessageAsSentInUI;
 
-async function flushOutbox() {
-  if (!window.digiStore) return;
+  async function flushOutbox() {
+    if (!window.digiStore) return;
 
-  try {
-    const pendingMsgs = await window.digiStore.getOutbox();
-    if (!pendingMsgs || pendingMsgs.length === 0) return;
+    try {
+      const pendingMsgs = await window.digiStore.getOutbox();
+      if (!pendingMsgs || pendingMsgs.length === 0) return;
 
-    console.log(`[+] Flushing ${pendingMsgs.length} offline/pending messages...`);
+      console.log(`[+] Flushing ${pendingMsgs.length} offline/pending messages...`);
 
-    for (const msg of pendingMsgs) {
-      let sentSuccessfully = false;
+      for (const msg of pendingMsgs) {
+        let sentSuccessfully = false;
 
-      if (state.socket && state.socket.connected) {
-        if (msg.channelType === 'salon' || msg.channel_type === 'salon') {
-          state.socket.emit('salon_message', msg);
-        } else {
-          state.socket.emit('private_message', msg);
-        }
-        sentSuccessfully = true;
-      } else {
-        // Dual-Transport HTTP fallback (works on any mobile carrier / transparent proxy)
-        try {
-          const res = await authFetch('/api/messages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(msg)
-          });
-          if (res && res.ok) {
-            sentSuccessfully = true;
+        if (state.socket && state.socket.connected) {
+          if (msg.channelType === 'salon' || msg.channel_type === 'salon') {
+            state.socket.emit('salon_message', msg);
+          } else {
+            state.socket.emit('private_message', msg);
           }
-        } catch (e) {
-          console.warn('[-] HTTP flush failed for message', msg.id, e);
-        }
-      }
-
-      if (sentSuccessfully) {
-        msg.status = 'sent';
-        await window.digiStore.saveMessage(msg).catch(() => { });
-        await window.digiStore.removeFromOutbox(msg.id).catch(() => { });
-        markMessageAsSentInUI(msg.id);
-      }
-    }
-  } catch (err) {
-    console.error('[-] Error flushing outbox:', err);
-  }
-}
-window.flushOutbox = flushOutbox;
-
-// Periodic outbox flusher for resilient mobile network recovery
-if (!window._digiOutboxIntervalBound) {
-  window._digiOutboxIntervalBound = true;
-  setInterval(() => {
-    if (state.user) {
-      flushOutbox();
-    }
-  }, 4000);
-
-  window.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.user) {
-      flushOutbox();
-    }
-  });
-}
-
-async function switchTab(tab) {
-  if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
-  if (tab !== 'salons' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeSalon && state.socket) {
-    state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
-    state.activeSalon = null;
-  }
-  if (tab !== 'contacts' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeContact && state.socket) {
-    state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
-    state.activeContact = null;
-  }
-  if (tab !== 'support' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeSupportSession && state.socket) {
-    state.socket.emit('leave_active_chat', { partnerId: 'admin_' + state.activeSupportSession });
-    state.activeSupportSession = null;
-  }
-
-  const mentionsPopover = document.getElementById('mentions-popover');
-  if (mentionsPopover) mentionsPopover.style.display = 'none';
-
-  state.activeTab = tab;
-  document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-
-  const allFeed = document.getElementById('all-list-container');
-  const unreadFeed = document.getElementById('unread-list-container');
-  const contactsFeed = document.getElementById('contacts-list-container');
-  const salonsFeed = document.getElementById('salons-list-container');
-  const archivedFeed = document.getElementById('archived-list-container');
-  const supportFeed = document.getElementById('support-list-container');
-
-  if (allFeed) allFeed.style.display = (tab === 'all') ? 'block' : 'none';
-  if (unreadFeed) unreadFeed.style.display = (tab === 'unread') ? 'block' : 'none';
-  if (contactsFeed) contactsFeed.style.display = (tab === 'contacts') ? 'block' : 'none';
-  if (salonsFeed) salonsFeed.style.display = (tab === 'salons') ? 'block' : 'none';
-  if (archivedFeed) archivedFeed.style.display = (tab === 'archived') ? 'block' : 'none';
-  if (supportFeed) supportFeed.style.display = (tab === 'support') ? 'block' : 'none';
-
-  const tabBtn = document.getElementById(`tab-btn-${tab}`);
-  if (tabBtn) {
-    tabBtn.classList.add('active');
-    centerActiveTabPill(tabBtn);
-  }
-
-  renderCurrentActiveTabFeed();
-  updateAllTabsBadges();
-}
-
-// Keep the active filter pill visible/centered in the horizontally scrollable tabs row
-function centerActiveTabPill(btn) {
-  const row = document.getElementById('sidebar-tabs-row');
-  if (!row || !btn) return;
-  const rowRect = row.getBoundingClientRect();
-  const btnRect = btn.getBoundingClientRect();
-  const target = row.scrollLeft + (btnRect.left - rowRect.left) - (row.clientWidth - btnRect.width) / 2;
-  try {
-    row.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
-  } catch (e) {
-    row.scrollLeft = Math.max(0, target);
-  }
-}
-
-// Ordered list of currently visible sidebar tabs (hidden ones like admin-only 'support' are skipped)
-function getSwipeableSidebarTabs() {
-  return Array.from(document.querySelectorAll('#sidebar-tabs-row .tab-btn'))
-    .filter(b => b.style.display !== 'none' && b.offsetParent !== null)
-    .map(b => b.dataset.tab)
-    .filter(Boolean);
-}
-
-// WhatsApp-style horizontal swipe on the conversations list to move between filter tabs
-function initSidebarTabSwipe() {
-  const zone = document.getElementById('sidebar-scrollable-body');
-  if (!zone || zone.dataset.tabSwipeInit === '1') return;
-  zone.dataset.tabSwipeInit = '1';
-
-  const EXCLUDE = '.sidebar-tabs-container, .sidebar-search-box, input, textarea, select, [data-no-tab-swipe]';
-  const LOCK_DISTANCE = 10;
-  const EDGE_RESISTANCE = 0.25;
-  const ANIM_MS = 180;
-
-  let tracking = false;
-  let dirLock = null;
-  let startX = 0;
-  let startY = 0;
-  let startT = 0;
-  let dx = 0;
-  let feedEl = null;
-  let suppressClickUntil = 0;
-  let animating = false;
-
-  const resetFeedStyles = (el) => {
-    if (!el) return;
-    el.classList.remove('tab-swiping');
-    el.style.transition = '';
-    el.style.transform = '';
-    el.style.opacity = '';
-  };
-
-  zone.addEventListener('touchstart', (e) => {
-    tracking = false;
-    if (animating || !e.touches || e.touches.length !== 1) return;
-    if (e.target.closest(EXCLUDE)) return;
-    const t = e.touches[0];
-    startX = t.clientX;
-    startY = t.clientY;
-    startT = performance.now();
-    dirLock = null;
-    dx = 0;
-    feedEl = document.getElementById(`${state.activeTab}-list-container`);
-    tracking = !!feedEl;
-  }, { passive: true });
-
-  zone.addEventListener('touchmove', (e) => {
-    if (!tracking || !e.touches || !e.touches[0]) return;
-    const t = e.touches[0];
-    const mx = t.clientX - startX;
-    const my = t.clientY - startY;
-
-    if (!dirLock) {
-      if (Math.abs(mx) < LOCK_DISTANCE && Math.abs(my) < LOCK_DISTANCE) return;
-      dirLock = Math.abs(mx) > Math.abs(my) * 1.4 ? 'x' : 'y';
-      if (dirLock === 'y') { tracking = false; return; }
-      feedEl.classList.add('tab-swiping');
-    }
-
-    if (e.cancelable) e.preventDefault();
-
-    const tabs = getSwipeableSidebarTabs();
-    const idx = tabs.indexOf(state.activeTab);
-    const atEdge = (mx > 0 && idx <= 0) || (mx < 0 && idx >= tabs.length - 1);
-    dx = atEdge ? mx * EDGE_RESISTANCE : mx;
-
-    const width = zone.clientWidth || window.innerWidth;
-    feedEl.style.transform = `translate3d(${dx}px, 0, 0)`;
-    feedEl.style.opacity = String(1 - Math.min(Math.abs(dx) / width, 1) * 0.6);
-  }, { passive: false });
-
-  const onEnd = async () => {
-    if (!tracking) return;
-    tracking = false;
-    if (dirLock !== 'x' || !feedEl) return;
-
-    suppressClickUntil = Date.now() + 400;
-    const el = feedEl;
-    const width = zone.clientWidth || window.innerWidth;
-    const elapsed = Math.max(performance.now() - startT, 1);
-    const velocity = Math.abs(dx) / elapsed; // px/ms
-    const tabs = getSwipeableSidebarTabs();
-    const idx = tabs.indexOf(state.activeTab);
-    const dir = dx < 0 ? 1 : -1; // swipe left -> next tab, swipe right -> previous tab
-    const targetTab = idx >= 0 ? tabs[idx + dir] : null;
-    const passed = Math.abs(dx) > width * 0.22 || (velocity > 0.45 && Math.abs(dx) > 40);
-
-    if (targetTab && passed) {
-      animating = true;
-      el.style.transition = `transform ${ANIM_MS}ms ease-out, opacity ${ANIM_MS}ms ease-out`;
-      el.style.transform = `translate3d(${-dir * width}px, 0, 0)`;
-      el.style.opacity = '0';
-      await new Promise(r => setTimeout(r, ANIM_MS));
-      resetFeedStyles(el);
-
-      try {
-        await switchTab(targetTab);
-      } finally {
-        animating = false;
-      }
-
-      const newFeed = document.getElementById(`${targetTab}-list-container`);
-      if (newFeed) {
-        const cls = dir > 0 ? 'tab-slide-in-right' : 'tab-slide-in-left';
-        newFeed.classList.remove('tab-slide-in-right', 'tab-slide-in-left');
-        void newFeed.offsetWidth; // restart animation
-        newFeed.classList.add(cls);
-        newFeed.addEventListener('animationend', () => newFeed.classList.remove(cls), { once: true });
-      }
-      if (navigator.vibrate) { try { navigator.vibrate(6); } catch (err) { } }
-    } else {
-      el.style.transition = 'transform 0.22s cubic-bezier(.2,.8,.2,1), opacity 0.22s ease';
-      el.style.transform = 'translate3d(0, 0, 0)';
-      el.style.opacity = '1';
-      setTimeout(() => resetFeedStyles(el), 230);
-    }
-  };
-
-  zone.addEventListener('touchend', onEnd, { passive: true });
-  zone.addEventListener('touchcancel', onEnd, { passive: true });
-
-  // Prevent an accidental conversation open right after a swipe gesture
-  zone.addEventListener('click', (e) => {
-    if (Date.now() < suppressClickUntil) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  }, true);
-}
-
-function renderCurrentActiveTabFeed() {
-  if (state.activeTab === 'all') {
-    renderAllConversationsList();
-  } else if (state.activeTab === 'unread') {
-    renderUnreadConversationsList();
-  } else if (state.activeTab === 'contacts') {
-    renderContactsList();
-  } else if (state.activeTab === 'salons') {
-    renderSalonsList();
-  } else if (state.activeTab === 'archived') {
-    renderArchivedConversationsList();
-  } else if (state.activeTab === 'support') {
-    renderSupportConversations();
-  }
-}
-
-function updateAllTabsBadges() {
-  const contactsUnread = (state.contacts || []).reduce((acc, c) => {
-    if (state.archived && state.archived.has(String(c.id))) return acc;
-    return acc + (Number(state.unreadCounts[c.id]) || 0);
-  }, 0);
-  const salonsUnread = (state.salons || []).reduce((acc, s) => {
-    if (state.archived && state.archived.has(String(s.id))) return acc;
-    return acc + (Number(state.unreadSalonCounts[s.id]) || 0);
-  }, 0);
-  const supportUnread = (state.supportConversations || []).reduce((a, c) => {
-    if (state.archived && state.archived.has(String(c.sender_id))) return a;
-    return a + (Number(c.unread_count) || 0);
-  }, 0);
-  const totalUnread = contactsUnread + salonsUnread + (state.user && state.user.role === 'admin' ? supportUnread : 0);
-
-  const allBadge = document.getElementById('all-badge');
-  const unreadFilterBadge = document.getElementById('unread-filter-badge');
-  const contactsBadge = document.getElementById('contacts-badge');
-  const salonsBadge = document.getElementById('salons-badge');
-  const archivedBadge = document.getElementById('archived-badge');
-  const supportBadge = document.getElementById('support-badge');
-
-  if (allBadge) {
-    allBadge.textContent = totalUnread > 99 ? '99+' : totalUnread;
-    allBadge.style.display = totalUnread > 0 ? 'inline-block' : 'none';
-  }
-  if (unreadFilterBadge) {
-    unreadFilterBadge.textContent = totalUnread > 99 ? '99+' : totalUnread;
-    unreadFilterBadge.style.display = totalUnread > 0 ? 'inline-block' : 'none';
-  }
-  if (contactsBadge) {
-    contactsBadge.textContent = contactsUnread > 99 ? '99+' : contactsUnread;
-    contactsBadge.style.display = contactsUnread > 0 ? 'inline-block' : 'none';
-  }
-  if (salonsBadge) {
-    salonsBadge.textContent = salonsUnread > 99 ? '99+' : salonsUnread;
-    salonsBadge.style.display = salonsUnread > 0 ? 'inline-block' : 'none';
-  }
-  if (archivedBadge) {
-    const archivedCount = state.archived ? state.archived.size : 0;
-    archivedBadge.textContent = archivedCount > 99 ? '99+' : archivedCount;
-    archivedBadge.style.display = archivedCount > 0 ? 'inline-block' : 'none';
-  }
-  if (supportBadge) {
-    supportBadge.textContent = supportUnread > 99 ? '99+' : supportUnread;
-    supportBadge.style.display = supportUnread > 0 ? 'inline-block' : 'none';
-  }
-
-  // Native PWA App Badge API (Android / iOS / Chrome / Edge)
-  if (typeof navigator !== 'undefined' && 'setAppBadge' in navigator) {
-    if (totalUnread > 0) {
-      navigator.setAppBadge(totalUnread).catch(() => { });
-    } else {
-      navigator.clearAppBadge().catch(() => { });
-    }
-  }
-}
-
-async function syncActiveChatToServiceWorker({ contactId = null, salonId = null, isVisible = true, clear = false } = {}) {
-  try {
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      let swTarget = navigator.serviceWorker.controller;
-      if (!swTarget && navigator.serviceWorker.ready) {
-        const reg = await navigator.serviceWorker.ready;
-        swTarget = reg ? reg.active : null;
-      }
-      if (swTarget && typeof swTarget.postMessage === 'function') {
-        if (clear || isVisible === false) {
-          swTarget.postMessage({ type: 'CLEAR_ACTIVE_CHAT' });
+          sentSuccessfully = true;
         } else {
-          swTarget.postMessage({
-            type: 'SET_ACTIVE_CHAT',
-            contactId: contactId ? String(contactId) : null,
-            salonId: salonId ? String(salonId) : null,
-            isVisible: true
-          });
+          // Dual-Transport HTTP fallback (works on any mobile carrier / transparent proxy)
+          try {
+            const res = await authFetch('/api/messages', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(msg)
+            });
+            if (res && res.ok) {
+              sentSuccessfully = true;
+            }
+          } catch (e) {
+            console.warn('[-] HTTP flush failed for message', msg.id, e);
+          }
+        }
+
+        if (sentSuccessfully) {
+          msg.status = 'sent';
+          await window.digiStore.saveMessage(msg).catch(() => { });
+          await window.digiStore.removeFromOutbox(msg.id).catch(() => { });
+          markMessageAsSentInUI(msg.id);
         }
       }
+    } catch (err) {
+      console.error('[-] Error flushing outbox:', err);
     }
-  } catch (e) { }
-}
-window.syncActiveChatToServiceWorker = syncActiveChatToServiceWorker;
+  }
+  window.flushOutbox = flushOutbox;
 
-/**
- * Dismiss OS system push notifications for a conversation when the user views it.
- * Uses both direct ServiceWorkerRegistration.getNotifications().close() and SW postMessage,
- * with multi-pass sweep (immediate, +250ms, +750ms, +1500ms) to catch notifications arriving in-flight from OS.
- */
-async function dismissPushNotificationForChat({ contactId = null, salonId = null, all = false } = {}) {
-  const doClose = async () => {
+  // Periodic outbox flusher for resilient mobile network recovery
+  if (!window._digiOutboxIntervalBound) {
+    window._digiOutboxIntervalBound = true;
+    setInterval(() => {
+      if (state.user) {
+        flushOutbox();
+      }
+    }, 4000);
+
+    window.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.user) {
+        flushOutbox();
+      }
+    });
+  }
+
+  async function switchTab(tab) {
+    if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
+    if (tab !== 'salons' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeSalon && state.socket) {
+      state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
+      state.activeSalon = null;
+    }
+    if (tab !== 'contacts' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeContact && state.socket) {
+      state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
+      state.activeContact = null;
+    }
+    if (tab !== 'support' && tab !== 'all' && tab !== 'unread' && tab !== 'archived' && state.activeSupportSession && state.socket) {
+      state.socket.emit('leave_active_chat', { partnerId: 'admin_' + state.activeSupportSession });
+      state.activeSupportSession = null;
+    }
+
+    const mentionsPopover = document.getElementById('mentions-popover');
+    if (mentionsPopover) mentionsPopover.style.display = 'none';
+
+    state.activeTab = tab;
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+
+    const allFeed = document.getElementById('all-list-container');
+    const unreadFeed = document.getElementById('unread-list-container');
+    const contactsFeed = document.getElementById('contacts-list-container');
+    const salonsFeed = document.getElementById('salons-list-container');
+    const archivedFeed = document.getElementById('archived-list-container');
+    const supportFeed = document.getElementById('support-list-container');
+
+    if (allFeed) allFeed.style.display = (tab === 'all') ? 'block' : 'none';
+    if (unreadFeed) unreadFeed.style.display = (tab === 'unread') ? 'block' : 'none';
+    if (contactsFeed) contactsFeed.style.display = (tab === 'contacts') ? 'block' : 'none';
+    if (salonsFeed) salonsFeed.style.display = (tab === 'salons') ? 'block' : 'none';
+    if (archivedFeed) archivedFeed.style.display = (tab === 'archived') ? 'block' : 'none';
+    if (supportFeed) supportFeed.style.display = (tab === 'support') ? 'block' : 'none';
+
+    const tabBtn = document.getElementById(`tab-btn-${tab}`);
+    if (tabBtn) {
+      tabBtn.classList.add('active');
+      centerActiveTabPill(tabBtn);
+    }
+
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
+  }
+
+  // Keep the active filter pill visible/centered in the horizontally scrollable tabs row
+  function centerActiveTabPill(btn) {
+    const row = document.getElementById('sidebar-tabs-row');
+    if (!row || !btn) return;
+    const rowRect = row.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    const target = row.scrollLeft + (btnRect.left - rowRect.left) - (row.clientWidth - btnRect.width) / 2;
+    try {
+      row.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+    } catch (e) {
+      row.scrollLeft = Math.max(0, target);
+    }
+  }
+
+  // Ordered list of currently visible sidebar tabs (hidden ones like admin-only 'support' are skipped)
+  function getSwipeableSidebarTabs() {
+    return Array.from(document.querySelectorAll('#sidebar-tabs-row .tab-btn'))
+      .filter(b => b.style.display !== 'none' && b.offsetParent !== null)
+      .map(b => b.dataset.tab)
+      .filter(Boolean);
+  }
+
+  // WhatsApp-style horizontal swipe on the conversations list to move between filter tabs
+  function initSidebarTabSwipe() {
+    const zone = document.getElementById('sidebar-scrollable-body');
+    if (!zone || zone.dataset.tabSwipeInit === '1') return;
+    zone.dataset.tabSwipeInit = '1';
+
+    const EXCLUDE = '.sidebar-tabs-container, .sidebar-search-box, input, textarea, select, [data-no-tab-swipe]';
+    const LOCK_DISTANCE = 10;
+    const EDGE_RESISTANCE = 0.25;
+    const ANIM_MS = 180;
+
+    let tracking = false;
+    let dirLock = null;
+    let startX = 0;
+    let startY = 0;
+    let startT = 0;
+    let dx = 0;
+    let feedEl = null;
+    let suppressClickUntil = 0;
+    let animating = false;
+
+    const resetFeedStyles = (el) => {
+      if (!el) return;
+      el.classList.remove('tab-swiping');
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.opacity = '';
+    };
+
+    zone.addEventListener('touchstart', (e) => {
+      tracking = false;
+      if (animating || !e.touches || e.touches.length !== 1) return;
+      if (e.target.closest(EXCLUDE)) return;
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      startT = performance.now();
+      dirLock = null;
+      dx = 0;
+      feedEl = document.getElementById(`${state.activeTab}-list-container`);
+      tracking = !!feedEl;
+    }, { passive: true });
+
+    zone.addEventListener('touchmove', (e) => {
+      if (!tracking || !e.touches || !e.touches[0]) return;
+      const t = e.touches[0];
+      const mx = t.clientX - startX;
+      const my = t.clientY - startY;
+
+      if (!dirLock) {
+        if (Math.abs(mx) < LOCK_DISTANCE && Math.abs(my) < LOCK_DISTANCE) return;
+        dirLock = Math.abs(mx) > Math.abs(my) * 1.4 ? 'x' : 'y';
+        if (dirLock === 'y') { tracking = false; return; }
+        feedEl.classList.add('tab-swiping');
+      }
+
+      if (e.cancelable) e.preventDefault();
+
+      const tabs = getSwipeableSidebarTabs();
+      const idx = tabs.indexOf(state.activeTab);
+      const atEdge = (mx > 0 && idx <= 0) || (mx < 0 && idx >= tabs.length - 1);
+      dx = atEdge ? mx * EDGE_RESISTANCE : mx;
+
+      const width = zone.clientWidth || window.innerWidth;
+      feedEl.style.transform = `translate3d(${dx}px, 0, 0)`;
+      feedEl.style.opacity = String(1 - Math.min(Math.abs(dx) / width, 1) * 0.6);
+    }, { passive: false });
+
+    const onEnd = async () => {
+      if (!tracking) return;
+      tracking = false;
+      if (dirLock !== 'x' || !feedEl) return;
+
+      suppressClickUntil = Date.now() + 400;
+      const el = feedEl;
+      const width = zone.clientWidth || window.innerWidth;
+      const elapsed = Math.max(performance.now() - startT, 1);
+      const velocity = Math.abs(dx) / elapsed; // px/ms
+      const tabs = getSwipeableSidebarTabs();
+      const idx = tabs.indexOf(state.activeTab);
+      const dir = dx < 0 ? 1 : -1; // swipe left -> next tab, swipe right -> previous tab
+      const targetTab = idx >= 0 ? tabs[idx + dir] : null;
+      const passed = Math.abs(dx) > width * 0.22 || (velocity > 0.45 && Math.abs(dx) > 40);
+
+      if (targetTab && passed) {
+        animating = true;
+        el.style.transition = `transform ${ANIM_MS}ms ease-out, opacity ${ANIM_MS}ms ease-out`;
+        el.style.transform = `translate3d(${-dir * width}px, 0, 0)`;
+        el.style.opacity = '0';
+        await new Promise(r => setTimeout(r, ANIM_MS));
+        resetFeedStyles(el);
+
+        try {
+          await switchTab(targetTab);
+        } finally {
+          animating = false;
+        }
+
+        const newFeed = document.getElementById(`${targetTab}-list-container`);
+        if (newFeed) {
+          const cls = dir > 0 ? 'tab-slide-in-right' : 'tab-slide-in-left';
+          newFeed.classList.remove('tab-slide-in-right', 'tab-slide-in-left');
+          void newFeed.offsetWidth; // restart animation
+          newFeed.classList.add(cls);
+          newFeed.addEventListener('animationend', () => newFeed.classList.remove(cls), { once: true });
+        }
+        if (navigator.vibrate) { try { navigator.vibrate(6); } catch (err) { } }
+      } else {
+        el.style.transition = 'transform 0.22s cubic-bezier(.2,.8,.2,1), opacity 0.22s ease';
+        el.style.transform = 'translate3d(0, 0, 0)';
+        el.style.opacity = '1';
+        setTimeout(() => resetFeedStyles(el), 230);
+      }
+    };
+
+    zone.addEventListener('touchend', onEnd, { passive: true });
+    zone.addEventListener('touchcancel', onEnd, { passive: true });
+
+    // Prevent an accidental conversation open right after a swipe gesture
+    zone.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  function renderCurrentActiveTabFeed() {
+    if (state.activeTab === 'all') {
+      renderAllConversationsList();
+    } else if (state.activeTab === 'unread') {
+      renderUnreadConversationsList();
+    } else if (state.activeTab === 'contacts') {
+      renderContactsList();
+    } else if (state.activeTab === 'salons') {
+      renderSalonsList();
+    } else if (state.activeTab === 'archived') {
+      renderArchivedConversationsList();
+    } else if (state.activeTab === 'support') {
+      renderSupportConversations();
+    }
+  }
+
+  function updateAllTabsBadges() {
+    const contactsUnread = (state.contacts || []).reduce((acc, c) => {
+      if (state.archived && state.archived.has(String(c.id))) return acc;
+      return acc + (Number(state.unreadCounts[c.id]) || 0);
+    }, 0);
+    const salonsUnread = (state.salons || []).reduce((acc, s) => {
+      if (state.archived && state.archived.has(String(s.id))) return acc;
+      return acc + (Number(state.unreadSalonCounts[s.id]) || 0);
+    }, 0);
+    const supportUnread = (state.supportConversations || []).reduce((a, c) => {
+      if (state.archived && state.archived.has(String(c.sender_id))) return a;
+      return a + (Number(c.unread_count) || 0);
+    }, 0);
+    const totalUnread = contactsUnread + salonsUnread + (state.user && state.user.role === 'admin' ? supportUnread : 0);
+
+    const allBadge = document.getElementById('all-badge');
+    const unreadFilterBadge = document.getElementById('unread-filter-badge');
+    const contactsBadge = document.getElementById('contacts-badge');
+    const salonsBadge = document.getElementById('salons-badge');
+    const archivedBadge = document.getElementById('archived-badge');
+    const supportBadge = document.getElementById('support-badge');
+
+    if (allBadge) {
+      allBadge.textContent = totalUnread > 99 ? '99+' : totalUnread;
+      allBadge.style.display = totalUnread > 0 ? 'inline-block' : 'none';
+    }
+    if (unreadFilterBadge) {
+      unreadFilterBadge.textContent = totalUnread > 99 ? '99+' : totalUnread;
+      unreadFilterBadge.style.display = totalUnread > 0 ? 'inline-block' : 'none';
+    }
+    if (contactsBadge) {
+      contactsBadge.textContent = contactsUnread > 99 ? '99+' : contactsUnread;
+      contactsBadge.style.display = contactsUnread > 0 ? 'inline-block' : 'none';
+    }
+    if (salonsBadge) {
+      salonsBadge.textContent = salonsUnread > 99 ? '99+' : salonsUnread;
+      salonsBadge.style.display = salonsUnread > 0 ? 'inline-block' : 'none';
+    }
+    if (archivedBadge) {
+      const archivedCount = state.archived ? state.archived.size : 0;
+      archivedBadge.textContent = archivedCount > 99 ? '99+' : archivedCount;
+      archivedBadge.style.display = archivedCount > 0 ? 'inline-block' : 'none';
+    }
+    if (supportBadge) {
+      supportBadge.textContent = supportUnread > 99 ? '99+' : supportUnread;
+      supportBadge.style.display = supportUnread > 0 ? 'inline-block' : 'none';
+    }
+
+    // Native PWA App Badge API (Android / iOS / Chrome / Edge)
+    if (typeof navigator !== 'undefined' && 'setAppBadge' in navigator) {
+      if (totalUnread > 0) {
+        navigator.setAppBadge(totalUnread).catch(() => { });
+      } else {
+        navigator.clearAppBadge().catch(() => { });
+      }
+    }
+  }
+
+  async function syncActiveChatToServiceWorker({ contactId = null, salonId = null, isVisible = true, clear = false } = {}) {
     try {
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.ready;
-        if (reg && typeof reg.getNotifications === 'function') {
-          const notifs = await reg.getNotifications();
-          if (notifs && notifs.length > 0) {
-            notifs.forEach(notif => {
-              if (all) {
-                notif.close();
-                return;
-              }
-              const d = notif.data || {};
-              const tag = notif.tag || '';
-              let shouldClose = false;
-              if (contactId) {
-                const cStr = String(contactId);
-                const cClean = cStr.replace(/^admin_/, '');
-                if (tag === `contact-${cStr}` || tag.includes(`contact-${cStr}`) ||
-                  tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
-                  (cClean && tag.includes(cClean)) ||
-                  String(d.contactId) === cStr || String(d.contactId) === cClean ||
-                  String(d.senderId) === cStr || String(d.senderId) === cClean ||
-                  (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))) {
-                  shouldClose = true;
+        let swTarget = navigator.serviceWorker.controller;
+        if (!swTarget && navigator.serviceWorker.ready) {
+          const reg = await navigator.serviceWorker.ready;
+          swTarget = reg ? reg.active : null;
+        }
+        if (swTarget && typeof swTarget.postMessage === 'function') {
+          if (clear || isVisible === false) {
+            swTarget.postMessage({ type: 'CLEAR_ACTIVE_CHAT' });
+          } else {
+            swTarget.postMessage({
+              type: 'SET_ACTIVE_CHAT',
+              contactId: contactId ? String(contactId) : null,
+              salonId: salonId ? String(salonId) : null,
+              isVisible: true
+            });
+          }
+        }
+      }
+    } catch (e) { }
+  }
+  window.syncActiveChatToServiceWorker = syncActiveChatToServiceWorker;
+
+  /**
+   * Dismiss OS system push notifications for a conversation when the user views it.
+   * Uses both direct ServiceWorkerRegistration.getNotifications().close() and SW postMessage,
+   * with multi-pass sweep (immediate, +250ms, +750ms, +1500ms) to catch notifications arriving in-flight from OS.
+   */
+  async function dismissPushNotificationForChat({ contactId = null, salonId = null, all = false } = {}) {
+    const doClose = async () => {
+      try {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.ready;
+          if (reg && typeof reg.getNotifications === 'function') {
+            const notifs = await reg.getNotifications();
+            if (notifs && notifs.length > 0) {
+              notifs.forEach(notif => {
+                if (all) {
+                  notif.close();
+                  return;
                 }
-              }
-              if (salonId) {
-                const sStr = String(salonId);
-                if (tag === `salon-${sStr}` || tag.includes(`salon-${sStr}`) ||
-                  (sStr && tag.includes(sStr)) ||
-                  String(d.salonId) === sStr ||
-                  (d.url && d.url.includes(`salon=${sStr}`))) {
-                  shouldClose = true;
+                const d = notif.data || {};
+                const tag = notif.tag || '';
+                let shouldClose = false;
+                if (contactId) {
+                  const cStr = String(contactId);
+                  const cClean = cStr.replace(/^admin_/, '');
+                  if (tag === `contact-${cStr}` || tag.includes(`contact-${cStr}`) ||
+                    tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
+                    (cClean && tag.includes(cClean)) ||
+                    String(d.contactId) === cStr || String(d.contactId) === cClean ||
+                    String(d.senderId) === cStr || String(d.senderId) === cClean ||
+                    (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))) {
+                    shouldClose = true;
+                  }
                 }
-              }
-              if (shouldClose) {
-                notif.close();
-              }
+                if (salonId) {
+                  const sStr = String(salonId);
+                  if (tag === `salon-${sStr}` || tag.includes(`salon-${sStr}`) ||
+                    (sStr && tag.includes(sStr)) ||
+                    String(d.salonId) === sStr ||
+                    (d.url && d.url.includes(`salon=${sStr}`))) {
+                    shouldClose = true;
+                  }
+                }
+                if (shouldClose) {
+                  notif.close();
+                }
+              });
+            }
+          }
+
+          const swTarget = navigator.serviceWorker.controller || (reg && reg.active);
+          if (swTarget && typeof swTarget.postMessage === 'function') {
+            swTarget.postMessage({
+              type: 'DISMISS_NOTIFICATIONS',
+              contactId: contactId ? String(contactId) : null,
+              salonId: salonId ? String(salonId) : null,
+              all: !!all
             });
           }
         }
 
-        const swTarget = navigator.serviceWorker.controller || (reg && reg.active);
-        if (swTarget && typeof swTarget.postMessage === 'function') {
-          swTarget.postMessage({
-            type: 'DISMISS_NOTIFICATIONS',
-            contactId: contactId ? String(contactId) : null,
-            salonId: salonId ? String(salonId) : null,
-            all: !!all
-          });
+        if (typeof updateAllTabsBadges === 'function') {
+          updateAllTabsBadges();
+        }
+      } catch (err) { }
+    };
+
+    await doClose();
+    setTimeout(doClose, 250);
+    setTimeout(doClose, 750);
+    setTimeout(doClose, 1500);
+  }
+  window.dismissPushNotificationForChat = dismissPushNotificationForChat;
+
+  async function loadSupportConversations() {
+    try {
+      const res = await fetch('/api/support/conversations');
+      if (res.ok) {
+        const data = await res.json();
+        state.supportConversations = data.conversations || [];
+        updateAllTabsBadges();
+        if (state.activeTab === 'support') {
+          renderSupportConversations();
+        } else if (state.activeTab === 'all') {
+          renderAllConversationsList();
         }
       }
-
-      if (typeof updateAllTabsBadges === 'function') {
-        updateAllTabsBadges();
-      }
-    } catch (err) { }
-  };
-
-  await doClose();
-  setTimeout(doClose, 250);
-  setTimeout(doClose, 750);
-  setTimeout(doClose, 1500);
-}
-window.dismissPushNotificationForChat = dismissPushNotificationForChat;
-
-async function loadSupportConversations() {
-  try {
-    const res = await fetch('/api/support/conversations');
-    if (res.ok) {
-      const data = await res.json();
-      state.supportConversations = data.conversations || [];
-      updateAllTabsBadges();
-      if (state.activeTab === 'support') {
-        renderSupportConversations();
-      } else if (state.activeTab === 'all') {
-        renderAllConversationsList();
-      }
+    } catch (e) {
+      console.error('[-] Error loading support conversations:', e);
     }
-  } catch (e) {
-    console.error('[-] Error loading support conversations:', e);
-  }
-}
-
-function renderSupportConversations() {
-  const container = document.getElementById('support-list-container');
-  if (!container || state.activeTab !== 'support') return;
-
-  container.innerHTML = '';
-  if (state.supportConversations.length === 0) {
-    container.innerHTML = '<div style="padding: 2rem 1.5rem; font-size: 0.85rem; color: var(--text-dim); text-align: center;">Aucun ticket SOS pour le moment.</div>';
-    return;
   }
 
-  const query = (state.searchQuery || '').trim().toLowerCase();
-  let supportToRender = [...state.supportConversations];
-  if (query) {
-    supportToRender = supportToRender.filter(conv => {
-      const name = (conv.sender_name || conv.sender_id || '').toLowerCase();
+  function renderSupportConversations() {
+    const container = document.getElementById('support-list-container');
+    if (!container || state.activeTab !== 'support') return;
+
+    container.innerHTML = '';
+    if (state.supportConversations.length === 0) {
+      container.innerHTML = '<div style="padding: 2rem 1.5rem; font-size: 0.85rem; color: var(--text-dim); text-align: center;">Aucun ticket SOS pour le moment.</div>';
+      return;
+    }
+
+    const query = (state.searchQuery || '').trim().toLowerCase();
+    let supportToRender = [...state.supportConversations];
+    if (query) {
+      supportToRender = supportToRender.filter(conv => {
+        const name = (conv.sender_name || conv.sender_id || '').toLowerCase();
+        const lastInfo = getLastMessageInfo('support', conv.sender_id, conv);
+        return name.includes(query) || (lastInfo.snippet || '').toLowerCase().includes(query);
+      });
+    }
+
+    supportToRender.forEach(conv => {
+      const studentDisplayName = (conv.sender_name && conv.sender_name.trim()) ? conv.sender_name : (conv.sender_id || 'Formateur / Étudiant');
+      const initial = studentDisplayName.charAt(0).toUpperCase();
+      const isActive = String(state.activeSupportSession) === String(conv.sender_id);
+      const isOnline = isUserOnline(conv.sender_id);
+      const unreadCount = conv.unread_count || 0;
       const lastInfo = getLastMessageInfo('support', conv.sender_id, conv);
-      return name.includes(query) || (lastInfo.snippet || '').toLowerCase().includes(query);
+
+      const item = document.createElement('div');
+      item.className = `contact-card ${isActive ? 'active' : ''}`;
+      item.dataset.userId = conv.sender_id;
+      item.innerHTML = renderConversationCardHtml({
+        type: 'support',
+        id: conv.sender_id,
+        title: studentDisplayName,
+        avatarInitial: initial,
+        isOnline,
+        isActive,
+        unreadCount,
+        categoryTag: 'SOS',
+        categoryClass: 'support',
+        lastInfo
+      });
+
+      item.addEventListener('click', () => {
+        window.openSupportConversationBySenderId(conv.sender_id);
+      });
+
+      container.appendChild(item);
     });
   }
 
-  supportToRender.forEach(conv => {
-    const studentDisplayName = (conv.sender_name && conv.sender_name.trim()) ? conv.sender_name : (conv.sender_id || 'Formateur / Étudiant');
-    const initial = studentDisplayName.charAt(0).toUpperCase();
-    const isActive = String(state.activeSupportSession) === String(conv.sender_id);
-    const isOnline = isUserOnline(conv.sender_id);
-    const unreadCount = conv.unread_count || 0;
-    const lastInfo = getLastMessageInfo('support', conv.sender_id, conv);
-
-    const item = document.createElement('div');
-    item.className = `contact-card ${isActive ? 'active' : ''}`;
-    item.dataset.userId = conv.sender_id;
-    item.innerHTML = renderConversationCardHtml({
-      type: 'support',
-      id: conv.sender_id,
-      title: studentDisplayName,
-      avatarInitial: initial,
-      isOnline,
-      isActive,
-      unreadCount,
-      categoryTag: 'SOS',
-      categoryClass: 'support',
-      lastInfo
-    });
-
-    item.addEventListener('click', () => {
-      window.openSupportConversationBySenderId(conv.sender_id);
-    });
-
-    container.appendChild(item);
-  });
-}
-
-window.openSupportConversationBySenderId = async function (senderId) {
-  if (state.socket) {
-    if (state.activeContact) {
-      state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
+  window.openSupportConversationBySenderId = async function (senderId) {
+    if (state.socket) {
+      if (state.activeContact) {
+        state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
+      }
+      if (state.activeSalon) {
+        state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
+      }
+      if (state.activeSupportSession && String(state.activeSupportSession) !== String(senderId)) {
+        state.socket.emit('leave_active_chat', { partnerId: 'admin_' + state.activeSupportSession });
+      }
+      state.socket.emit('enter_active_chat', { partnerId: 'admin_' + senderId });
+      state.socket.emit('support_mark_read', { senderId });
     }
-    if (state.activeSalon) {
-      state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
+
+    switchTab('support');
+    state.activeSupportSession = senderId;
+    state.activeContact = null;
+    state.activeSalon = null;
+    const btnRefreshChat = document.getElementById('btn-refresh-chat');
+    if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
+    openMobileChat();
+
+    const mainChat = document.getElementById('main-chat');
+    if (mainChat) mainChat.classList.add('mobile-active');
+
+    let conv = (state.supportConversations || []).find(c => c.sender_id === senderId);
+    if (conv) {
+      conv.unread_count = 0;
     }
-    if (state.activeSupportSession && String(state.activeSupportSession) !== String(senderId)) {
-      state.socket.emit('leave_active_chat', { partnerId: 'admin_' + state.activeSupportSession });
+    renderSupportConversations();
+    let studentName = conv ? conv.sender_name : (senderId || 'Formateur / Étudiant');
+    let ctxTitle = 'Assistance SOS';
+    if (conv && conv.context_data) {
+      try {
+        const ctx = typeof conv.context_data === 'string' ? JSON.parse(conv.context_data) : conv.context_data;
+        ctxTitle = ctx.courseTitle || ctx.pageTitle || ctxTitle;
+      } catch (e) { }
     }
-    state.socket.emit('enter_active_chat', { partnerId: 'admin_' + senderId });
-    state.socket.emit('support_mark_read', { senderId });
-  }
 
-  switchTab('support');
-  state.activeSupportSession = senderId;
-  state.activeContact = null;
-  state.activeSalon = null;
-  const btnRefreshChat = document.getElementById('btn-refresh-chat');
-  if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
-  openMobileChat();
-
-  const mainChat = document.getElementById('main-chat');
-  if (mainChat) mainChat.classList.add('mobile-active');
-
-  let conv = (state.supportConversations || []).find(c => c.sender_id === senderId);
-  if (conv) {
-    conv.unread_count = 0;
-  }
-  renderSupportConversations();
-  let studentName = conv ? conv.sender_name : (senderId || 'Formateur / Étudiant');
-  let ctxTitle = 'Assistance SOS';
-  if (conv && conv.context_data) {
-    try {
-      const ctx = typeof conv.context_data === 'string' ? JSON.parse(conv.context_data) : conv.context_data;
-      ctxTitle = ctx.courseTitle || ctx.pageTitle || ctxTitle;
-    } catch (e) { }
-  }
-
-  const avatarEl = document.getElementById('active-contact-avatar');
-  if (avatarEl) {
-    avatarEl.innerHTML = `
+    const avatarEl = document.getElementById('active-contact-avatar');
+    if (avatarEl) {
+      avatarEl.innerHTML = `
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
         <line x1="12" y1="8" x2="12" y2="12"></line>
         <line x1="12" y1="16" x2="12.01" y2="16"></line>
       </svg>
     `;
-  }
-  const nameEl = document.getElementById('active-contact-name');
-  if (nameEl) nameEl.textContent = studentName;
-  const statusEl = document.getElementById('active-contact-status');
-  if (statusEl) {
-    statusEl.style.display = 'none';
-    statusEl.textContent = '';
-  }
-  const composer = document.getElementById('chat-input-area');
-  if (composer) composer.style.display = 'block';
-
-  loadSupportHistory(senderId);
-  loadPinnedMessageForActiveChat();
-};
-
-
-
-async function loadSupportHistory(senderId, loadMore = false) {
-  try {
-    if (!state.supportPagination) {
-      state.supportPagination = {};
     }
-    const pag = state.supportPagination[senderId] || { hasMore: true, isLoading: false, oldestTimestamp: null };
-    state.supportPagination[senderId] = pag;
+    const nameEl = document.getElementById('active-contact-name');
+    if (nameEl) nameEl.textContent = studentName;
+    const statusEl = document.getElementById('active-contact-status');
+    if (statusEl) {
+      statusEl.style.display = 'none';
+      statusEl.textContent = '';
+    }
+    const composer = document.getElementById('chat-input-area');
+    if (composer) composer.style.display = 'block';
 
-    if (loadMore) {
-      const now = Date.now();
-      if (pag.isLoading || !pag.hasMore || !pag.oldestTimestamp || (pag.lastLoadTime && now - pag.lastLoadTime < 800)) return;
-      pag.isLoading = true;
-      pag.lastLoadTime = now;
-      try {
-        const res = await fetch(`/api/history/support?senderId=${senderId}&limit=20&before=${encodeURIComponent(pag.oldestTimestamp)}`);
-        if (res.ok) {
-          const data = await res.json();
-          const olderMsgs = data.messages || [];
-          if (olderMsgs.length < 20) pag.hasMore = false;
-          if (olderMsgs.length > 0) {
-            pag.oldestTimestamp = olderMsgs[0].timestamp;
-            prependOlderMessagesToFeed(olderMsgs);
+    loadSupportHistory(senderId);
+    loadPinnedMessageForActiveChat();
+  };
+
+
+
+  async function loadSupportHistory(senderId, loadMore = false) {
+    try {
+      if (!state.supportPagination) {
+        state.supportPagination = {};
+      }
+      const pag = state.supportPagination[senderId] || { hasMore: true, isLoading: false, oldestTimestamp: null };
+      state.supportPagination[senderId] = pag;
+
+      if (loadMore) {
+        const now = Date.now();
+        if (pag.isLoading || !pag.hasMore || !pag.oldestTimestamp || (pag.lastLoadTime && now - pag.lastLoadTime < 800)) return;
+        pag.isLoading = true;
+        pag.lastLoadTime = now;
+        try {
+          const res = await fetch(`/api/history/support?senderId=${senderId}&limit=20&before=${encodeURIComponent(pag.oldestTimestamp)}`);
+          if (res.ok) {
+            const data = await res.json();
+            const olderMsgs = data.messages || [];
+            if (olderMsgs.length < 20) pag.hasMore = false;
+            if (olderMsgs.length > 0) {
+              pag.oldestTimestamp = olderMsgs[0].timestamp;
+              prependOlderMessagesToFeed(olderMsgs);
+            }
           }
+        } catch (e) {
+          console.error('[-] Error loading older support messages:', e);
+        } finally {
+          pag.isLoading = false;
         }
-      } catch (e) {
-        console.error('[-] Error loading older support messages:', e);
-      } finally {
-        pag.isLoading = false;
+        return;
       }
-      return;
-    }
 
-    pag.hasMore = true;
-    pag.isLoading = false;
+      pag.hasMore = true;
+      pag.isLoading = false;
 
-    if (state.socket) {
-      state.socket.emit('support_mark_read', { senderId });
-    }
-    const res = await fetch(`/api/history/support?senderId=${senderId}&limit=20`);
-    if (res.ok) {
-      const data = await res.json();
-      const feed = document.getElementById('messages-feed');
-      feed.innerHTML = '';
-      const msgs = data.messages || [];
-      if (msgs.length > 0) {
-        pag.oldestTimestamp = msgs[0].timestamp;
-        if (msgs.length < 20) pag.hasMore = false;
-      } else {
-        pag.hasMore = false;
+      if (state.socket) {
+        state.socket.emit('support_mark_read', { senderId });
       }
-      msgs.forEach(m => appendMessageToFeed(m, true, false));
-      feed.scrollTop = feed.scrollHeight;
+      const res = await fetch(`/api/history/support?senderId=${senderId}&limit=20`);
+      if (res.ok) {
+        const data = await res.json();
+        const feed = document.getElementById('messages-feed');
+        feed.innerHTML = '';
+        const msgs = data.messages || [];
+        if (msgs.length > 0) {
+          pag.oldestTimestamp = msgs[0].timestamp;
+          if (msgs.length < 20) pag.hasMore = false;
+        } else {
+          pag.hasMore = false;
+        }
+        msgs.forEach(m => appendMessageToFeed(m, true, false));
+        feed.scrollTop = feed.scrollHeight;
+      }
+    } catch (e) {
+      console.error('[-] Error loading support history:', e);
     }
-  } catch (e) {
-    console.error('[-] Error loading support history:', e);
   }
-}
 
-async function loadAdminUsers() {
-  const list = document.getElementById('admin-users-list');
-  if (!list) return;
+  async function loadAdminUsers() {
+    const list = document.getElementById('admin-users-list');
+    if (!list) return;
 
-  try {
-    const res = await fetch('/api/users');
-    if (res.ok) {
-      const data = await res.json();
-      list.innerHTML = data.users.map(u => {
-        const isSelf = state.user && state.user.id === u.id;
-        const userJson = JSON.stringify(u).replace(/"/g, '&quot;');
-        return `
+    try {
+      const res = await fetch('/api/users');
+      if (res.ok) {
+        const data = await res.json();
+        list.innerHTML = data.users.map(u => {
+          const isSelf = state.user && state.user.id === u.id;
+          const userJson = JSON.stringify(u).replace(/"/g, '&quot;');
+          return `
           <div class="admin-user-card">
             <div class="user-info-text">
               <strong>${escapeHtml(u.display_name || u.username)}</strong>
@@ -11984,29 +12229,29 @@ async function loadAdminUsers() {
             </div>
           </div>
         `;
-      }).join('');
-      loadAdminResetRequests();
-    }
-  } catch (e) { }
-}
-
-async function loadAdminResetRequests() {
-  const list = document.getElementById('admin-reset-requests-list');
-  if (!list) return;
-
-  try {
-    const res = await authFetch('/api/admin/reset-requests');
-    if (res.ok) {
-      const data = await res.json();
-      if (!data.requests || data.requests.length === 0) {
-        list.innerHTML = '<div style="padding: 0.85rem; color: var(--text-dim); font-size: 0.82rem; text-align: center;">Aucune demande de code temporaire en attente.</div>';
-        return;
+        }).join('');
+        loadAdminResetRequests();
       }
-      list.innerHTML = data.requests.map(r => {
-        const isApproved = r.status === 'approved';
-        const isExpired = r.expires_at && r.expires_at < Date.now();
-        const codeDisplay = r.temp_code_display || '------';
-        return `
+    } catch (e) { }
+  }
+
+  async function loadAdminResetRequests() {
+    const list = document.getElementById('admin-reset-requests-list');
+    if (!list) return;
+
+    try {
+      const res = await authFetch('/api/admin/reset-requests');
+      if (res.ok) {
+        const data = await res.json();
+        if (!data.requests || data.requests.length === 0) {
+          list.innerHTML = '<div style="padding: 0.85rem; color: var(--text-dim); font-size: 0.82rem; text-align: center;">Aucune demande de code temporaire en attente.</div>';
+          return;
+        }
+        list.innerHTML = data.requests.map(r => {
+          const isApproved = r.status === 'approved';
+          const isExpired = r.expires_at && r.expires_at < Date.now();
+          const codeDisplay = r.temp_code_display || '------';
+          return `
           <div class="admin-user-card" style="margin-bottom: 0.5rem;">
             <div class="user-info-text">
               <strong>@${escapeHtml(r.username)}</strong>
@@ -12028,319 +12273,278 @@ async function loadAdminResetRequests() {
             </div>
           </div>
         `;
-      }).join('');
+        }).join('');
+      }
+    } catch (e) { }
+  }
+  window.loadAdminResetRequests = loadAdminResetRequests;
+
+  window.approveResetRequest = async function (requestId, username) {
+    try {
+      const res = await authFetch(`/api/admin/reset-requests/${requestId}/generate`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erreur lors de la génération du code');
+
+      prompt(`Code d'assistance temporaire généré pour @${username} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
+      loadAdminResetRequests();
+    } catch (err) {
+      alert(err.message);
     }
-  } catch (e) { }
-}
-window.loadAdminResetRequests = loadAdminResetRequests;
+  };
 
-window.approveResetRequest = async function (requestId, username) {
-  try {
-    const res = await authFetch(`/api/admin/reset-requests/${requestId}/generate`, {
-      method: 'POST'
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erreur lors de la génération du code');
+  window.generateTempResetCode = async function (userId, username) {
+    try {
+      const res = await authFetch(`/api/admin/users/${userId}/generate-reset-code`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erreur lors de la génération du code');
 
-    prompt(`Code d'assistance temporaire généré pour @${username} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
-    loadAdminResetRequests();
-  } catch (err) {
-    alert(err.message);
-  }
-};
+      prompt(`Code d'assistance temporaire généré pour @${username} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
+      loadAdminResetRequests();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 
-window.generateTempResetCode = async function (userId, username) {
-  try {
-    const res = await authFetch(`/api/admin/users/${userId}/generate-reset-code`, {
-      method: 'POST'
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erreur lors de la génération du code');
-
-    prompt(`Code d'assistance temporaire généré pour @${username} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
-    loadAdminResetRequests();
-  } catch (err) {
-    alert(err.message);
-  }
-};
-
-const btnRefreshResetRequests = document.getElementById('btn-refresh-reset-requests');
-if (btnRefreshResetRequests) {
-  btnRefreshResetRequests.addEventListener('click', loadAdminResetRequests);
-}
-
-window.openEditUser = function (user) {
-  document.getElementById('edit-user-id').value = user.id;
-  document.getElementById('edit-username').value = user.username;
-  document.getElementById('edit-displayname').value = user.display_name || user.username;
-  document.getElementById('edit-password').value = '';
-  document.getElementById('edit-role').value = user.role || 'family';
-  document.getElementById('edit-user-error').style.display = 'none';
-
-  document.getElementById('edit-user-modal').style.display = 'flex';
-};
-
-window.deleteUser = async function (userId, name) {
-  if (!confirm(`Voulez-vous vraiment supprimer définitivement le contact "${name}" et toutes ses discussions ?`)) {
-    return;
+  const btnRefreshResetRequests = document.getElementById('btn-refresh-reset-requests');
+  if (btnRefreshResetRequests) {
+    btnRefreshResetRequests.addEventListener('click', loadAdminResetRequests);
   }
 
-  try {
-    const res = await fetch(`/api/users/${userId}`, {
-      method: 'DELETE'
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erreur de suppression');
+  window.openEditUser = function (user) {
+    document.getElementById('edit-user-id').value = user.id;
+    document.getElementById('edit-username').value = user.username;
+    document.getElementById('edit-displayname').value = user.display_name || user.username;
+    document.getElementById('edit-password').value = '';
+    document.getElementById('edit-role').value = user.role || 'family';
+    document.getElementById('edit-user-error').style.display = 'none';
 
-    alert(`Le contact "${name}" a été supprimé.`);
-    loadAdminUsers();
-    loadContacts();
-  } catch (err) {
-    alert(err.message);
-  }
-};
+    document.getElementById('edit-user-modal').style.display = 'flex';
+  };
 
-// Edit User Form submission & close
-const editUserForm = document.getElementById('edit-user-form');
-if (editUserForm) {
-  editUserForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const userId = document.getElementById('edit-user-id').value;
-    const username = document.getElementById('edit-username').value.trim();
-    const displayName = document.getElementById('edit-displayname').value.trim();
-    const password = document.getElementById('edit-password').value;
-    const role = document.getElementById('edit-role').value;
-    const errBox = document.getElementById('edit-user-error');
+  window.deleteUser = async function (userId, name) {
+    if (!confirm(`Voulez-vous vraiment supprimer définitivement le contact "${name}" et toutes ses discussions ?`)) {
+      return;
+    }
 
     try {
       const res = await fetch(`/api/users/${userId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, displayName, password, role })
+        method: 'DELETE'
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Erreur lors de la modification');
+      if (!res.ok) throw new Error(data.error || 'Erreur de suppression');
 
-      alert('Contact mis à jour avec succès !');
-      document.getElementById('edit-user-modal').style.display = 'none';
+      alert(`Le contact "${name}" a été supprimé.`);
       loadAdminUsers();
       loadContacts();
     } catch (err) {
-      errBox.textContent = err.message;
-      errBox.style.display = 'block';
+      alert(err.message);
+    }
+  };
+
+  // Edit User Form submission & close
+  const editUserForm = document.getElementById('edit-user-form');
+  if (editUserForm) {
+    editUserForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const userId = document.getElementById('edit-user-id').value;
+      const username = document.getElementById('edit-username').value.trim();
+      const displayName = document.getElementById('edit-displayname').value.trim();
+      const password = document.getElementById('edit-password').value;
+      const role = document.getElementById('edit-role').value;
+      const errBox = document.getElementById('edit-user-error');
+
+      try {
+        const res = await fetch(`/api/users/${userId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, displayName, password, role })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Erreur lors de la modification');
+
+        alert('Contact mis à jour avec succès !');
+        document.getElementById('edit-user-modal').style.display = 'none';
+        loadAdminUsers();
+        loadContacts();
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.style.display = 'block';
+      }
+    });
+  }
+
+  const btnCloseEditModal = document.getElementById('btn-close-edit-user-modal');
+  if (btnCloseEditModal) {
+    btnCloseEditModal.addEventListener('click', () => {
+      document.getElementById('edit-user-modal').style.display = 'none';
+    });
+  }
+
+  function showModal(id) {
+    if (isRedirectingToPlayStoreInvite && (id === 'login-modal' || id === 'register-modal')) {
+      return;
+    }
+    if (id === 'register-modal') {
+      syncRegisterInviteBanner();
+    }
+    const modal = document.getElementById(id);
+    if (modal) modal.style.display = 'flex';
+  }
+
+  function hideModals() {
+    document.querySelectorAll('.modal-backdrop, .drawer-backdrop').forEach(m => m.style.display = 'none');
+  }
+
+  function hideModal(id) {
+    if (!id) {
+      hideModals();
+      return;
+    }
+    const modal = document.getElementById(id);
+    if (modal) modal.style.display = 'none';
+  }
+
+  window.openModal = showModal;
+  window.closeModal = hideModal;
+  window.closeDrawer = function (id) {
+    const drawer = document.getElementById(id);
+    if (drawer) drawer.style.display = 'none';
+  };
+
+  // Global backdrop click to close any modal or drawer
+  document.addEventListener('click', (e) => {
+    if (e.target && (e.target.classList.contains('modal-backdrop') || e.target.classList.contains('drawer-backdrop'))) {
+      e.target.style.display = 'none';
     }
   });
-}
 
-const btnCloseEditModal = document.getElementById('btn-close-edit-user-modal');
-if (btnCloseEditModal) {
-  btnCloseEditModal.addEventListener('click', () => {
-    document.getElementById('edit-user-modal').style.display = 'none';
-  });
-}
-
-function showModal(id) {
-  if (isRedirectingToPlayStoreInvite && (id === 'login-modal' || id === 'register-modal')) {
-    return;
-  }
-  if (id === 'register-modal') {
-    syncRegisterInviteBanner();
-  }
-  const modal = document.getElementById(id);
-  if (modal) modal.style.display = 'flex';
-}
-
-function hideModals() {
-  document.querySelectorAll('.modal-backdrop, .drawer-backdrop').forEach(m => m.style.display = 'none');
-}
-
-function hideModal(id) {
-  if (!id) {
-    hideModals();
-    return;
-  }
-  const modal = document.getElementById(id);
-  if (modal) modal.style.display = 'none';
-}
-
-window.openModal = showModal;
-window.closeModal = hideModal;
-window.closeDrawer = function (id) {
-  const drawer = document.getElementById(id);
-  if (drawer) drawer.style.display = 'none';
-};
-
-// Global backdrop click to close any modal or drawer
-document.addEventListener('click', (e) => {
-  if (e.target && (e.target.classList.contains('modal-backdrop') || e.target.classList.contains('drawer-backdrop'))) {
-    e.target.style.display = 'none';
-  }
-});
-
-function escapeHtml(text) {
-  if (text === null || text === undefined) return '';
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function formatSalonName(name) {
-  if (!name) return '#Salon';
-  const clean = String(name).trim().replace(/^#+/, '');
-  return `#${clean}`;
-}
-
-// Helper to detect if the PWA is installed / running in standalone mode
-function isPWAInstalled() {
-  return window.matchMedia('(display-mode: standalone)').matches ||
-    window.navigator.standalone === true ||
-    document.referrer.includes('android-app://') ||
-    localStorage.getItem('digicom_pwa_installed') === 'true';
-}
-
-function updatePWAInstallUI() {
-  const installBtn = document.getElementById('btn-pwa-install');
-  const floatingBanner = document.getElementById('pwa-floating-banner');
-  const installed = isPWAInstalled();
-
-  if (installBtn) {
-    installBtn.style.display = installed ? 'none' : 'flex';
-  }
-  if (floatingBanner && installed) {
-    floatingBanner.classList.remove('pwa-banner-visible');
-    floatingBanner.style.display = 'none';
-  }
-  const iosBanner = document.getElementById('ios-install-banner');
-  if (iosBanner && installed) {
-    iosBanner.classList.remove('ios-banner-visible');
-    iosBanner.style.display = 'none';
-  }
-}
-
-// iOS Safari Dedicated Install Banner Logic
-function checkAndShowIosInstallBanner() {
-  const userAgent = window.navigator.userAgent.toLowerCase();
-  const isIOS = /iphone|ipad|ipod/.test(userAgent);
-  if (!isIOS) return;
-
-  if (isPWAInstalled()) return;
-
-  const urlParams = new URLSearchParams(window.location.search);
-  const forceShow = urlParams.get('ios_install') === '1';
-  const dismissedTime = localStorage.getItem('digicom_ios_install_dismissed');
-
-  // If already dismissed, suppress for 5 days unless ?ios_install=1 is present
-  if (!forceShow && dismissedTime && (Date.now() - parseInt(dismissedTime, 10)) < (5 * 24 * 60 * 60 * 1000)) {
-    return;
+  function escapeHtml(text) {
+    if (text === null || text === undefined) return '';
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
-  const banner = document.getElementById('ios-install-banner');
-  if (!banner) return;
-
-  banner.style.display = 'block';
-  requestAnimationFrame(() => {
-    banner.classList.add('ios-banner-visible');
-  });
-}
-
-window.dismissIosInstallBanner = function () {
-  const banner = document.getElementById('ios-install-banner');
-  if (banner) {
-    banner.classList.remove('ios-banner-visible');
-    setTimeout(() => {
-      banner.style.display = 'none';
-    }, 450);
-  }
-  localStorage.setItem('digicom_ios_install_dismissed', Date.now().toString());
-};
-
-// PWA Direct Install & Cross-Platform Installation Guide Handling
-let deferredInstallPrompt = null;
-let pwaBannerTimeoutId = null;
-
-function showFloatingInstallBanner(autoHideMs = 7000) {
-  if (isPWAInstalled()) return;
-  const banner = document.getElementById('pwa-floating-banner');
-  if (!banner) return;
-
-  banner.style.display = 'flex';
-  banner.classList.add('pwa-banner-visible');
-
-  if (pwaBannerTimeoutId) {
-    clearTimeout(pwaBannerTimeoutId);
-  }
-  if (autoHideMs > 0) {
-    pwaBannerTimeoutId = setTimeout(() => {
-      banner.classList.remove('pwa-banner-visible');
-    }, autoHideMs);
-  }
-}
-
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  if (!isPWAInstalled()) {
-    updatePWAInstallUI();
-    showFloatingInstallBanner(7000);
-  }
-});
-
-async function handlePWAInstallAction() {
-  const installBtn = document.getElementById('btn-pwa-install');
-  const banner = document.getElementById('pwa-floating-banner');
-  if (banner) {
-    banner.classList.remove('pwa-banner-visible');
+  function formatSalonName(name) {
+    if (!name) return '#Salon';
+    const clean = String(name).trim().replace(/^#+/, '');
+    return `#${clean}`;
   }
 
-  // 1. If Chrome / Android beforeinstallprompt event is available, trigger immediate native prompt!
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    const choiceResult = await deferredInstallPrompt.userChoice;
-    if (choiceResult.outcome === 'accepted') {
-      localStorage.setItem('digicom_pwa_installed', 'true');
+  // Helper to detect if the PWA is installed / running in standalone mode
+  function isPWAInstalled() {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true ||
+      document.referrer.includes('android-app://') ||
+      localStorage.getItem('digicom_pwa_installed') === 'true';
+  }
+
+  function updatePWAInstallUI() {
+    const installBtn = document.getElementById('btn-pwa-install');
+    const floatingBanner = document.getElementById('pwa-floating-banner');
+    const installed = isPWAInstalled();
+
+    if (installBtn) {
+      installBtn.style.display = installed ? 'none' : 'flex';
+    }
+    if (floatingBanner && installed) {
+      floatingBanner.classList.remove('pwa-banner-visible');
+      floatingBanner.style.display = 'none';
+    }
+    const iosBanner = document.getElementById('ios-install-banner');
+    if (iosBanner && installed) {
+      iosBanner.classList.remove('ios-banner-visible');
+      iosBanner.style.display = 'none';
+    }
+  }
+
+  // iOS Safari Dedicated Install Banner Logic
+  function checkAndShowIosInstallBanner() {
+    const userAgent = window.navigator.userAgent.toLowerCase();
+    const isIOS = /iphone|ipad|ipod/.test(userAgent);
+    if (!isIOS) return;
+
+    if (isPWAInstalled()) return;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const forceShow = urlParams.get('ios_install') === '1';
+    const dismissedTime = localStorage.getItem('digicom_ios_install_dismissed');
+
+    // If already dismissed, suppress for 5 days unless ?ios_install=1 is present
+    if (!forceShow && dismissedTime && (Date.now() - parseInt(dismissedTime, 10)) < (5 * 24 * 60 * 60 * 1000)) {
+      return;
+    }
+
+    const banner = document.getElementById('ios-install-banner');
+    if (!banner) return;
+
+    banner.style.display = 'block';
+    requestAnimationFrame(() => {
+      banner.classList.add('ios-banner-visible');
+    });
+  }
+
+  window.dismissIosInstallBanner = function () {
+    const banner = document.getElementById('ios-install-banner');
+    if (banner) {
+      banner.classList.remove('ios-banner-visible');
+      setTimeout(() => {
+        banner.style.display = 'none';
+      }, 450);
+    }
+    localStorage.setItem('digicom_ios_install_dismissed', Date.now().toString());
+  };
+
+  // PWA Direct Install & Cross-Platform Installation Guide Handling
+  let deferredInstallPrompt = null;
+  let pwaBannerTimeoutId = null;
+
+  function showFloatingInstallBanner(autoHideMs = 7000) {
+    if (isPWAInstalled()) return;
+    const banner = document.getElementById('pwa-floating-banner');
+    if (!banner) return;
+
+    banner.style.display = 'flex';
+    banner.classList.add('pwa-banner-visible');
+
+    if (pwaBannerTimeoutId) {
+      clearTimeout(pwaBannerTimeoutId);
+    }
+    if (autoHideMs > 0) {
+      pwaBannerTimeoutId = setTimeout(() => {
+        banner.classList.remove('pwa-banner-visible');
+      }, autoHideMs);
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (!isPWAInstalled()) {
       updatePWAInstallUI();
-      showInAppToast({ title: 'Application installée !', body: 'DigiCom a été ajouté avec succès.', type: 'private' });
+      showFloatingInstallBanner(7000);
     }
-    deferredInstallPrompt = null;
-    return;
-  }
+  });
 
-  // 2. Check if already running as standalone PWA or installed
-  if (isPWAInstalled()) {
-    updatePWAInstallUI();
-    showInAppToast({ title: 'Déjà installée !', body: 'L\'application DigiCom est déjà installée sur cet appareil.', type: 'private' });
-    return;
-  }
-
-  // 3. Device & Platform Detection
-  const userAgent = window.navigator.userAgent.toLowerCase();
-  const isIOS = /iphone|ipad|ipod/.test(userAgent);
-  const isAndroid = /android/.test(userAgent);
-
-  // 4. ON ANDROID: Immediate Native Install (0 Guide Modal, 0 Frustration!)
-  if (isAndroid) {
-    // If deferredInstallPrompt has not arrived yet, wait briefly (up to 1200ms) for Chrome beforeinstallprompt event
-    if (!deferredInstallPrompt) {
-      await new Promise((resolve) => {
-        const onPrompt = () => {
-          window.removeEventListener('beforeinstallprompt', onPrompt);
-          resolve(true);
-        };
-        window.addEventListener('beforeinstallprompt', onPrompt, { once: true });
-        setTimeout(() => {
-          window.removeEventListener('beforeinstallprompt', onPrompt);
-          resolve(false);
-        }, 1200);
-      });
+  async function handlePWAInstallAction() {
+    const installBtn = document.getElementById('btn-pwa-install');
+    const banner = document.getElementById('pwa-floating-banner');
+    if (banner) {
+      banner.classList.remove('pwa-banner-visible');
     }
 
+    // 1. If Chrome / Android beforeinstallprompt event is available, trigger immediate native prompt!
     if (deferredInstallPrompt) {
       deferredInstallPrompt.prompt();
       const choiceResult = await deferredInstallPrompt.userChoice;
-      if (choiceResult && choiceResult.outcome === 'accepted') {
+      if (choiceResult.outcome === 'accepted') {
         localStorage.setItem('digicom_pwa_installed', 'true');
         updatePWAInstallUI();
         showInAppToast({ title: 'Application installée !', body: 'DigiCom a été ajouté avec succès.', type: 'private' });
@@ -12349,21 +12553,62 @@ async function handlePWAInstallAction() {
       return;
     }
 
-    // If deferredInstallPrompt is not available (e.g. prompt already shown or browser preparing):
-    showInAppToast({
-      title: 'Installation DigiCom',
-      body: 'L\'invitation d\'installation s\'affichera automatiquement dans quelques instants.',
-      type: 'private'
-    });
-    return; // Exit here on Android: No guide modal, and NO Play Store redirect while in review!
-  }
+    // 2. Check if already running as standalone PWA or installed
+    if (isPWAInstalled()) {
+      updatePWAInstallUI();
+      showInAppToast({ title: 'Déjà installée !', body: 'L\'application DigiCom est déjà installée sur cet appareil.', type: 'private' });
+      return;
+    }
 
-  // 5. ON IPHONE & IPAD (iOS Safari): Display the step-by-step installation guide modal
-  const guideContent = document.getElementById('pwa-guide-content');
-  let guideHtml = '';
+    // 3. Device & Platform Detection
+    const userAgent = window.navigator.userAgent.toLowerCase();
+    const isIOS = /iphone|ipad|ipod/.test(userAgent);
+    const isAndroid = /android/.test(userAgent);
 
-  if (isIOS) {
-    guideHtml = `
+    // 4. ON ANDROID: Immediate Native Install (0 Guide Modal, 0 Frustration!)
+    if (isAndroid) {
+      // If deferredInstallPrompt has not arrived yet, wait briefly (up to 1200ms) for Chrome beforeinstallprompt event
+      if (!deferredInstallPrompt) {
+        await new Promise((resolve) => {
+          const onPrompt = () => {
+            window.removeEventListener('beforeinstallprompt', onPrompt);
+            resolve(true);
+          };
+          window.addEventListener('beforeinstallprompt', onPrompt, { once: true });
+          setTimeout(() => {
+            window.removeEventListener('beforeinstallprompt', onPrompt);
+            resolve(false);
+          }, 1200);
+        });
+      }
+
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choiceResult = await deferredInstallPrompt.userChoice;
+        if (choiceResult && choiceResult.outcome === 'accepted') {
+          localStorage.setItem('digicom_pwa_installed', 'true');
+          updatePWAInstallUI();
+          showInAppToast({ title: 'Application installée !', body: 'DigiCom a été ajouté avec succès.', type: 'private' });
+        }
+        deferredInstallPrompt = null;
+        return;
+      }
+
+      // If deferredInstallPrompt is not available (e.g. prompt already shown or browser preparing):
+      showInAppToast({
+        title: 'Installation DigiCom',
+        body: 'L\'invitation d\'installation s\'affichera automatiquement dans quelques instants.',
+        type: 'private'
+      });
+      return; // Exit here on Android: No guide modal, and NO Play Store redirect while in review!
+    }
+
+    // 5. ON IPHONE & IPAD (iOS Safari): Display the step-by-step installation guide modal
+    const guideContent = document.getElementById('pwa-guide-content');
+    let guideHtml = '';
+
+    if (isIOS) {
+      guideHtml = `
       <div class="pwa-guide-hero">
         <div class="pwa-guide-icon">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -12380,8 +12625,8 @@ async function handlePWAInstallAction() {
         <li>Confirmez en touchant <strong>Ajouter</strong> en haut à droite.</li>
       </ol>
     `;
-  } else {
-    guideHtml = `
+    } else {
+      guideHtml = `
       <div class="pwa-guide-hero">
         <div class="pwa-guide-icon">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -12398,533 +12643,533 @@ async function handlePWAInstallAction() {
         <li>Cliquez sur <strong>Installer</strong> pour lancer DigiCom en fenêtre d'application indépendante.</li>
       </ol>
     `;
-  }
-
-  if (guideContent) {
-    const parsedDoc = new DOMParser().parseFromString(guideHtml, 'text/html');
-    guideContent.replaceChildren(...parsedDoc.body.childNodes);
-  }
-
-  showModal('modal-pwa-guide');
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const installBtn = document.getElementById('btn-pwa-install');
-  const closeBtn = document.getElementById('btn-close-pwa-modal');
-  const floatingBanner = document.getElementById('pwa-floating-banner');
-  const bannerBtn = document.getElementById('btn-pwa-banner-action');
-
-  updatePWAInstallUI();
-
-  if (installBtn) {
-    installBtn.addEventListener('click', handlePWAInstallAction);
-  }
-
-  if (floatingBanner) {
-    floatingBanner.addEventListener('click', () => {
-      handlePWAInstallAction();
-    });
-  }
-
-  if (closeBtn) {
-    closeBtn.addEventListener('click', hideModals);
-  }
-
-  if (bannerBtn) {
-    bannerBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handlePWAInstallAction();
-    });
-  }
-
-  // Banner appearance: iOS Safari dedicated guide or Chrome/Android floating banner
-  if (!isPWAInstalled()) {
-    const ua = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(ua);
-    if (isIOSDevice) {
-      setTimeout(() => {
-        checkAndShowIosInstallBanner();
-      }, 1600);
-    } else {
-      setTimeout(() => {
-        showFloatingInstallBanner(7000);
-      }, 1500);
     }
+
+    if (guideContent) {
+      const parsedDoc = new DOMParser().parseFromString(guideHtml, 'text/html');
+      guideContent.replaceChildren(...parsedDoc.body.childNodes);
+    }
+
+    showModal('modal-pwa-guide');
   }
-});
 
-window.addEventListener('appinstalled', () => {
-  localStorage.setItem('digicom_pwa_installed', 'true');
-  updatePWAInstallUI();
-  console.log('[+] DigiCom PWA was installed successfully!');
-});
+  document.addEventListener('DOMContentLoaded', () => {
+    const installBtn = document.getElementById('btn-pwa-install');
+    const closeBtn = document.getElementById('btn-close-pwa-modal');
+    const floatingBanner = document.getElementById('pwa-floating-banner');
+    const bannerBtn = document.getElementById('btn-pwa-banner-action');
 
-// ---------------- SALONS (CONFIDENTIAL GROUP WORKSPACES) LOGIC ----------------
-function renderSalonMembersChecklist() {
-  const container = document.getElementById('salon-members-checklist');
-  if (!container) return;
+    updatePWAInstallUI();
 
-  container.innerHTML = '';
-  if (state.contacts.length === 0) {
-    container.innerHTML = `
+    if (installBtn) {
+      installBtn.addEventListener('click', handlePWAInstallAction);
+    }
+
+    if (floatingBanner) {
+      floatingBanner.addEventListener('click', () => {
+        handlePWAInstallAction();
+      });
+    }
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', hideModals);
+    }
+
+    if (bannerBtn) {
+      bannerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlePWAInstallAction();
+      });
+    }
+
+    // Banner appearance: iOS Safari dedicated guide or Chrome/Android floating banner
+    if (!isPWAInstalled()) {
+      const ua = window.navigator.userAgent.toLowerCase();
+      const isIOSDevice = /iphone|ipad|ipod/.test(ua);
+      if (isIOSDevice) {
+        setTimeout(() => {
+          checkAndShowIosInstallBanner();
+        }, 1600);
+      } else {
+        setTimeout(() => {
+          showFloatingInstallBanner(7000);
+        }, 1500);
+      }
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    localStorage.setItem('digicom_pwa_installed', 'true');
+    updatePWAInstallUI();
+    console.log('[+] DigiCom PWA was installed successfully!');
+  });
+
+  // ---------------- SALONS (CONFIDENTIAL GROUP WORKSPACES) LOGIC ----------------
+  function renderSalonMembersChecklist() {
+    const container = document.getElementById('salon-members-checklist');
+    if (!container) return;
+
+    container.innerHTML = '';
+    if (state.contacts.length === 0) {
+      container.innerHTML = `
       <div style="font-size: 0.78rem; color: var(--text-dim); text-align: center; padding: 0.5rem;">
         Aucun contact disponible à inviter.
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  state.contacts.forEach(c => {
-    const name = escapeHtml(c.display_name || c.username);
-    const item = document.createElement('label');
-    item.className = 'salon-checklist-item';
-    item.innerHTML = `
+    state.contacts.forEach(c => {
+      const name = escapeHtml(c.display_name || c.username);
+      const item = document.createElement('label');
+      item.className = 'salon-checklist-item';
+      item.innerHTML = `
       <input type="checkbox" class="salon-member-checkbox" value="${escapeHtml(c.id)}">
       <span style="font-weight: 600; font-size: 0.82rem; color: var(--text-main);">${name}</span>
       <span style="font-size: 0.72rem; color: var(--text-dim);">(@${escapeHtml(c.username)})</span>
     `;
-    container.appendChild(item);
-  });
-}
-
-async function loadSalons() {
-  const uId = state.user && state.user.id;
-  if ((!state.salons || state.salons.length === 0) && typeof localStorage !== 'undefined' && uId) {
-    try {
-      const cached = localStorage.getItem(`digicom_cached_salons_${uId}`);
-      if (cached) state.salons = JSON.parse(cached);
-    } catch (e) { }
+      container.appendChild(item);
+    });
   }
-  try {
-    const res = await authFetch('/api/salons');
-    if (res.ok) {
-      const data = await res.json();
-      state.salons = data.salons || [];
-      if (typeof localStorage !== 'undefined' && uId) {
-        try { localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons)); } catch (e) { }
-      }
-      const newSalonCounts = {};
-      state.salons.forEach(s => {
-        if (s.unread_count !== undefined && (!state.activeSalon || String(state.activeSalon.id) !== String(s.id))) {
-          newSalonCounts[s.id] = s.unread_count;
-        } else if (state.activeSalon && String(state.activeSalon.id) === String(s.id)) {
-          newSalonCounts[s.id] = 0;
-        }
-      });
-      state.unreadSalonCounts = newSalonCounts;
-      renderCurrentActiveTabFeed();
-      updateAllTabsBadges();
+
+  async function loadSalons() {
+    const uId = state.user && state.user.id;
+    if ((!state.salons || state.salons.length === 0) && typeof localStorage !== 'undefined' && uId) {
+      try {
+        const cached = localStorage.getItem(`digicom_cached_salons_${uId}`);
+        if (cached) state.salons = JSON.parse(cached);
+      } catch (e) { }
     }
-  } catch (err) {
-    console.error('[-] Error loading salons:', err);
+    try {
+      const res = await authFetch('/api/salons');
+      if (res.ok) {
+        const data = await res.json();
+        state.salons = data.salons || [];
+        if (typeof localStorage !== 'undefined' && uId) {
+          try { localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons)); } catch (e) { }
+        }
+        const newSalonCounts = {};
+        state.salons.forEach(s => {
+          if (s.unread_count !== undefined && (!state.activeSalon || String(state.activeSalon.id) !== String(s.id))) {
+            newSalonCounts[s.id] = s.unread_count;
+          } else if (state.activeSalon && String(state.activeSalon.id) === String(s.id)) {
+            newSalonCounts[s.id] = 0;
+          }
+        });
+        state.unreadSalonCounts = newSalonCounts;
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
+      }
+    } catch (err) {
+      console.error('[-] Error loading salons:', err);
+    }
   }
-}
 
-function renderSalonsList() {
-  const container = document.getElementById('salons-cards-list');
-  if (!container) return;
+  function renderSalonsList() {
+    const container = document.getElementById('salons-cards-list');
+    if (!container) return;
 
-  container.innerHTML = '';
-  const nonArchivedSalons = (state.salons || []).filter(s => !state.archived || !state.archived.has(String(s.id)));
+    container.innerHTML = '';
+    const nonArchivedSalons = (state.salons || []).filter(s => !state.archived || !state.archived.has(String(s.id)));
 
-  if (nonArchivedSalons.length === 0) {
-    container.innerHTML = `
+    if (nonArchivedSalons.length === 0) {
+      container.innerHTML = `
       <div style="padding: 2rem 1.5rem; font-size: 0.85rem; color: var(--text-dim); text-align: center; line-height: 1.5;">
         Aucun Salon pour le moment.<br>
         Cliquez sur "Nouveau Salon" ci-dessus pour créer votre premier espace de travail confidentiel.
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  const query = (state.searchQuery || '').trim().toLowerCase();
-  let salonsToRender = [...nonArchivedSalons];
-  if (query) {
-    salonsToRender = salonsToRender.filter(s => {
-      const name = (s.name || '').toLowerCase();
+    const query = (state.searchQuery || '').trim().toLowerCase();
+    let salonsToRender = [...nonArchivedSalons];
+    if (query) {
+      salonsToRender = salonsToRender.filter(s => {
+        const name = (s.name || '').toLowerCase();
+        const lastInfo = getLastMessageInfo('salon', s.id, s);
+        return name.includes(query) || (lastInfo.snippet || '').toLowerCase().includes(query);
+      });
+    }
+
+    const salonObjects = salonsToRender.map(s => {
       const lastInfo = getLastMessageInfo('salon', s.id, s);
-      return name.includes(query) || (lastInfo.snippet || '').toLowerCase().includes(query);
+      return { id: s.id, rawItem: s, lastInfo };
     });
-  }
 
-  const salonObjects = salonsToRender.map(s => {
-    const lastInfo = getLastMessageInfo('salon', s.id, s);
-    return { id: s.id, rawItem: s, lastInfo };
-  });
+    sortConversationsWithPin(salonObjects);
 
-  sortConversationsWithPin(salonObjects);
-
-  if (salonObjects.length === 0) {
-    container.innerHTML = `
+    if (salonObjects.length === 0) {
+      container.innerHTML = `
       <div style="padding: 1.5rem; font-size: 0.85rem; color: var(--text-dim); text-align: center;">
         Aucun Salon trouvé pour "${escapeHtml(state.searchQuery)}"
       </div>
     `;
-    return;
+      return;
+    }
+
+    salonObjects.forEach(obj => {
+      const s = obj.rawItem;
+      const isActive = state.activeSalon && String(state.activeSalon.id) === String(s.id);
+      const unreadCount = state.unreadSalonCounts[s.id] || 0;
+      const isCreator = s.my_role === 'creator' || s.created_by === (state.user ? state.user.id : '');
+      const displayName = formatSalonName(s.name);
+      const lastInfo = obj.lastInfo;
+
+      const card = document.createElement('div');
+      card.className = `salon-card ${isActive ? 'active' : ''}`;
+      card.innerHTML = renderConversationCardHtml({
+        type: 'salon',
+        id: s.id,
+        title: displayName,
+        avatarInitial: '#',
+        avatarUrl: s.avatar_url || null,
+        isOnline: false,
+        isActive,
+        unreadCount,
+        categoryTag: isCreator ? 'Admin' : '',
+        categoryClass: 'salon',
+        lastInfo
+      });
+
+      card.addEventListener('click', () => selectSalon(s));
+      container.appendChild(card);
+    });
   }
 
-  salonObjects.forEach(obj => {
-    const s = obj.rawItem;
-    const isActive = state.activeSalon && String(state.activeSalon.id) === String(s.id);
-    const unreadCount = state.unreadSalonCounts[s.id] || 0;
-    const isCreator = s.my_role === 'creator' || s.created_by === (state.user ? state.user.id : '');
-    const displayName = formatSalonName(s.name);
-    const lastInfo = obj.lastInfo;
+  function updateSalonBlockedComposerState(isBlocked, salonName = '') {
+    const inputEl = document.getElementById('message-input');
+    const btnSend = document.getElementById('btn-send');
+    const btnVoice = document.getElementById('btn-record-voice');
+    const btnAttach = document.getElementById('btn-attach');
+    const btnEmoji = document.getElementById('btn-emoji');
 
-    const card = document.createElement('div');
-    card.className = `salon-card ${isActive ? 'active' : ''}`;
-    card.innerHTML = renderConversationCardHtml({
-      type: 'salon',
-      id: s.id,
-      title: displayName,
-      avatarInitial: '#',
-      avatarUrl: s.avatar_url || null,
-      isOnline: false,
-      isActive,
-      unreadCount,
-      categoryTag: isCreator ? 'Admin' : '',
-      categoryClass: 'salon',
-      lastInfo
+    if (isBlocked) {
+      if (inputEl) {
+        inputEl.disabled = true;
+        inputEl.placeholder = "Vous avez été bloqué dans ce Salon par l'administrateur.";
+        inputEl.value = '';
+      }
+      if (btnSend) btnSend.disabled = true;
+      if (btnVoice) btnVoice.style.display = 'none';
+      if (btnAttach) btnAttach.style.display = 'none';
+      if (btnEmoji) btnEmoji.style.display = 'none';
+    } else {
+      if (inputEl) {
+        inputEl.disabled = false;
+        inputEl.placeholder = `Écrire dans ${salonName || 'le Salon'}...`;
+      }
+      if (btnSend) btnSend.disabled = false;
+      if (btnVoice) btnVoice.style.display = '';
+      if (btnAttach) btnAttach.style.display = '';
+      if (btnEmoji) btnEmoji.style.display = '';
+    }
+  }
+
+  async function selectSalon(salon) {
+    if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
+    state.isInitialFeedLoading = true;
+    if (state.socket) {
+      if (state.activeContact) {
+        state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
+      }
+      if (state.activeSalon && String(state.activeSalon.id) !== String(salon.id)) {
+        state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
+      }
+      state.socket.emit('enter_active_chat', { partnerId: salon.id });
+      state.socket.emit('salon_mark_read', { salonId: salon.id });
+    }
+
+    if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
+    hideMentionsPopover();
+    state.activeSalon = salon;
+    state.activeSalonMembers = [];
+    state.activeContact = null;
+    state.activeSupportSession = null;
+    state.activeTab = 'salons';
+    state.unreadSalonCounts[salon.id] = 0;
+    if (typeof syncActiveChatToServiceWorker === 'function') {
+      syncActiveChatToServiceWorker({ salonId: salon.id, isVisible: true });
+    }
+    if (typeof dismissPushNotificationForChat === 'function') {
+      dismissPushNotificationForChat({ salonId: salon.id });
+    }
+    cancelReply();
+    localStorage.removeItem('digicom_active_contact');
+    localStorage.setItem('digicom_active_salon', salon.id);
+
+    openMobileChat();
+
+    const formattedName = formatSalonName(salon.name);
+
+    // Update top bar for Salon
+    const avatarEl = document.getElementById('active-contact-avatar');
+    if (avatarEl) {
+      if (salon.avatar_url) {
+        avatarEl.innerHTML = `<img src="${escapeHtml(salon.avatar_url)}" class="header-avatar-img" alt="${formattedName}" onerror="this.onerror=null; this.parentElement.textContent='#';">`;
+      } else {
+        avatarEl.textContent = '#';
+      }
+      avatarEl.style.fontWeight = '800';
+    }
+    const nameEl = document.getElementById('active-contact-name');
+    if (nameEl) {
+      nameEl.textContent = formattedName;
+    }
+    const statusEl = document.getElementById('active-contact-status');
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.style.display = 'none';
+    }
+    const statusDot = document.getElementById('active-contact-status-dot');
+    if (statusDot) {
+      statusDot.className = 'status-dot-overlay offline';
+      statusDot.removeAttribute('title');
+    }
+
+    const headerInfo = document.getElementById('active-contact-info');
+    if (headerInfo) {
+      headerInfo.title = 'Cliquez pour voir les participants du Salon';
+    }
+
+    // Reset composer state
+    updateSalonBlockedComposerState(false, formattedName);
+    if (typeof window.restoreActiveDraft === 'function') {
+      window.restoreActiveDraft();
+    }
+
+    // Show composer
+    const composer = document.getElementById('chat-input-area');
+    if (composer) composer.style.display = 'block';
+
+    // Show poll button in composer
+    const btnCreatePoll = document.getElementById('btn-create-poll');
+    if (btnCreatePoll) btnCreatePoll.style.display = 'flex';
+
+    // Show Salon meeting button in top chat header
+    const btnSalonMeeting = document.getElementById('btn-salon-meeting');
+    if (btnSalonMeeting) btnSalonMeeting.style.display = 'flex';
+
+    // Show Salon items in 3-dots options menu
+    ['menu-item-files', 'menu-item-members', 'menu-item-salon-meeting', 'menu-item-salon-tasks', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'flex';
     });
 
-    card.addEventListener('click', () => selectSalon(s));
-    container.appendChild(card);
-  });
-}
+    // Hide Direct 1-on-1 items
+    ['menu-item-direct-contract', 'menu-item-direct-deadlines', 'menu-item-direct-privacy', 'menu-item-direct-payments', 'menu-item-direct-files'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
 
-function updateSalonBlockedComposerState(isBlocked, salonName = '') {
-  const inputEl = document.getElementById('message-input');
-  const btnSend = document.getElementById('btn-send');
-  const btnVoice = document.getElementById('btn-record-voice');
-  const btnAttach = document.getElementById('btn-attach');
-  const btnEmoji = document.getElementById('btn-emoji');
+    // Load universal pinned message banner
+    loadPinnedMessageForActiveChat();
 
-  if (isBlocked) {
-    if (inputEl) {
-      inputEl.disabled = true;
-      inputEl.placeholder = "Vous avez été bloqué dans ce Salon par l'administrateur.";
-      inputEl.value = '';
-    }
-    if (btnSend) btnSend.disabled = true;
-    if (btnVoice) btnVoice.style.display = 'none';
-    if (btnAttach) btnAttach.style.display = 'none';
-    if (btnEmoji) btnEmoji.style.display = 'none';
-  } else {
-    if (inputEl) {
-      inputEl.disabled = false;
-      inputEl.placeholder = `Écrire dans ${salonName || 'le Salon'}...`;
-    }
-    if (btnSend) btnSend.disabled = false;
-    if (btnVoice) btnVoice.style.display = '';
-    if (btnAttach) btnAttach.style.display = '';
-    if (btnEmoji) btnEmoji.style.display = '';
-  }
-}
+    // Clear feed container before loading
+    const feed = document.getElementById('messages-feed');
+    if (feed) feed.innerHTML = '';
 
-async function selectSalon(salon) {
-  if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
-  state.isInitialFeedLoading = true;
-  if (state.socket) {
-    if (state.activeContact) {
-      state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
-    }
-    if (state.activeSalon && String(state.activeSalon.id) !== String(salon.id)) {
-      state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
-    }
-    state.socket.emit('enter_active_chat', { partnerId: salon.id });
-    state.socket.emit('salon_mark_read', { salonId: salon.id });
-  }
+    renderSalonsList();
+    const btnRefreshChat = document.getElementById('btn-refresh-chat');
+    if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
+    await loadSalonHistory(salon.id);
 
-  if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
-  hideMentionsPopover();
-  state.activeSalon = salon;
-  state.activeSalonMembers = [];
-  state.activeContact = null;
-  state.activeSupportSession = null;
-  state.activeTab = 'salons';
-  state.unreadSalonCounts[salon.id] = 0;
-  if (typeof syncActiveChatToServiceWorker === 'function') {
-    syncActiveChatToServiceWorker({ salonId: salon.id, isVisible: true });
-  }
-  if (typeof dismissPushNotificationForChat === 'function') {
-    dismissPushNotificationForChat({ salonId: salon.id });
-  }
-  cancelReply();
-  localStorage.removeItem('digicom_active_contact');
-  localStorage.setItem('digicom_active_salon', salon.id);
-
-  openMobileChat();
-
-  const formattedName = formatSalonName(salon.name);
-
-  // Update top bar for Salon
-  const avatarEl = document.getElementById('active-contact-avatar');
-  if (avatarEl) {
-    if (salon.avatar_url) {
-      avatarEl.innerHTML = `<img src="${escapeHtml(salon.avatar_url)}" class="header-avatar-img" alt="${formattedName}" onerror="this.onerror=null; this.parentElement.textContent='#';">`;
-    } else {
-      avatarEl.textContent = '#';
-    }
-    avatarEl.style.fontWeight = '800';
-  }
-  const nameEl = document.getElementById('active-contact-name');
-  if (nameEl) {
-    nameEl.textContent = formattedName;
-  }
-  const statusEl = document.getElementById('active-contact-status');
-  if (statusEl) {
-    statusEl.textContent = '';
-    statusEl.style.display = 'none';
-  }
-  const statusDot = document.getElementById('active-contact-status-dot');
-  if (statusDot) {
-    statusDot.className = 'status-dot-overlay offline';
-    statusDot.removeAttribute('title');
-  }
-
-  const headerInfo = document.getElementById('active-contact-info');
-  if (headerInfo) {
-    headerInfo.title = 'Cliquez pour voir les participants du Salon';
-  }
-
-  // Reset composer state
-  updateSalonBlockedComposerState(false, formattedName);
-  if (typeof window.restoreActiveDraft === 'function') {
-    window.restoreActiveDraft();
-  }
-
-  // Show composer
-  const composer = document.getElementById('chat-input-area');
-  if (composer) composer.style.display = 'block';
-
-  // Show poll button in composer
-  const btnCreatePoll = document.getElementById('btn-create-poll');
-  if (btnCreatePoll) btnCreatePoll.style.display = 'flex';
-
-  // Show Salon meeting button in top chat header
-  const btnSalonMeeting = document.getElementById('btn-salon-meeting');
-  if (btnSalonMeeting) btnSalonMeeting.style.display = 'flex';
-
-  // Show Salon items in 3-dots options menu
-  ['menu-item-files', 'menu-item-members', 'menu-item-salon-meeting', 'menu-item-salon-tasks', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = 'flex';
-  });
-
-  // Hide Direct 1-on-1 items
-  ['menu-item-direct-contract', 'menu-item-direct-deadlines', 'menu-item-direct-privacy', 'menu-item-direct-payments', 'menu-item-direct-files'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = 'none';
-  });
-
-  // Load universal pinned message banner
-  loadPinnedMessageForActiveChat();
-
-  // Clear feed container before loading
-  const feed = document.getElementById('messages-feed');
-  if (feed) feed.innerHTML = '';
-
-  renderSalonsList();
-  const btnRefreshChat = document.getElementById('btn-refresh-chat');
-  if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
-  await loadSalonHistory(salon.id);
-
-  // Check member role, broadcast mode & mentions cache
-  let isSalonAdmin = (salon.created_by === (state.user ? state.user.id : '')) || (state.user && state.user.role === 'admin');
-  try {
-    const memRes = await authFetch(`/api/salons/${salon.id}/members`);
-    if (memRes.ok) {
-      const memData = await memRes.json();
-      state.activeSalonMembers = memData.members || [];
-      const me = state.activeSalonMembers.find(m => String(m.id) === String(state.user ? state.user.id : ''));
-      if (me) {
-        if (me.salon_role === 'admin' || me.salon_role === 'creator' || me.role === 'admin' || me.role === 'creator') isSalonAdmin = true;
-        if (Boolean(me.is_blocked)) {
-          updateSalonBlockedComposerState(true, formattedName);
+    // Check member role, broadcast mode & mentions cache
+    let isSalonAdmin = (salon.created_by === (state.user ? state.user.id : '')) || (state.user && state.user.role === 'admin');
+    try {
+      const memRes = await authFetch(`/api/salons/${salon.id}/members`);
+      if (memRes.ok) {
+        const memData = await memRes.json();
+        state.activeSalonMembers = memData.members || [];
+        const me = state.activeSalonMembers.find(m => String(m.id) === String(state.user ? state.user.id : ''));
+        if (me) {
+          if (me.salon_role === 'admin' || me.salon_role === 'creator' || me.role === 'admin' || me.role === 'creator') isSalonAdmin = true;
+          if (Boolean(me.is_blocked)) {
+            updateSalonBlockedComposerState(true, formattedName);
+          }
         }
       }
+    } catch (e) { }
+
+    // Mode Annonces Menu Item: Visible ONLY to Salon Admins
+    const menuItemBroadcast = document.getElementById('menu-item-salon-broadcast');
+    if (menuItemBroadcast) {
+      menuItemBroadcast.style.display = isSalonAdmin ? 'flex' : 'none';
     }
-  } catch (e) { }
 
-  // Mode Annonces Menu Item: Visible ONLY to Salon Admins
-  const menuItemBroadcast = document.getElementById('menu-item-salon-broadcast');
-  if (menuItemBroadcast) {
-    menuItemBroadcast.style.display = isSalonAdmin ? 'flex' : 'none';
+    // Update Broadcast Mode Composer lock state
+    updateSalonBroadcastComposerState(Boolean(salon.broadcast_only), isSalonAdmin);
+
+    if (state.socket) {
+      state.socket.emit('join_salon', salon.id);
+    }
   }
 
-  // Update Broadcast Mode Composer lock state
-  updateSalonBroadcastComposerState(Boolean(salon.broadcast_only), isSalonAdmin);
+  async function loadSalonHistory(salonId, loadMore = false) {
+    const feed = document.getElementById('messages-feed');
+    if (!feed) return;
 
-  if (state.socket) {
-    state.socket.emit('join_salon', salon.id);
-  }
-}
+    if (!state.salonPagination) {
+      state.salonPagination = {};
+    }
+    const pag = state.salonPagination[salonId] || { hasMore: true, isLoading: false, oldestTimestamp: null };
+    state.salonPagination[salonId] = pag;
 
-async function loadSalonHistory(salonId, loadMore = false) {
-  const feed = document.getElementById('messages-feed');
-  if (!feed) return;
+    if (loadMore) {
+      const now = Date.now();
+      if (pag.isLoading || !pag.hasMore || !pag.oldestTimestamp || (pag.lastLoadTime && now - pag.lastLoadTime < 800)) return;
+      pag.isLoading = true;
+      pag.lastLoadTime = now;
+      try {
+        const res = await authFetch(`/api/salons/${salonId}/messages?limit=20&before=${encodeURIComponent(pag.oldestTimestamp)}`);
+        if (res.ok) {
+          const data = await res.json();
+          const olderMsgs = data.messages || [];
+          if (olderMsgs.length < 20) pag.hasMore = false;
+          if (olderMsgs.length > 0) {
+            pag.oldestTimestamp = olderMsgs[0].timestamp;
+            state.salonMessages[salonId] = [...olderMsgs, ...(state.salonMessages[salonId] || [])];
+            prependOlderMessagesToFeed(olderMsgs);
+          }
+        }
+      } catch (e) {
+        console.error('[-] Error loading older salon messages:', e);
+      } finally {
+        pag.isLoading = false;
+      }
+      return;
+    }
 
-  if (!state.salonPagination) {
-    state.salonPagination = {};
-  }
-  const pag = state.salonPagination[salonId] || { hasMore: true, isLoading: false, oldestTimestamp: null };
-  state.salonPagination[salonId] = pag;
+    pag.hasMore = true;
+    pag.isLoading = false;
+    feed.innerHTML = '';
 
-  if (loadMore) {
-    const now = Date.now();
-    if (pag.isLoading || !pag.hasMore || !pag.oldestTimestamp || (pag.lastLoadTime && now - pag.lastLoadTime < 800)) return;
-    pag.isLoading = true;
-    pag.lastLoadTime = now;
     try {
-      const res = await authFetch(`/api/salons/${salonId}/messages?limit=20&before=${encodeURIComponent(pag.oldestTimestamp)}`);
+      const res = await authFetch(`/api/salons/${salonId}/messages?limit=20`);
       if (res.ok) {
         const data = await res.json();
-        const olderMsgs = data.messages || [];
-        if (olderMsgs.length < 20) pag.hasMore = false;
-        if (olderMsgs.length > 0) {
-          pag.oldestTimestamp = olderMsgs[0].timestamp;
-          state.salonMessages[salonId] = [...olderMsgs, ...(state.salonMessages[salonId] || [])];
-          prependOlderMessagesToFeed(olderMsgs);
+        state.salonMessages[salonId] = data.messages || [];
+        if (state.salonMessages[salonId].length > 200) {
+          state.salonMessages[salonId] = state.salonMessages[salonId].slice(-200);
         }
-      }
-    } catch (e) {
-      console.error('[-] Error loading older salon messages:', e);
-    } finally {
-      pag.isLoading = false;
-    }
-    return;
-  }
+        state.unreadSalonCounts[salonId] = 0;
+        renderSalonsList();
+        const messages = state.salonMessages[salonId];
 
-  pag.hasMore = true;
-  pag.isLoading = false;
-  feed.innerHTML = '';
-
-  try {
-    const res = await authFetch(`/api/salons/${salonId}/messages?limit=20`);
-    if (res.ok) {
-      const data = await res.json();
-      state.salonMessages[salonId] = data.messages || [];
-      if (state.salonMessages[salonId].length > 200) {
-        state.salonMessages[salonId] = state.salonMessages[salonId].slice(-200);
-      }
-      state.unreadSalonCounts[salonId] = 0;
-      renderSalonsList();
-      const messages = state.salonMessages[salonId];
-
-      if (messages.length === 0) {
-        pag.hasMore = false;
-        state.isInitialFeedLoading = false;
-        feed.innerHTML = `
+        if (messages.length === 0) {
+          pag.hasMore = false;
+          state.isInitialFeedLoading = false;
+          feed.innerHTML = `
           <div style="padding: 2rem; text-align: center; color: var(--text-dim); font-size: 0.85rem;">
             Début du Salon Confidentiel <strong>${escapeHtml(formatSalonName(state.activeSalon ? state.activeSalon.name : ''))}</strong>.<br>
             Vos échanges dans ce Salon sont strictement privés et isolés.
           </div>
         `;
+          return;
+        }
+
+        pag.oldestTimestamp = messages[0].timestamp;
+        if (messages.length < 20) pag.hasMore = false;
+
+        let lastDateKey = null;
+        messages.forEach(msg => {
+          const dateKey = formatMessageDateGroup(msg.timestamp);
+          if (dateKey && dateKey !== lastDateKey) {
+            const sep = document.createElement('div');
+            sep.className = 'chat-date-separator';
+            sep.dataset.dateKey = dateKey;
+            sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
+            feed.appendChild(sep);
+            lastDateKey = dateKey;
+          }
+          appendMessageToFeed(msg, false, false, false);
+        });
+        scrollToBottom(false);
+        setTimeout(() => {
+          scrollToBottom(false);
+          state.isInitialFeedLoading = false;
+        }, 500);
+      }
+    } catch (err) {
+      console.error('[-] Error loading Salon history:', err);
+      state.isInitialFeedLoading = false;
+    }
+  }
+
+  // Format timestamp for reader list (e.g. "Aujourd'hui à 14:20")
+  function formatReaderTimestamp(dateStr) {
+    if (!dateStr) return '';
+    const date = safeParseDate(dateStr);
+    const now = new Date();
+    const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    if (date.toDateString() === now.toDateString()) {
+      return `Aujourd'hui à ${time}`;
+    }
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) {
+      return `Hier à ${time}`;
+    }
+    return `${date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${time}`;
+  }
+
+  // Salon Message Readers Modal Handler
+  window.showSalonMessageReaders = async function (salonId, messageId) {
+    const targetSalonId = salonId || (state.activeSalon ? state.activeSalon.id : null);
+    if (!targetSalonId || !messageId) return;
+
+    showModal('modal-message-readers');
+    const loadingEl = document.getElementById('readers-modal-loading');
+    const emptyEl = document.getElementById('readers-modal-empty');
+    const listEl = document.getElementById('readers-modal-list');
+    const countLabel = document.getElementById('readers-modal-count-label');
+
+    if (loadingEl) loadingEl.style.display = 'flex';
+    if (emptyEl) emptyEl.style.display = 'none';
+    if (listEl) listEl.innerHTML = '';
+    if (countLabel) countLabel.textContent = 'Chargement des lectures...';
+
+    try {
+      const res = await authFetch(`/api/salons/${encodeURIComponent(targetSalonId)}/messages/${encodeURIComponent(messageId)}/readers`);
+      if (loadingEl) loadingEl.style.display = 'none';
+
+      if (!res.ok) {
+        if (countLabel) countLabel.textContent = 'Erreur lors de la récupération';
+        if (emptyEl) {
+          emptyEl.textContent = 'Impossible de charger les détails de lecture.';
+          emptyEl.style.display = 'block';
+        }
         return;
       }
 
-      pag.oldestTimestamp = messages[0].timestamp;
-      if (messages.length < 20) pag.hasMore = false;
+      const data = await res.json();
+      const readers = (data && data.readers) ? data.readers : [];
 
-      let lastDateKey = null;
-      messages.forEach(msg => {
-        const dateKey = formatMessageDateGroup(msg.timestamp);
-        if (dateKey && dateKey !== lastDateKey) {
-          const sep = document.createElement('div');
-          sep.className = 'chat-date-separator';
-          sep.dataset.dateKey = dateKey;
-          sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
-          feed.appendChild(sep);
-          lastDateKey = dateKey;
+      if (countLabel) {
+        countLabel.textContent = readers.length === 1
+          ? '1 membre a lu ce message'
+          : `${readers.length} membre(s) ont lu ce message`;
+      }
+
+      if (readers.length === 0) {
+        if (emptyEl) {
+          emptyEl.textContent = "Aucun membre n'a encore lu ce message.";
+          emptyEl.style.display = 'block';
         }
-    appendMessageToFeed(msg, false, false, false);
-  });
-  scrollToBottom(false);
-  setTimeout(() => {
-    scrollToBottom(false);
-    state.isInitialFeedLoading = false;
-  }, 500);
-}
-  } catch (err) {
-  console.error('[-] Error loading Salon history:', err);
-  state.isInitialFeedLoading = false;
-}
-}
-
-// Format timestamp for reader list (e.g. "Aujourd'hui à 14:20")
-function formatReaderTimestamp(dateStr) {
-  if (!dateStr) return '';
-  const date = safeParseDate(dateStr);
-  const now = new Date();
-  const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  if (date.toDateString() === now.toDateString()) {
-    return `Aujourd'hui à ${time}`;
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) {
-    return `Hier à ${time}`;
-  }
-  return `${date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${time}`;
-}
-
-// Salon Message Readers Modal Handler
-window.showSalonMessageReaders = async function (salonId, messageId) {
-  const targetSalonId = salonId || (state.activeSalon ? state.activeSalon.id : null);
-  if (!targetSalonId || !messageId) return;
-
-  showModal('modal-message-readers');
-  const loadingEl = document.getElementById('readers-modal-loading');
-  const emptyEl = document.getElementById('readers-modal-empty');
-  const listEl = document.getElementById('readers-modal-list');
-  const countLabel = document.getElementById('readers-modal-count-label');
-
-  if (loadingEl) loadingEl.style.display = 'flex';
-  if (emptyEl) emptyEl.style.display = 'none';
-  if (listEl) listEl.innerHTML = '';
-  if (countLabel) countLabel.textContent = 'Chargement des lectures...';
-
-  try {
-    const res = await authFetch(`/api/salons/${encodeURIComponent(targetSalonId)}/messages/${encodeURIComponent(messageId)}/readers`);
-    if (loadingEl) loadingEl.style.display = 'none';
-
-    if (!res.ok) {
-      if (countLabel) countLabel.textContent = 'Erreur lors de la récupération';
-      if (emptyEl) {
-        emptyEl.textContent = 'Impossible de charger les détails de lecture.';
-        emptyEl.style.display = 'block';
+        return;
       }
-      return;
-    }
 
-    const data = await res.json();
-    const readers = (data && data.readers) ? data.readers : [];
+      listEl.innerHTML = readers.map(r => {
+        const name = escapeHtml(r.display_name || r.username || 'Membre');
+        const timeFormatted = formatReaderTimestamp(r.read_at);
+        const initial = (name.charAt(0) || 'M').toUpperCase();
+        const roleText = r.role === 'admin' ? 'Administrateur' : `@${escapeHtml(r.username || '')}`;
+        const avatarUrl = r.avatar_url || r.avatarUrl;
+        const avatarMarkup = avatarUrl
+          ? `<img src="${escapeHtml(avatarUrl)}" class="msg-read-avatar-img" alt="${name}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
+          : `<span>${initial}</span>`;
 
-    if (countLabel) {
-      countLabel.textContent = readers.length === 1
-        ? '1 membre a lu ce message'
-        : `${readers.length} membre(s) ont lu ce message`;
-    }
-
-    if (readers.length === 0) {
-      if (emptyEl) {
-        emptyEl.textContent = "Aucun membre n'a encore lu ce message.";
-        emptyEl.style.display = 'block';
-      }
-      return;
-    }
-
-    listEl.innerHTML = readers.map(r => {
-      const name = escapeHtml(r.display_name || r.username || 'Membre');
-      const timeFormatted = formatReaderTimestamp(r.read_at);
-      const initial = (name.charAt(0) || 'M').toUpperCase();
-      const roleText = r.role === 'admin' ? 'Administrateur' : `@${escapeHtml(r.username || '')}`;
-      const avatarUrl = r.avatar_url || r.avatarUrl;
-      const avatarMarkup = avatarUrl
-        ? `<img src="${escapeHtml(avatarUrl)}" class="msg-read-avatar-img" alt="${name}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
-        : `<span>${initial}</span>`;
-
-      return `
+        return `
         <div class="reader-item">
           <div class="reader-avatar">
             ${avatarMarkup}
@@ -12942,454 +13187,454 @@ window.showSalonMessageReaders = async function (salonId, messageId) {
           </div>
         </div>
       `;
-    }).join('');
-  } catch (err) {
-    console.error('[-] Error fetching salon message readers:', err);
-    if (loadingEl) loadingEl.style.display = 'none';
-    if (countLabel) countLabel.textContent = 'Erreur lors de la récupération';
-    if (emptyEl) {
-      emptyEl.textContent = 'Erreur de connexion.';
-      emptyEl.style.display = 'block';
+      }).join('');
+    } catch (err) {
+      console.error('[-] Error fetching salon message readers:', err);
+      if (loadingEl) loadingEl.style.display = 'none';
+      if (countLabel) countLabel.textContent = 'Erreur lors de la récupération';
+      if (emptyEl) {
+        emptyEl.textContent = 'Erreur de connexion.';
+        emptyEl.style.display = 'block';
+      }
     }
-  }
-};
+  };
 
-// Salon Info / Members Modal with Creator Controls (Rename, Remove Member, Block/Unblock, Add Members)
-async function openSalonInfoModal(salonId) {
-  const modal = document.getElementById('salon-info-modal');
-  const titleEl = document.getElementById('salon-info-title');
-  const metaEl = document.getElementById('salon-info-meta');
-  const listEl = document.getElementById('salon-info-members-list');
-  const deleteBtn = document.getElementById('btn-delete-active-salon');
-  const btnClose = document.getElementById('btn-close-salon-info-modal');
+  // Salon Info / Members Modal with Creator Controls (Rename, Remove Member, Block/Unblock, Add Members)
+  async function openSalonInfoModal(salonId) {
+    const modal = document.getElementById('salon-info-modal');
+    const titleEl = document.getElementById('salon-info-title');
+    const metaEl = document.getElementById('salon-info-meta');
+    const listEl = document.getElementById('salon-info-members-list');
+    const deleteBtn = document.getElementById('btn-delete-active-salon');
+    const btnClose = document.getElementById('btn-close-salon-info-modal');
 
-  const btnToggleEdit = document.getElementById('btn-toggle-edit-salon');
-  const editSection = document.getElementById('salon-edit-section');
-  const editNameInput = document.getElementById('salon-edit-name-input');
-  const editDescInput = document.getElementById('salon-edit-desc-input');
-  const btnCancelEdit = document.getElementById('btn-cancel-edit-salon');
-  const btnSaveEdit = document.getElementById('btn-save-edit-salon');
+    const btnToggleEdit = document.getElementById('btn-toggle-edit-salon');
+    const editSection = document.getElementById('salon-edit-section');
+    const editNameInput = document.getElementById('salon-edit-name-input');
+    const editDescInput = document.getElementById('salon-edit-desc-input');
+    const btnCancelEdit = document.getElementById('btn-cancel-edit-salon');
+    const btnSaveEdit = document.getElementById('btn-save-edit-salon');
 
-  const addMembersSection = document.getElementById('salon-add-members-section');
-  const btnToggleAdd = document.getElementById('btn-toggle-add-members');
-  const addMembersPicker = document.getElementById('salon-add-members-picker');
-  const availableContactsList = document.getElementById('salon-available-contacts-list');
-  const btnCancelAdd = document.getElementById('btn-cancel-add-members');
-  const btnConfirmAdd = document.getElementById('btn-confirm-add-members');
+    const addMembersSection = document.getElementById('salon-add-members-section');
+    const btnToggleAdd = document.getElementById('btn-toggle-add-members');
+    const addMembersPicker = document.getElementById('salon-add-members-picker');
+    const availableContactsList = document.getElementById('salon-available-contacts-list');
+    const btnCancelAdd = document.getElementById('btn-cancel-add-members');
+    const btnConfirmAdd = document.getElementById('btn-confirm-add-members');
 
-  if (btnClose) {
-    btnClose.onclick = () => hideModal('salon-info-modal');
-  }
+    if (btnClose) {
+      btnClose.onclick = () => hideModal('salon-info-modal');
+    }
 
-  if (!modal) return;
-  showModal('salon-info-modal');
+    if (!modal) return;
+    showModal('salon-info-modal');
 
-  // Reset collapsible sections
-  if (editSection) editSection.style.display = 'none';
-  if (addMembersPicker) addMembersPicker.style.display = 'none';
+    // Reset collapsible sections
+    if (editSection) editSection.style.display = 'none';
+    if (addMembersPicker) addMembersPicker.style.display = 'none';
 
-  try {
-    const [salonRes, membersRes] = await Promise.all([
-      authFetch(`/api/salons`),
-      authFetch(`/api/salons/${salonId}/members`)
-    ]);
+    try {
+      const [salonRes, membersRes] = await Promise.all([
+        authFetch(`/api/salons`),
+        authFetch(`/api/salons/${salonId}/members`)
+      ]);
 
-    if (salonRes.ok && membersRes.ok) {
-      const salonData = await salonRes.json();
-      const membersData = await membersRes.json();
+      if (salonRes.ok && membersRes.ok) {
+        const salonData = await salonRes.json();
+        const membersData = await membersRes.json();
 
-      const salon = (salonData.salons || []).find(s => String(s.id) === String(salonId)) || state.activeSalon;
-      const members = membersData.members || [];
-      state.activeSalonMembers = members;
+        const salon = (salonData.salons || []).find(s => String(s.id) === String(salonId)) || state.activeSalon;
+        const members = membersData.members || [];
+        state.activeSalonMembers = members;
 
-      const isCurrentUserCreator = salon && (
-        String(salon.created_by) === String(state.user ? state.user.id : '') ||
-        (state.user && state.user.role === 'superadmin')
-      );
-      const isCurrentUserAdmin = isCurrentUserCreator || (members && members.some(m => String(m.id) === String(state.user?.id) && (m.salon_role === 'admin' || m.salon_role === 'creator')));
-      const isCreatorOrAdmin = isCurrentUserAdmin;
+        const isCurrentUserCreator = salon && (
+          String(salon.created_by) === String(state.user ? state.user.id : '') ||
+          (state.user && state.user.role === 'superadmin')
+        );
+        const isCurrentUserAdmin = isCurrentUserCreator || (members && members.some(m => String(m.id) === String(state.user?.id) && (m.salon_role === 'admin' || m.salon_role === 'creator')));
+        const isCreatorOrAdmin = isCurrentUserAdmin;
 
-      if (titleEl && salon) titleEl.textContent = formatSalonName(salon.name);
-      if (metaEl && salon) {
-        metaEl.innerHTML = `
+        if (titleEl && salon) titleEl.textContent = formatSalonName(salon.name);
+        if (metaEl && salon) {
+          metaEl.innerHTML = `
           <div style="font-size: 0.82rem; color: var(--text-dim); margin-bottom: 0.5rem;">
             ${escapeHtml(salon.description || 'Salon confidentiel')} • <strong>${members.length} participant(s)</strong>
           </div>
         `;
-      }
-
-      // Salon avatar UI
-      const badgeEl = document.getElementById('salon-info-badge');
-      const imgEl = document.getElementById('salon-info-avatar-img');
-      const editOverlay = document.getElementById('salon-info-avatar-edit-overlay');
-      const avatarActions = document.getElementById('salon-info-avatar-actions');
-      const removePhotoBtn = document.getElementById('btn-remove-salon-photo');
-      const triggerPhotoBtn = document.getElementById('btn-trigger-salon-photo');
-      const fileInput = document.getElementById('input-salon-avatar-file');
-      const avatarWrapper = document.getElementById('salon-info-avatar-wrapper');
-
-      const updateSalonModalAvatar = (url) => {
-        if (url) {
-          if (imgEl) {
-            imgEl.src = url;
-            imgEl.style.display = 'block';
-          }
-          if (badgeEl) badgeEl.style.display = 'none';
-          if (removePhotoBtn) removePhotoBtn.style.display = isCreatorOrAdmin ? 'inline' : 'none';
-        } else {
-          if (imgEl) {
-            imgEl.src = '';
-            imgEl.style.display = 'none';
-          }
-          if (badgeEl) badgeEl.style.display = 'flex';
-          if (removePhotoBtn) removePhotoBtn.style.display = 'none';
-        }
-      };
-
-      updateSalonModalAvatar(salon ? salon.avatar_url : null);
-
-      if (editOverlay) editOverlay.style.display = isCreatorOrAdmin ? 'flex' : 'none';
-      if (avatarActions) avatarActions.style.display = isCreatorOrAdmin ? 'flex' : 'none';
-
-      if (isCreatorOrAdmin && fileInput) {
-        if (avatarWrapper) {
-          avatarWrapper.onclick = (e) => {
-            if (e.target !== removePhotoBtn) fileInput.click();
-          };
-        }
-        if (triggerPhotoBtn) {
-          triggerPhotoBtn.onclick = () => fileInput.click();
         }
 
-        fileInput.onchange = async (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          if (!file.type.startsWith('image/')) {
-            alert('Veuillez sélectionner un fichier image valide (JPG, PNG ou WebP).');
-            return;
+        // Salon avatar UI
+        const badgeEl = document.getElementById('salon-info-badge');
+        const imgEl = document.getElementById('salon-info-avatar-img');
+        const editOverlay = document.getElementById('salon-info-avatar-edit-overlay');
+        const avatarActions = document.getElementById('salon-info-avatar-actions');
+        const removePhotoBtn = document.getElementById('btn-remove-salon-photo');
+        const triggerPhotoBtn = document.getElementById('btn-trigger-salon-photo');
+        const fileInput = document.getElementById('input-salon-avatar-file');
+        const avatarWrapper = document.getElementById('salon-info-avatar-wrapper');
+
+        const updateSalonModalAvatar = (url) => {
+          if (url) {
+            if (imgEl) {
+              imgEl.src = url;
+              imgEl.style.display = 'block';
+            }
+            if (badgeEl) badgeEl.style.display = 'none';
+            if (removePhotoBtn) removePhotoBtn.style.display = isCreatorOrAdmin ? 'inline' : 'none';
+          } else {
+            if (imgEl) {
+              imgEl.src = '';
+              imgEl.style.display = 'none';
+            }
+            if (badgeEl) badgeEl.style.display = 'flex';
+            if (removePhotoBtn) removePhotoBtn.style.display = 'none';
           }
+        };
 
-          // Client-side lightweight compression (320x320, WebP 85% ~25KB)
-          const reader = new FileReader();
-          reader.onload = function (evt) {
-            const img = new Image();
-            img.onload = function () {
-              const maxDim = 320;
-              let w = img.width;
-              let h = img.height;
-              const minSide = Math.min(w, h);
-              const sx = (w - minSide) / 2;
-              const sy = (h - minSide) / 2;
+        updateSalonModalAvatar(salon ? salon.avatar_url : null);
 
-              const canvas = document.createElement('canvas');
-              canvas.width = maxDim;
-              canvas.height = maxDim;
-              const ctx = canvas.getContext('2d');
-              // Circular clipping for circular avatar badge
-              ctx.beginPath();
-              ctx.arc(maxDim / 2, maxDim / 2, maxDim / 2, 0, Math.PI * 2);
-              ctx.closePath();
-              ctx.clip();
-              ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, maxDim, maxDim);
+        if (editOverlay) editOverlay.style.display = isCreatorOrAdmin ? 'flex' : 'none';
+        if (avatarActions) avatarActions.style.display = isCreatorOrAdmin ? 'flex' : 'none';
 
-              canvas.toBlob(async (blob) => {
-                if (!blob) return;
-                try {
-                  if (triggerPhotoBtn) triggerPhotoBtn.textContent = 'Téléversement...';
-                  const formData = new FormData();
-                  formData.append('avatar', blob, 'salon_avatar.webp');
-
-                  const uploadRes = await authFetch(`/api/salons/${salonId}/avatar`, {
-                    method: 'POST',
-                    body: formData
-                  });
-
-                  if (uploadRes.ok) {
-                    const uploadData = await uploadRes.json();
-                    if (salon) salon.avatar_url = uploadData.avatarUrl;
-                    if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
-                      state.activeSalon.avatar_url = uploadData.avatarUrl;
-                    }
-                    updateSalonModalAvatar(uploadData.avatarUrl);
-                    selectSalon(salon);
-                    loadSalons();
-                    renderCurrentActiveTabFeed();
-                    if (typeof showToast === 'function') showToast('Photo du Salon mise à jour avec succès');
-                  } else {
-                    const err = await uploadRes.json().catch(() => ({}));
-                    alert(err.error || 'Erreur lors du téléversement de la photo.');
-                  }
-                } catch (upErr) {
-                  alert('Erreur lors du téléversement : ' + upErr.message);
-                } finally {
-                  if (triggerPhotoBtn) triggerPhotoBtn.textContent = 'Changer la photo';
-                  fileInput.value = '';
-                }
-              }, 'image/webp', 0.85);
+        if (isCreatorOrAdmin && fileInput) {
+          if (avatarWrapper) {
+            avatarWrapper.onclick = (e) => {
+              if (e.target !== removePhotoBtn) fileInput.click();
             };
-            img.src = evt.target.result;
-          };
-          reader.readAsDataURL(file);
-        };
+          }
+          if (triggerPhotoBtn) {
+            triggerPhotoBtn.onclick = () => fileInput.click();
+          }
 
-        if (removePhotoBtn) {
-          removePhotoBtn.onclick = async (e) => {
-            e.stopPropagation();
-            if (!confirm('Supprimer la photo de ce Salon ?')) return;
-            try {
-              removePhotoBtn.textContent = 'Suppression...';
-              const delRes = await authFetch(`/api/salons/${salonId}/avatar`, { method: 'DELETE' });
-              if (delRes.ok) {
-                if (salon) salon.avatar_url = null;
-                if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
-                  state.activeSalon.avatar_url = null;
+          fileInput.onchange = async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+              alert('Veuillez sélectionner un fichier image valide (JPG, PNG ou WebP).');
+              return;
+            }
+
+            // Client-side lightweight compression (320x320, WebP 85% ~25KB)
+            const reader = new FileReader();
+            reader.onload = function (evt) {
+              const img = new Image();
+              img.onload = function () {
+                const maxDim = 320;
+                let w = img.width;
+                let h = img.height;
+                const minSide = Math.min(w, h);
+                const sx = (w - minSide) / 2;
+                const sy = (h - minSide) / 2;
+
+                const canvas = document.createElement('canvas');
+                canvas.width = maxDim;
+                canvas.height = maxDim;
+                const ctx = canvas.getContext('2d');
+                // Circular clipping for circular avatar badge
+                ctx.beginPath();
+                ctx.arc(maxDim / 2, maxDim / 2, maxDim / 2, 0, Math.PI * 2);
+                ctx.closePath();
+                ctx.clip();
+                ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, maxDim, maxDim);
+
+                canvas.toBlob(async (blob) => {
+                  if (!blob) return;
+                  try {
+                    if (triggerPhotoBtn) triggerPhotoBtn.textContent = 'Téléversement...';
+                    const formData = new FormData();
+                    formData.append('avatar', blob, 'salon_avatar.webp');
+
+                    const uploadRes = await authFetch(`/api/salons/${salonId}/avatar`, {
+                      method: 'POST',
+                      body: formData
+                    });
+
+                    if (uploadRes.ok) {
+                      const uploadData = await uploadRes.json();
+                      if (salon) salon.avatar_url = uploadData.avatarUrl;
+                      if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
+                        state.activeSalon.avatar_url = uploadData.avatarUrl;
+                      }
+                      updateSalonModalAvatar(uploadData.avatarUrl);
+                      selectSalon(salon);
+                      loadSalons();
+                      renderCurrentActiveTabFeed();
+                      if (typeof showToast === 'function') showToast('Photo du Salon mise à jour avec succès');
+                    } else {
+                      const err = await uploadRes.json().catch(() => ({}));
+                      alert(err.error || 'Erreur lors du téléversement de la photo.');
+                    }
+                  } catch (upErr) {
+                    alert('Erreur lors du téléversement : ' + upErr.message);
+                  } finally {
+                    if (triggerPhotoBtn) triggerPhotoBtn.textContent = 'Changer la photo';
+                    fileInput.value = '';
+                  }
+                }, 'image/webp', 0.85);
+              };
+              img.src = evt.target.result;
+            };
+            reader.readAsDataURL(file);
+          };
+
+          if (removePhotoBtn) {
+            removePhotoBtn.onclick = async (e) => {
+              e.stopPropagation();
+              if (!confirm('Supprimer la photo de ce Salon ?')) return;
+              try {
+                removePhotoBtn.textContent = 'Suppression...';
+                const delRes = await authFetch(`/api/salons/${salonId}/avatar`, { method: 'DELETE' });
+                if (delRes.ok) {
+                  if (salon) salon.avatar_url = null;
+                  if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
+                    state.activeSalon.avatar_url = null;
+                  }
+                  updateSalonModalAvatar(null);
+                  selectSalon(salon);
+                  loadSalons();
+                  renderCurrentActiveTabFeed();
+                  if (typeof showToast === 'function') showToast('Photo du Salon supprimée');
                 }
-                updateSalonModalAvatar(null);
-                selectSalon(salon);
-                loadSalons();
-                renderCurrentActiveTabFeed();
-                if (typeof showToast === 'function') showToast('Photo du Salon supprimée');
+              } catch (delErr) {
+                alert('Erreur lors de la suppression : ' + delErr.message);
+              } finally {
+                removePhotoBtn.textContent = 'Supprimer';
               }
-            } catch (delErr) {
-              alert('Erreur lors de la suppression : ' + delErr.message);
-            } finally {
-              removePhotoBtn.textContent = 'Supprimer';
+            };
+          }
+        }
+
+        // Setup Edit Salon feature
+        if (btnToggleEdit) {
+          btnToggleEdit.style.display = isCreatorOrAdmin ? 'inline-flex' : 'none';
+          btnToggleEdit.onclick = () => {
+            if (!editSection) return;
+            const isOpening = editSection.style.display === 'none';
+            editSection.style.display = isOpening ? 'block' : 'none';
+            if (isOpening && editNameInput) {
+              editNameInput.value = (salon.name || '').replace(/^#+/, '');
+              if (editDescInput) editDescInput.value = salon.description || '';
+              editNameInput.focus();
             }
           };
         }
-      }
 
-      // Setup Edit Salon feature
-      if (btnToggleEdit) {
-        btnToggleEdit.style.display = isCreatorOrAdmin ? 'inline-flex' : 'none';
-        btnToggleEdit.onclick = () => {
-          if (!editSection) return;
-          const isOpening = editSection.style.display === 'none';
-          editSection.style.display = isOpening ? 'block' : 'none';
-          if (isOpening && editNameInput) {
-            editNameInput.value = (salon.name || '').replace(/^#+/, '');
-            if (editDescInput) editDescInput.value = salon.description || '';
-            editNameInput.focus();
-          }
-        };
-      }
+        if (btnCancelEdit && editSection) {
+          btnCancelEdit.onclick = () => {
+            editSection.style.display = 'none';
+          };
+        }
 
-      if (btnCancelEdit && editSection) {
-        btnCancelEdit.onclick = () => {
-          editSection.style.display = 'none';
-        };
-      }
-
-      if (btnSaveEdit) {
-        btnSaveEdit.onclick = async () => {
-          const newName = (editNameInput ? editNameInput.value.trim() : '');
-          const newDesc = (editDescInput ? editDescInput.value.trim() : '');
-          if (!newName) {
-            alert('Le nom du Salon ne peut pas être vide.');
-            return;
-          }
-
-          try {
-            btnSaveEdit.disabled = true;
-            const updateRes = await authFetch(`/api/salons/${salonId}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ name: newName, description: newDesc })
-            });
-
-            if (updateRes.ok) {
-              const updatedData = await updateRes.json();
-              if (updatedData.salon && state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
-                state.activeSalon.name = updatedData.salon.name;
-                state.activeSalon.description = updatedData.salon.description;
-                const nameEl = document.getElementById('active-contact-name');
-                if (nameEl) nameEl.textContent = formatSalonName(updatedData.salon.name);
-              }
-              await loadSalons();
-              if (editSection) editSection.style.display = 'none';
-              await openSalonInfoModal(salonId);
-              if (typeof showToast === 'function') showToast('Salon mis à jour avec succès');
-            } else {
-              const errData = await updateRes.json().catch(() => ({}));
-              alert(errData.error || 'Erreur lors de la modification du Salon.');
+        if (btnSaveEdit) {
+          btnSaveEdit.onclick = async () => {
+            const newName = (editNameInput ? editNameInput.value.trim() : '');
+            const newDesc = (editDescInput ? editDescInput.value.trim() : '');
+            if (!newName) {
+              alert('Le nom du Salon ne peut pas être vide.');
+              return;
             }
-          } catch (e) {
-            console.error('[-] Error saving salon edit:', e);
-            alert(e.message || 'Erreur lors de la modification du Salon.');
-          } finally {
-            btnSaveEdit.disabled = false;
-          }
-        };
-      }
 
-      // Setup Add Members Section
-      if (addMembersSection) {
-        addMembersSection.style.display = isCreatorOrAdmin ? 'block' : 'none';
-      }
+            try {
+              btnSaveEdit.disabled = true;
+              const updateRes = await authFetch(`/api/salons/${salonId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: newName, description: newDesc })
+              });
 
-      if (btnToggleAdd && addMembersPicker) {
-        btnToggleAdd.onclick = () => {
-          const isOpening = addMembersPicker.style.display === 'none';
-          addMembersPicker.style.display = isOpening ? 'block' : 'none';
-          if (isOpening && availableContactsList) {
-            const currentMemberIds = new Set(members.map(m => String(m.id)));
-            const eligibleContacts = (state.contacts || []).filter(c => !currentMemberIds.has(String(c.id)));
+              if (updateRes.ok) {
+                const updatedData = await updateRes.json();
+                if (updatedData.salon && state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
+                  state.activeSalon.name = updatedData.salon.name;
+                  state.activeSalon.description = updatedData.salon.description;
+                  const nameEl = document.getElementById('active-contact-name');
+                  if (nameEl) nameEl.textContent = formatSalonName(updatedData.salon.name);
+                }
+                await loadSalons();
+                if (editSection) editSection.style.display = 'none';
+                await openSalonInfoModal(salonId);
+                if (typeof showToast === 'function') showToast('Salon mis à jour avec succès');
+              } else {
+                const errData = await updateRes.json().catch(() => ({}));
+                alert(errData.error || 'Erreur lors de la modification du Salon.');
+              }
+            } catch (e) {
+              console.error('[-] Error saving salon edit:', e);
+              alert(e.message || 'Erreur lors de la modification du Salon.');
+            } finally {
+              btnSaveEdit.disabled = false;
+            }
+          };
+        }
 
-            availableContactsList.innerHTML = '';
-            if (eligibleContacts.length === 0) {
-              availableContactsList.innerHTML = '<div style="font-size: 0.76rem; color: var(--text-dim); padding: 0.5rem; text-align: center;">Tous vos contacts sont déjà membres de ce Salon.</div>';
-              if (btnConfirmAdd) btnConfirmAdd.style.display = 'none';
-            } else {
-              if (btnConfirmAdd) btnConfirmAdd.style.display = 'inline-block';
-              eligibleContacts.forEach(c => {
-                const label = document.createElement('label');
-                label.className = 'salon-checklist-item';
-                label.style.display = 'flex';
-                label.style.alignItems = 'center';
-                label.style.gap = '8px';
-                label.style.padding = '4px 0';
-                label.style.cursor = 'pointer';
+        // Setup Add Members Section
+        if (addMembersSection) {
+          addMembersSection.style.display = isCreatorOrAdmin ? 'block' : 'none';
+        }
 
-                const initial = (c.display_name || c.username || '?').charAt(0).toUpperCase();
-                const cAvatar = c.avatar_url || c.avatarUrl;
-                const cAvatarHtml = cAvatar
-                  ? `<img src="${escapeHtml(cAvatar)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;" alt="${escapeHtml(c.display_name || c.username)}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${initial}</span>`
-                  : `<span>${initial}</span>`;
+        if (btnToggleAdd && addMembersPicker) {
+          btnToggleAdd.onclick = () => {
+            const isOpening = addMembersPicker.style.display === 'none';
+            addMembersPicker.style.display = isOpening ? 'block' : 'none';
+            if (isOpening && availableContactsList) {
+              const currentMemberIds = new Set(members.map(m => String(m.id)));
+              const eligibleContacts = (state.contacts || []).filter(c => !currentMemberIds.has(String(c.id)));
 
-                label.innerHTML = `
+              availableContactsList.innerHTML = '';
+              if (eligibleContacts.length === 0) {
+                availableContactsList.innerHTML = '<div style="font-size: 0.76rem; color: var(--text-dim); padding: 0.5rem; text-align: center;">Tous vos contacts sont déjà membres de ce Salon.</div>';
+                if (btnConfirmAdd) btnConfirmAdd.style.display = 'none';
+              } else {
+                if (btnConfirmAdd) btnConfirmAdd.style.display = 'inline-block';
+                eligibleContacts.forEach(c => {
+                  const label = document.createElement('label');
+                  label.className = 'salon-checklist-item';
+                  label.style.display = 'flex';
+                  label.style.alignItems = 'center';
+                  label.style.gap = '8px';
+                  label.style.padding = '4px 0';
+                  label.style.cursor = 'pointer';
+
+                  const initial = (c.display_name || c.username || '?').charAt(0).toUpperCase();
+                  const cAvatar = c.avatar_url || c.avatarUrl;
+                  const cAvatarHtml = cAvatar
+                    ? `<img src="${escapeHtml(cAvatar)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;" alt="${escapeHtml(c.display_name || c.username)}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${initial}</span>`
+                    : `<span>${initial}</span>`;
+
+                  label.innerHTML = `
                   <input type="checkbox" value="${c.id}" class="salon-add-contact-checkbox">
                   <div style="width: 24px; height: 24px; border-radius: 50%; background: rgba(0,168,132,0.2); display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; color: #10b981; overflow: hidden; flex-shrink: 0;">${cAvatarHtml}</div>
                   <span style="font-size: 0.8rem; color: var(--text-main); font-weight: 500;">${escapeHtml(c.display_name || c.username)}</span>
                   <span style="font-size: 0.72rem; color: var(--text-dim);">(@${escapeHtml(c.username)})</span>
                 `;
-                availableContactsList.appendChild(label);
+                  availableContactsList.appendChild(label);
+                });
+              }
+            }
+          };
+        }
+
+        if (btnCancelAdd && addMembersPicker) {
+          btnCancelAdd.onclick = () => {
+            addMembersPicker.style.display = 'none';
+          };
+        }
+
+        if (btnConfirmAdd) {
+          btnConfirmAdd.onclick = async () => {
+            const checkedBoxes = document.querySelectorAll('.salon-add-contact-checkbox:checked');
+            const memberIds = Array.from(checkedBoxes).map(cb => cb.value);
+
+            if (memberIds.length === 0) {
+              alert('Veuillez sélectionner au moins un contact à ajouter.');
+              return;
+            }
+
+            try {
+              btnConfirmAdd.disabled = true;
+              const addRes = await authFetch(`/api/salons/${salonId}/members/add`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ memberIds })
               });
-            }
-          }
-        };
-      }
 
-      if (btnCancelAdd && addMembersPicker) {
-        btnCancelAdd.onclick = () => {
-          addMembersPicker.style.display = 'none';
-        };
-      }
-
-      if (btnConfirmAdd) {
-        btnConfirmAdd.onclick = async () => {
-          const checkedBoxes = document.querySelectorAll('.salon-add-contact-checkbox:checked');
-          const memberIds = Array.from(checkedBoxes).map(cb => cb.value);
-
-          if (memberIds.length === 0) {
-            alert('Veuillez sélectionner au moins un contact à ajouter.');
-            return;
-          }
-
-          try {
-            btnConfirmAdd.disabled = true;
-            const addRes = await authFetch(`/api/salons/${salonId}/members/add`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ memberIds })
-            });
-
-            if (addRes.ok) {
-              addMembersPicker.style.display = 'none';
-              await openSalonInfoModal(salonId);
-            } else {
-              const errData = await addRes.json();
-              alert(errData.error || 'Erreur lors de l\'ajout des participants.');
-            }
-          } catch (e) {
-            alert('Erreur lors de l\'ajout des participants.');
-          } finally {
-            btnConfirmAdd.disabled = false;
-          }
-        };
-      }
-
-      // Delete Salon button (Creator only)
-      if (deleteBtn) {
-        deleteBtn.style.display = isCurrentUserCreator ? 'flex' : 'none';
-        deleteBtn.onclick = async () => {
-          if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement le Salon "${formatSalonName(salon.name)}" ? Tous les messages seront effacés.`)) {
-            try {
-              const delRes = await authFetch(`/api/salons/${salonId}`, { method: 'DELETE' });
-              if (delRes.ok) {
-                hideModal('salon-info-modal');
-                state.activeSalon = null;
-                localStorage.removeItem('digicom_active_salon');
-                closeMobileChat();
-                showEmptyFeed(true);
-                await loadSalons();
-              }
-            } catch (e) {
-              alert('Erreur lors de la suppression du Salon.');
-            }
-          }
-        };
-      }
-
-      // Leave Salon button (Non-creator members)
-      const leaveBtn = document.getElementById('btn-leave-active-salon');
-      if (leaveBtn) {
-        leaveBtn.style.display = !isCurrentUserCreator ? 'flex' : 'none';
-        leaveBtn.onclick = async () => {
-          if (confirm(`Êtes-vous sûr de vouloir quitter le Salon "${formatSalonName(salon.name)}" ?`)) {
-            try {
-              leaveBtn.disabled = true;
-              const res = await authFetch(`/api/salons/${salonId}/members/${state.user ? state.user.id : ''}`, { method: 'DELETE' });
-              if (res.ok) {
-                hideModal('salon-info-modal');
-                state.activeSalon = null;
-                localStorage.removeItem('digicom_active_salon');
-                closeMobileChat();
-                showEmptyFeed(true);
-                await loadSalons();
-                if (typeof showToast === 'function') showToast('Vous avez quitté le Salon.');
+              if (addRes.ok) {
+                addMembersPicker.style.display = 'none';
+                await openSalonInfoModal(salonId);
               } else {
-                const errData = await res.json();
-                alert(errData.error || 'Erreur lors de la sortie du Salon.');
+                const errData = await addRes.json();
+                alert(errData.error || 'Erreur lors de l\'ajout des participants.');
               }
             } catch (e) {
-              alert('Erreur lors de la sortie du Salon.');
+              alert('Erreur lors de l\'ajout des participants.');
             } finally {
-              leaveBtn.disabled = false;
+              btnConfirmAdd.disabled = false;
             }
-          }
-        };
-      }
+          };
+        }
 
-      // Render participants list
-      if (listEl) {
-        listEl.innerHTML = '';
-        if (members.length === 0) {
-          listEl.innerHTML = '<div style="padding: 1rem; text-align: center; color: var(--text-dim); font-size: 0.82rem;">Aucun participant trouvé.</div>';
-        } else {
-          members.forEach(m => {
-            const row = document.createElement('div');
-            row.className = 'salon-member-row';
-            const isTargetCreator = m.salon_role === 'creator' || String(m.id) === String(salon.created_by);
-            const isTargetAdmin = m.salon_role === 'admin';
-            const isBlocked = Boolean(m.is_blocked === 1 || m.is_blocked === true);
-            const isOnline = state.onlineUserIds.includes(m.id);
-            const initial = (m.display_name || m.username || '?').charAt(0).toUpperCase();
-
-            // Role Badge
-            // Role Badge (Clean text only, zero emoji)
-            let roleBadgeHtml = '';
-            if (isTargetCreator) {
-              roleBadgeHtml = `<span class="salon-role-badge creator">Créateur</span>`;
-            } else if (isTargetAdmin) {
-              roleBadgeHtml = `<span class="salon-role-badge coadmin">Admin</span>`;
-            } else {
-              roleBadgeHtml = `<span class="salon-role-badge member">Membre</span>`;
+        // Delete Salon button (Creator only)
+        if (deleteBtn) {
+          deleteBtn.style.display = isCurrentUserCreator ? 'flex' : 'none';
+          deleteBtn.onclick = async () => {
+            if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement le Salon "${formatSalonName(salon.name)}" ? Tous les messages seront effacés.`)) {
+              try {
+                const delRes = await authFetch(`/api/salons/${salonId}`, { method: 'DELETE' });
+                if (delRes.ok) {
+                  hideModal('salon-info-modal');
+                  state.activeSalon = null;
+                  localStorage.removeItem('digicom_active_salon');
+                  closeMobileChat();
+                  showEmptyFeed(true);
+                  await loadSalons();
+                }
+              } catch (e) {
+                alert('Erreur lors de la suppression du Salon.');
+              }
             }
+          };
+        }
 
-            // Creator actions for other members (Nommer Admin, Rétrograder, Bloquer, Retirer)
-            let actionsHtml = '';
-            if (isCurrentUserCreator && !isTargetCreator && String(m.id) !== String(state.user ? state.user.id : '')) {
-              actionsHtml = `
+        // Leave Salon button (Non-creator members)
+        const leaveBtn = document.getElementById('btn-leave-active-salon');
+        if (leaveBtn) {
+          leaveBtn.style.display = !isCurrentUserCreator ? 'flex' : 'none';
+          leaveBtn.onclick = async () => {
+            if (confirm(`Êtes-vous sûr de vouloir quitter le Salon "${formatSalonName(salon.name)}" ?`)) {
+              try {
+                leaveBtn.disabled = true;
+                const res = await authFetch(`/api/salons/${salonId}/members/${state.user ? state.user.id : ''}`, { method: 'DELETE' });
+                if (res.ok) {
+                  hideModal('salon-info-modal');
+                  state.activeSalon = null;
+                  localStorage.removeItem('digicom_active_salon');
+                  closeMobileChat();
+                  showEmptyFeed(true);
+                  await loadSalons();
+                  if (typeof showToast === 'function') showToast('Vous avez quitté le Salon.');
+                } else {
+                  const errData = await res.json();
+                  alert(errData.error || 'Erreur lors de la sortie du Salon.');
+                }
+              } catch (e) {
+                alert('Erreur lors de la sortie du Salon.');
+              } finally {
+                leaveBtn.disabled = false;
+              }
+            }
+          };
+        }
+
+        // Render participants list
+        if (listEl) {
+          listEl.innerHTML = '';
+          if (members.length === 0) {
+            listEl.innerHTML = '<div style="padding: 1rem; text-align: center; color: var(--text-dim); font-size: 0.82rem;">Aucun participant trouvé.</div>';
+          } else {
+            members.forEach(m => {
+              const row = document.createElement('div');
+              row.className = 'salon-member-row';
+              const isTargetCreator = m.salon_role === 'creator' || String(m.id) === String(salon.created_by);
+              const isTargetAdmin = m.salon_role === 'admin';
+              const isBlocked = Boolean(m.is_blocked === 1 || m.is_blocked === true);
+              const isOnline = state.onlineUserIds.includes(m.id);
+              const initial = (m.display_name || m.username || '?').charAt(0).toUpperCase();
+
+              // Role Badge
+              // Role Badge (Clean text only, zero emoji)
+              let roleBadgeHtml = '';
+              if (isTargetCreator) {
+                roleBadgeHtml = `<span class="salon-role-badge creator">Créateur</span>`;
+              } else if (isTargetAdmin) {
+                roleBadgeHtml = `<span class="salon-role-badge coadmin">Admin</span>`;
+              } else {
+                roleBadgeHtml = `<span class="salon-role-badge member">Membre</span>`;
+              }
+
+              // Creator actions for other members (Nommer Admin, Rétrograder, Bloquer, Retirer)
+              let actionsHtml = '';
+              if (isCurrentUserCreator && !isTargetCreator && String(m.id) !== String(state.user ? state.user.id : '')) {
+                actionsHtml = `
                 <div class="salon-member-actions-row">
                   ${isTargetAdmin ? `
                     <button type="button" class="btn-member-icon-action demote-admin-btn" data-action="demote" data-user-id="${m.id}" data-name="${escapeHtml(m.display_name || m.username)}" title="Rétrograder au rang de Membre" aria-label="Rétrograder">
@@ -13427,18 +13672,18 @@ async function openSalonInfoModal(salonId) {
                   </button>
                 </div>
               `;
-            } else {
-              actionsHtml = `
+              } else {
+                actionsHtml = `
                 <div style="display: flex; align-items: center; gap: 4px;">
                   ${isBlocked ? `<span class="salon-blocked-tag">Bloqué</span>` : ''}
                 </div>
               `;
-            }
+              }
 
-            const isAlreadyContact = (state.contacts || []).some(c => String(c.id) === String(m.id));
-            let addContactHtml = '';
-            if (!isAlreadyContact && m.id !== (state.user ? state.user.id : '')) {
-              addContactHtml = `
+              const isAlreadyContact = (state.contacts || []).some(c => String(c.id) === String(m.id));
+              let addContactHtml = '';
+              if (!isAlreadyContact && m.id !== (state.user ? state.user.id : '')) {
+                addContactHtml = `
                 <button type="button" class="btn-salon-add-contact" data-user-id="${m.id}" data-username="${escapeHtml(m.username)}" title="Ajouter à mes contacts directs">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -13447,14 +13692,14 @@ async function openSalonInfoModal(salonId) {
                   Ajouter
                 </button>
               `;
-            }
+              }
 
-            const mAvatar = m.avatar_url || m.avatarUrl;
-            const mAvatarHtml = mAvatar
-              ? `<img src="${escapeHtml(mAvatar)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;" alt="${escapeHtml(m.display_name || m.username)}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${initial}</span>`
-              : `<span>${initial}</span>`;
+              const mAvatar = m.avatar_url || m.avatarUrl;
+              const mAvatarHtml = mAvatar
+                ? `<img src="${escapeHtml(mAvatar)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;" alt="${escapeHtml(m.display_name || m.username)}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${initial}</span>`
+                : `<span>${initial}</span>`;
 
-            row.innerHTML = `
+              row.innerHTML = `
               <div style="display: flex; align-items: center; gap: 0.65rem; min-width: 0;">
                 <div style="position: relative; width: 32px; height: 32px; border-radius: 50%; background: rgba(0,168,132,0.15); border: 1px solid rgba(0,168,132,0.3); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.82rem; color: #10b981; flex-shrink: 0; overflow: hidden;">
                   ${mAvatarHtml}
@@ -13475,233 +13720,241 @@ async function openSalonInfoModal(salonId) {
               </div>
             `;
 
-            // Attach promote / demote listeners
-            const btnPromote = row.querySelector('[data-action="promote"]');
-            if (btnPromote) {
-              btnPromote.onclick = async () => {
-                const targetName = btnPromote.getAttribute('data-name');
-                const targetId = btnPromote.getAttribute('data-user-id');
-                if (confirm(`Nommer "${targetName}" Administrateur délégué de ce salon ?\n\nIl aura accès aux Tâches, Décisions, Annonces et à la Caisse pour vous assister.`)) {
+              // Attach promote / demote listeners
+              const btnPromote = row.querySelector('[data-action="promote"]');
+              if (btnPromote) {
+                btnPromote.onclick = async () => {
+                  const targetName = btnPromote.getAttribute('data-name');
+                  const targetId = btnPromote.getAttribute('data-user-id');
+                  if (confirm(`Nommer "${targetName}" Administrateur délégué de ce salon ?\n\nIl aura accès aux Tâches, Décisions, Annonces et à la Caisse pour vous assister.`)) {
+                    try {
+                      const res = await authFetch(`/api/salons/${salonId}/members/${targetId}/role`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ role: 'admin' })
+                      });
+                      const data = await res.json();
+                      if (data.error) {
+                        if (typeof showToast === 'function') showToast(data.error);
+                        else alert(data.error);
+                      } else {
+                        if (typeof showToast === 'function') showToast(`${targetName} est maintenant Administrateur délégué`);
+                        await openSalonInfoModal(salonId);
+                      }
+                    } catch (e) {
+                      alert('Erreur lors de la nomination de l\'administrateur.');
+                    }
+                  }
+                };
+              }
+
+              const btnDemote = row.querySelector('[data-action="demote"]');
+              if (btnDemote) {
+                btnDemote.onclick = async () => {
+                  const targetName = btnDemote.getAttribute('data-name');
+                  const targetId = btnDemote.getAttribute('data-user-id');
+                  if (confirm(`Rétrograder "${targetName}" au rang de simple participant ?`)) {
+                    try {
+                      const res = await authFetch(`/api/salons/${salonId}/members/${targetId}/role`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ role: 'member' })
+                      });
+                      const data = await res.json();
+                      if (data.error) {
+                        if (typeof showToast === 'function') showToast(data.error);
+                        else alert(data.error);
+                      } else {
+                        if (typeof showToast === 'function') showToast(`${targetName} est redevenu simple membre`);
+                        await openSalonInfoModal(salonId);
+                      }
+                    } catch (e) {
+                      alert('Erreur lors de la rétrogradation.');
+                    }
+                  }
+                };
+              }
+
+              // Attach salon add contact listener
+              const addBtn = row.querySelector('.btn-salon-add-contact');
+              if (addBtn) {
+                addBtn.onclick = async (ev) => {
+                  ev.stopPropagation();
+                  const uId = addBtn.getAttribute('data-user-id');
                   try {
-                    const res = await authFetch(`/api/salons/${salonId}/members/${targetId}/role`, {
-                      method: 'PUT',
+                    addBtn.disabled = true;
+                    const reqRes = await authFetch('/api/contacts/request', {
+                      method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ role: 'admin' })
+                      body: JSON.stringify({ targetUserId: uId })
                     });
-                    const data = await res.json();
-                    if (data.error) {
-                      if (typeof showToast === 'function') showToast(data.error);
-                      else alert(data.error);
+                    const reqData = await reqRes.json();
+                    if (reqRes.ok) {
+                      if (reqData.autoAccepted) {
+                        await loadContacts();
+                        addBtn.outerHTML = '<span class="exact-status-pill" style="color: #10b981;">Ami</span>';
+                      } else {
+                        addBtn.outerHTML = '<span class="exact-status-pill" style="color: #f59e0b;">Envoyé</span>';
+                      }
                     } else {
-                      if (typeof showToast === 'function') showToast(`${targetName} est maintenant Administrateur délégué`);
-                      await openSalonInfoModal(salonId);
+                      alert(reqData.error || 'Erreur');
+                      addBtn.disabled = false;
                     }
                   } catch (e) {
-                    alert('Erreur lors de la nomination de l\'administrateur.');
-                  }
-                }
-              };
-            }
-
-            const btnDemote = row.querySelector('[data-action="demote"]');
-            if (btnDemote) {
-              btnDemote.onclick = async () => {
-                const targetName = btnDemote.getAttribute('data-name');
-                const targetId = btnDemote.getAttribute('data-user-id');
-                if (confirm(`Rétrograder "${targetName}" au rang de simple participant ?`)) {
-                  try {
-                    const res = await authFetch(`/api/salons/${salonId}/members/${targetId}/role`, {
-                      method: 'PUT',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ role: 'member' })
-                    });
-                    const data = await res.json();
-                    if (data.error) {
-                      if (typeof showToast === 'function') showToast(data.error);
-                      else alert(data.error);
-                    } else {
-                      if (typeof showToast === 'function') showToast(`${targetName} est redevenu simple membre`);
-                      await openSalonInfoModal(salonId);
-                    }
-                  } catch (e) {
-                    alert('Erreur lors de la rétrogradation.');
-                  }
-                }
-              };
-            }
-
-            // Attach salon add contact listener
-            const addBtn = row.querySelector('.btn-salon-add-contact');
-            if (addBtn) {
-              addBtn.onclick = async (ev) => {
-                ev.stopPropagation();
-                const uId = addBtn.getAttribute('data-user-id');
-                try {
-                  addBtn.disabled = true;
-                  const reqRes = await authFetch('/api/contacts/request', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ targetUserId: uId })
-                  });
-                  const reqData = await reqRes.json();
-                  if (reqRes.ok) {
-                    if (reqData.autoAccepted) {
-                      await loadContacts();
-                      addBtn.outerHTML = '<span class="exact-status-pill" style="color: #10b981;">Ami</span>';
-                    } else {
-                      addBtn.outerHTML = '<span class="exact-status-pill" style="color: #f59e0b;">Envoyé</span>';
-                    }
-                  } else {
-                    alert(reqData.error || 'Erreur');
                     addBtn.disabled = false;
                   }
-                } catch (e) {
-                  addBtn.disabled = false;
-                }
-              };
-            }
+                };
+              }
 
-            // Attach action listeners
-            const btnBlock = row.querySelector('[data-action="block"]');
-            if (btnBlock) {
-              btnBlock.onclick = async () => {
-                const targetName = btnBlock.getAttribute('data-name');
-                const targetId = btnBlock.getAttribute('data-user-id');
-                if (confirm(`Bloquer "${targetName}" ? Il ne pourra plus envoyer de messages dans ce Salon.`)) {
+              // Attach action listeners
+              const btnBlock = row.querySelector('[data-action="block"]');
+              if (btnBlock) {
+                btnBlock.onclick = async () => {
+                  const targetName = btnBlock.getAttribute('data-name');
+                  const targetId = btnBlock.getAttribute('data-user-id');
+                  if (confirm(`Bloquer "${targetName}" ? Il ne pourra plus envoyer de messages dans ce Salon.`)) {
+                    try {
+                      const blkRes = await authFetch(`/api/salons/${salonId}/members/${targetId}/block`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ blocked: true })
+                      });
+                      if (blkRes.ok) {
+                        await openSalonInfoModal(salonId);
+                      }
+                    } catch (e) {
+                      alert('Erreur lors du blocage du membre.');
+                    }
+                  }
+                };
+              }
+
+              const btnUnblock = row.querySelector('[data-action="unblock"]');
+              if (btnUnblock) {
+                btnUnblock.onclick = async () => {
+                  const targetId = btnUnblock.getAttribute('data-user-id');
                   try {
                     const blkRes = await authFetch(`/api/salons/${salonId}/members/${targetId}/block`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ blocked: true })
+                      body: JSON.stringify({ blocked: false })
                     });
                     if (blkRes.ok) {
                       await openSalonInfoModal(salonId);
                     }
                   } catch (e) {
-                    alert('Erreur lors du blocage du membre.');
+                    alert('Erreur lors du déblocage du membre.');
                   }
-                }
-              };
-            }
+                };
+              }
 
-            const btnUnblock = row.querySelector('[data-action="unblock"]');
-            if (btnUnblock) {
-              btnUnblock.onclick = async () => {
-                const targetId = btnUnblock.getAttribute('data-user-id');
-                try {
-                  const blkRes = await authFetch(`/api/salons/${salonId}/members/${targetId}/block`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ blocked: false })
-                  });
-                  if (blkRes.ok) {
-                    await openSalonInfoModal(salonId);
-                  }
-                } catch (e) {
-                  alert('Erreur lors du déblocage du membre.');
-                }
-              };
-            }
-
-            const btnRemove = row.querySelector('[data-action="remove"]');
-            if (btnRemove) {
-              btnRemove.onclick = async () => {
-                const targetName = btnRemove.getAttribute('data-name');
-                const targetId = btnRemove.getAttribute('data-user-id');
-                if (confirm(`Retirer définitivement "${targetName}" de ce Salon ?`)) {
-                  try {
-                    const remRes = await authFetch(`/api/salons/${salonId}/members/${targetId}`, {
-                      method: 'DELETE'
-                    });
-                    if (remRes.ok) {
-                      await openSalonInfoModal(salonId);
+              const btnRemove = row.querySelector('[data-action="remove"]');
+              if (btnRemove) {
+                btnRemove.onclick = async () => {
+                  const targetName = btnRemove.getAttribute('data-name');
+                  const targetId = btnRemove.getAttribute('data-user-id');
+                  if (confirm(`Retirer définitivement "${targetName}" de ce Salon ?`)) {
+                    try {
+                      const remRes = await authFetch(`/api/salons/${salonId}/members/${targetId}`, {
+                        method: 'DELETE'
+                      });
+                      if (remRes.ok) {
+                        await openSalonInfoModal(salonId);
+                      }
+                    } catch (e) {
+                      alert('Erreur lors du retrait du participant.');
                     }
-                  } catch (e) {
-                    alert('Erreur lors du retrait du participant.');
                   }
-                }
-              };
-            }
+                };
+              }
 
-            listEl.appendChild(row);
-          });
+              listEl.appendChild(row);
+            });
+          }
         }
       }
+    } catch (e) {
+      console.error('[-] Error opening Salon info modal:', e);
     }
-  } catch (e) {
-    console.error('[-] Error opening Salon info modal:', e);
   }
-}
 
-// Attach listener to active contact header avatar to open Salon info if active
-const activeContactHeaderUser = document.getElementById('active-contact-info');
-if (activeContactHeaderUser) {
-  activeContactHeaderUser.addEventListener('click', () => {
-    if (state.activeSalon) {
-      openSalonInfoModal(state.activeSalon.id);
+  // Attach listener to active contact header avatar to open Salon info if active
+  const activeContactHeaderUser = document.getElementById('active-contact-info');
+  if (activeContactHeaderUser) {
+    activeContactHeaderUser.addEventListener('click', () => {
+      if (state.activeSalon) {
+        openSalonInfoModal(state.activeSalon.id);
+      }
+    });
+  }
+
+  // ==========================================
+  // COLLABORATIVE SALON EXTENSIONS
+  // ==========================================
+
+
+
+  // 2. Salon Files Drawer
+  async function openSalonFilesDrawer() {
+    if (!state.activeSalon) return;
+    const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
+    const filesList = document.getElementById('salon-files-list');
+    if (drawerOverlay) drawerOverlay.style.display = 'flex';
+    if (filesList) filesList.innerHTML = '<div class="drawer-empty-state">Chargement des fichiers...</div>';
+
+    try {
+      const res = await authFetch(`/api/salons/${state.activeSalon.id}/files`);
+      if (res.ok) {
+        const data = await res.json();
+        window.currentSalonFiles = data.files || [];
+        renderSalonFilesList('all');
+      }
+    } catch (e) {
+      if (filesList) filesList.innerHTML = '<div class="drawer-empty-state">Erreur lors de la récupération des fichiers</div>';
     }
-  });
-}
+  }
 
-// ==========================================
-// COLLABORATIVE SALON EXTENSIONS
-// ==========================================
+  function closeSalonFilesDrawer() {
+    const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
+    if (drawerOverlay) drawerOverlay.style.display = 'none';
+  }
 
-
-
-// 2. Salon Files Drawer
-async function openSalonFilesDrawer() {
-  if (!state.activeSalon) return;
-  const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
-  const filesList = document.getElementById('salon-files-list');
-  if (drawerOverlay) drawerOverlay.style.display = 'flex';
-  if (filesList) filesList.innerHTML = '<div class="drawer-empty-state">Chargement des fichiers...</div>';
-
-  try {
-    const res = await authFetch(`/api/salons/${state.activeSalon.id}/files`);
-    if (res.ok) {
-      const data = await res.json();
-      window.currentSalonFiles = data.files || [];
-      renderSalonFilesList('all');
+  function renderSalonFilesList(filterTab = 'all') {
+    const filesList = document.getElementById('salon-files-list');
+    if (!filesList) return;
+    const files = window.currentSalonFiles || [];
+    if (files.length === 0) {
+      filesList.innerHTML = '<div class="drawer-empty-state">Aucun fichier partagé dans ce salon</div>';
+      return;
     }
-  } catch (e) {
-    if (filesList) filesList.innerHTML = '<div class="drawer-empty-state">Erreur lors de la récupération des fichiers</div>';
-  }
-}
 
-function closeSalonFilesDrawer() {
-  const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
-  if (drawerOverlay) drawerOverlay.style.display = 'none';
-}
+    const filtered = files.filter(f => {
+      if (f.media_type === 'sticker' || f.file_type === 'sticker') return false;
+      if (filterTab === 'all') return true;
+      const fType = (f.file_type || '').toLowerCase();
+      const mType = (f.media_type || '').toLowerCase();
+      const fName = (f.file_name || f.file_url || '').toLowerCase();
+      if (filterTab === 'image') return mType === 'image' || fType.startsWith('image') || /\.(jpg|jpeg|png|webp|gif|svg)(\?|$)/i.test(fName);
+      if (filterTab === 'video') return mType === 'video' || fType.startsWith('video') || /\.(mp4|webm|mov|mkv)(\?|$)/i.test(fName);
+      if (filterTab === 'audio') return mType === 'audio' || mType === 'voice' || fType.startsWith('audio') || /\.(mp3|wav|ogg|m4a|weba|aac)(\?|$)/i.test(fName);
+      if (filterTab === 'doc') {
+        return mType === 'doc' || mType === 'file' ||
+          fType.includes('pdf') || fType.includes('word') || fType.includes('document') || fType.includes('sheet') || fType.includes('excel') || fType.includes('zip') || fType.includes('text') ||
+          /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar|7z)(\?|$)/i.test(fName);
+      }
+      return true;
+    });
 
-function renderSalonFilesList(filterTab = 'all') {
-  const filesList = document.getElementById('salon-files-list');
-  if (!filesList) return;
-  const files = window.currentSalonFiles || [];
-  if (files.length === 0) {
-    filesList.innerHTML = '<div class="drawer-empty-state">Aucun fichier partagé dans ce salon</div>';
-    return;
-  }
+    if (filtered.length === 0) {
+      filesList.innerHTML = `<div class="drawer-empty-state">Aucun fichier dans la catégorie "${filterTab}"</div>`;
+      return;
+    }
 
-  const filtered = files.filter(f => {
-    if (filterTab === 'all') return true;
-    if (filterTab === 'image') return f.file_type && f.file_type.startsWith('image');
-    if (filterTab === 'video') return f.file_type && f.file_type.startsWith('video');
-    if (filterTab === 'audio') return f.file_type && f.file_type.startsWith('audio');
-    if (filterTab === 'doc') return f.file_type && (f.file_type.includes('pdf') || f.file_type.includes('word') || f.file_type.includes('document') || f.file_type.includes('sheet') || f.file_type.includes('zip'));
-    return true;
-  });
-
-  if (filtered.length === 0) {
-    filesList.innerHTML = `<div class="drawer-empty-state">Aucun fichier dans la catégorie "${filterTab}"</div>`;
-    return;
-  }
-
-  filesList.innerHTML = filtered.map(f => {
-    const fname = f.file_name || f.content || 'Fichier';
-    const fsize = f.file_size ? (Math.round(f.file_size / 1024) + ' Ko') : '';
-    const dateStr = new Date(f.timestamp).toLocaleDateString('fr-FR');
-    return `
+    filesList.innerHTML = filtered.map(f => {
+      const fname = f.file_name || f.content || 'Fichier';
+      const fsize = f.file_size ? (Math.round(f.file_size / 1024) + ' Ko') : '';
+      const dateStr = new Date(f.timestamp).toLocaleDateString('fr-FR');
+      return `
       <div class="drawer-file-card">
         <div class="drawer-file-info">
           <div class="drawer-file-name" title="${escapeHtml(fname)}">${escapeHtml(fname)}</div>
@@ -13717,45 +13970,45 @@ function renderSalonFilesList(filterTab = 'all') {
         </a>
       </div>
     `;
-  }).join('');
-}
-
-// 4. Polls Handling
-async function loadAndRenderPollCard(pollId) {
-  const container = document.getElementById(`poll-container-${pollId}`);
-  if (!container) return;
-
-  try {
-    const res = await authFetch(`/api/polls/${pollId}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.poll) {
-        renderPollCard(container, data.poll);
-      }
-    }
-  } catch (e) {
-    container.innerHTML = '<div style="font-size:0.8rem; color:rgba(255,255,255,0.5);">Impossible de charger le sondage</div>';
+    }).join('');
   }
-}
 
-function renderPollCard(container, poll) {
-  if (!container || !poll) return;
-  const currentUserId = state.user ? String(state.user.id || '') : '';
-  const votes = poll.votes || [];
-  const totalVotes = votes.length;
+  // 4. Polls Handling
+  async function loadAndRenderPollCard(pollId) {
+    const container = document.getElementById(`poll-container-${pollId}`);
+    if (!container) return;
 
-  const myVote = votes.find(v => String(v.user_id) === currentUserId);
-  const myVotedOptionIndex = myVote ? parseInt(myVote.option_index, 10) : -1;
+    try {
+      const res = await authFetch(`/api/polls/${pollId}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.poll) {
+          renderPollCard(container, data.poll);
+        }
+      }
+    } catch (e) {
+      container.innerHTML = '<div style="font-size:0.8rem; color:rgba(255,255,255,0.5);">Impossible de charger le sondage</div>';
+    }
+  }
 
-  const options = poll.options || [];
-  const optionVotes = options.map((_, idx) => votes.filter(v => parseInt(v.option_index, 10) === idx).length);
+  function renderPollCard(container, poll) {
+    if (!container || !poll) return;
+    const currentUserId = state.user ? String(state.user.id || '') : '';
+    const votes = poll.votes || [];
+    const totalVotes = votes.length;
 
-  const optionsHtml = options.map((opt, idx) => {
-    const voteCount = optionVotes[idx] || 0;
-    const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
-    const isMyChoice = myVotedOptionIndex === idx;
+    const myVote = votes.find(v => String(v.user_id) === currentUserId);
+    const myVotedOptionIndex = myVote ? parseInt(myVote.option_index, 10) : -1;
 
-    return `
+    const options = poll.options || [];
+    const optionVotes = options.map((_, idx) => votes.filter(v => parseInt(v.option_index, 10) === idx).length);
+
+    const optionsHtml = options.map((opt, idx) => {
+      const voteCount = optionVotes[idx] || 0;
+      const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
+      const isMyChoice = myVotedOptionIndex === idx;
+
+      return `
       <div class="poll-option-row">
         <button type="button" class="poll-option-btn ${isMyChoice ? 'voted' : ''}" onclick="window.submitPollVote('${poll.id}', ${idx})">
           <span>${escapeHtml(opt)}</span>
@@ -13766,9 +14019,9 @@ function renderPollCard(container, poll) {
         </div>
       </div>
     `;
-  }).join('');
+    }).join('');
 
-  container.innerHTML = `
+    container.innerHTML = `
     <div class="poll-card">
       <div class="poll-question">${escapeHtml(poll.question)}</div>
       <div style="display:flex; flex-direction:column; gap:8px;">
@@ -13777,747 +14030,747 @@ function renderPollCard(container, poll) {
       <div class="poll-meta-text">${totalVotes} vote${totalVotes > 1 ? 's' : ''} au total</div>
     </div>
   `;
-}
-
-window.submitPollVote = async function (pollId, optionIndex) {
-  try {
-    const res = await authFetch(`/api/polls/${pollId}/vote`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ optionIndex })
-    });
-    const data = await res.json();
-    if (data.success && data.poll) {
-      const container = document.getElementById(`poll-container-${pollId}`);
-      if (container) renderPollCard(container, data.poll);
-    }
-  } catch (e) {
-    console.error('[-] Error submitting poll vote:', e);
-  }
-};
-
-// Global Window Exports for Collaborative Salon Helpers
-window.openSalonFilesDrawer = openSalonFilesDrawer;
-window.closeSalonFilesDrawer = closeSalonFilesDrawer;
-window.openCreatePollModal = function () {
-  const modal = document.getElementById('modal-create-poll');
-  if (modal) modal.style.display = 'flex';
-};
-window.closeCreatePollModal = function () {
-  const modal = document.getElementById('modal-create-poll');
-  if (modal) modal.style.display = 'none';
-};
-window.toggleChatMoreMenu = function (e) {
-  if (e) e.stopPropagation();
-  const dropdown = document.getElementById('chat-more-dropdown-menu');
-  if (!dropdown) return;
-  const isShown = dropdown.style.display === 'flex';
-  dropdown.style.display = isShown ? 'none' : 'flex';
-  if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-};
-
-window.closeChatMoreMenu = function () {
-  const dropdown = document.getElementById('chat-more-dropdown-menu');
-  if (dropdown) dropdown.style.display = 'none';
-};
-
-window.toggleSidebarMoreMenu = function (e) {
-  if (e) e.stopPropagation();
-  const dropdown = document.getElementById('sidebar-more-dropdown-menu');
-  if (!dropdown) return;
-  const isShown = dropdown.style.display === 'flex';
-  dropdown.style.display = isShown ? 'none' : 'flex';
-  if (typeof window.closeChatMoreMenu === 'function') window.closeChatMoreMenu();
-};
-
-window.closeSidebarMoreMenu = function () {
-  const dropdown = document.getElementById('sidebar-more-dropdown-menu');
-  if (dropdown) dropdown.style.display = 'none';
-};
-
-const sidebarPushPrivacy = document.getElementById('sidebar-menu-item-push-privacy');
-if (sidebarPushPrivacy) {
-  sidebarPushPrivacy.addEventListener('click', () => {
-    if (typeof window.openPushPrivacyModal === 'function') window.openPushPrivacyModal();
-    if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-  });
-}
-
-const sidebarSetPin = document.getElementById('sidebar-menu-item-set-pin');
-if (sidebarSetPin) {
-  sidebarSetPin.addEventListener('click', () => {
-    if (typeof window.openSetPinModal === 'function') window.openSetPinModal();
-    if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-  });
-}
-
-document.addEventListener('click', (e) => {
-  const chatDropdown = document.getElementById('chat-more-dropdown-menu');
-  const chatBtn = document.getElementById('btn-chat-more-menu');
-  if (chatDropdown && chatDropdown.style.display === 'flex') {
-    if (chatBtn && chatBtn.contains(e.target)) return;
-    if (!chatDropdown.contains(e.target)) {
-      chatDropdown.style.display = 'none';
-    }
   }
 
-  const sidebarDropdown = document.getElementById('sidebar-more-dropdown-menu');
-  const sidebarBtn = document.getElementById('btn-sidebar-more-menu');
-  if (sidebarDropdown && sidebarDropdown.style.display === 'flex') {
-    if (sidebarBtn && sidebarBtn.contains(e.target)) return;
-    if (!sidebarDropdown.contains(e.target)) {
-      sidebarDropdown.style.display = 'none';
-    }
-  }
-});
-
-// ==========================================
-// FEATURE INFO EXPLANATORY POPUP (ZERO EMOJIS, CLEAN GLASSMORPHISM)
-// ==========================================
-window.FEATURE_EXPLANATIONS = {
-
-  files: {
-    title: "Documents & Fichiers du salon",
-    badge: "Salon • Médias partagés",
-    desc: "Ouvre le panneau latéral des documents partagés dans le groupe. Vous y retrouvez facilement toutes les photos, vidéos, enregistrements vocaux et fichiers PDF échangés au fil du temps.",
-    action: () => {
-      if (typeof window.openSalonFilesDrawer === 'function') window.openSalonFilesDrawer();
-    }
-  },
-  members: {
-    title: "Participants du salon",
-    badge: "Salon • Gestion des membres",
-    desc: "Affiche la liste complète des membres du salon avec leur présence en direct (en ligne ou hors-ligne), et permet aux administrateurs de gérer les rôles, permissions et invitations.",
-    action: () => {
-      if (typeof window.openSalonInfoModal === 'function' && window.state && window.state.activeSalon) {
-        window.openSalonInfoModal(window.state.activeSalon.id);
-      }
-    }
-  },
-  superadmin: {
-    title: "Panneau d'administration",
-    badge: "Serveur • Supervision",
-    desc: "Console réservée aux administrateurs pour piloter l'ensemble de la plateforme : gestion des comptes utilisateurs, demandes de réinitialisation de mot de passe et diffusion d'annonces générales.",
-    action: () => {
-      const superBtn = document.getElementById('menu-item-superadmin');
-      if (superBtn) superBtn.click();
-    }
-  },
-  refresh: {
-    title: "Actualiser la discussion",
-    badge: "Outil • Synchronisation",
-    desc: "Recharge immédiatement la conversation active et rétablit la synchronisation avec le serveur. Pratique si vous observez un léger retard ou après une coupure de réseau.",
-    action: () => {
-      if (typeof window.refreshActiveChat === 'function') window.refreshActiveChat();
-    }
-  },
-  'salon-tasks': {
-    title: "Tâches du salon",
-    badge: "Salon • Productivité",
-    desc: "Tableau de tâches collaboratif propre au salon. Permet de créer des fiches de travail, d'assigner des responsables parmi les membres, de définir des dates limites et de suivre l'avancement.",
-    action: () => {
-      if (typeof window.openSalonTasksModal === 'function' && window.state && window.state.activeSalon) {
-        window.openSalonTasksModal(window.state.activeSalon.id);
-      }
-    }
-  },
-  'salon-broadcast': {
-    title: "Mode Annonces",
-    badge: "Salon • Canal officiel",
-    desc: "Bascule temporairement le salon en canal de diffusion unilatéral : seuls les administrateurs peuvent écrire, évitant ainsi que les messages essentiels ne soient noyés par d'autres échanges.",
-    action: () => {
-      if (typeof window.toggleSalonBroadcastMode === 'function' && window.state && window.state.activeSalon) {
-        window.toggleSalonBroadcastMode(window.state.activeSalon.id);
-      }
-    }
-  },
-  'salon-search': {
-    title: "Recherche & Filtres du salon",
-    badge: "Salon • Recherche ciblée",
-    desc: "Outil de recherche approfondie dans l'historique du salon avec filtres par mots-clés, expéditeur ou date pour retrouver instantanément une note ou un détail important.",
-    action: () => {
-      if (typeof window.openSalonSearchModal === 'function' && window.state && window.state.activeSalon) {
-        window.openSalonSearchModal(window.state.activeSalon.id);
-      }
-    }
-  },
-  'salon-decisions': {
-    title: "Registre des Décisions",
-    badge: "Salon • Gouvernance",
-    desc: "Espace officiel pour consigner les décisions validées par le groupe. Idéal pour garder une trace formelle et partagée de ce qui a été approuvé en réunion.",
-    action: () => {
-      if (typeof window.openSalonDecisionsModal === 'function' && window.state && window.state.activeSalon) {
-        window.openSalonDecisionsModal(window.state.activeSalon.id);
-      }
-    }
-  },
-  'salon-caisse': {
-    title: "Caisse & Cotisations",
-    badge: "Salon • Trésorerie",
-    desc: "Registre comptable commun du salon. Permet de suivre les cotisations versées par chacun, d'enregistrer les dépenses effectuées et de consulter le solde disponible en temps réel.",
-    action: () => {
-      if (typeof window.openSalonCaisseModal === 'function' && window.state && window.state.activeSalon) {
-        window.openSalonCaisseModal(window.state.activeSalon.id);
-      }
-    }
-  },
-  'direct-contract': {
-    title: "Micro-Contrat",
-    badge: "Discussion privée • Accord",
-    desc: "Permet de formaliser un engagement clair entre vous deux (prêt, prestation, livraison ou promesse d'achat) avec des termes précis acceptés par les deux parties.",
-    action: () => {
-      if (typeof window.openDirectContractModal === 'function') window.openDirectContractModal();
-    }
-  },
-  'direct-deadlines': {
-    title: "Échéances & Agenda",
-    badge: "Discussion privée • Rappels",
-    desc: "Fixez des rendez-vous, des livrables ou des dates butoirs partagées directement dans votre discussion, avec rappels pour que chacun garde ses engagements en vue.",
-    action: () => {
-      if (typeof window.openDirectDeadlinesModal === 'function') window.openDirectDeadlinesModal();
-    }
-  },
-  'direct-privacy': {
-    title: "Épingles & Masquage",
-    badge: "Discussion privée • Sécurité",
-    desc: "Accédez rapidement aux messages épinglés cruciaux de la conversation ou activez le masquage discret pour protéger vos échanges confidentiels des regards alentour.",
-    action: () => {
-      if (typeof window.openDirectPrivacyModal === 'function') window.openDirectPrivacyModal();
-    }
-  },
-  'direct-payments': {
-    title: "Règlements & Créances",
-    badge: "Discussion privée • Finances",
-    desc: "Suivez les petites sommes d'argent dues ou partagées entre vous deux : montants enregistrés, remboursements partiels ou totaux et solde récapitulatif.",
-    action: () => {
-      if (typeof window.openDirectPaymentsModal === 'function') window.openDirectPaymentsModal();
-    }
-  },
-  'direct-files': {
-    title: "Documents & Médias",
-    badge: "Discussion privée • Galerie",
-    desc: "Retrouvez commodément au même endroit tous les fichiers, images, enregistrements audio et documents PDF échangés au sein de cette discussion privée.",
-    action: () => {
-      if (typeof window.openDirectFilesModal === 'function') window.openDirectFilesModal();
-    }
-  },
-  profile: {
-    title: "Mon Profil & Photo",
-    badge: "Compte • Identité",
-    desc: "Personnalisez votre identité sur DigiCom : mettez à jour votre photo d'avatar, modifiez votre pseudo affiché auprès de vos contacts et vérifiez vos informations personnelles.",
-    action: () => {
-      if (typeof window.openUserProfileModal === 'function') window.openUserProfileModal();
-    }
-  },
-  contacts: {
-    title: "Connexions & Contacts",
-    badge: "Social • Carnet d'adresses",
-    desc: "Gérez votre réseau et vos relations : scannez un code QR de connexion, envoyez des demandes d'ajout et validez les invitations reçues.",
-    action: () => {
-      const btn = document.getElementById('sidebar-menu-item-contacts');
-      if (btn) btn.click();
-    }
-  },
-  'admin-manage': {
-    title: "Gestion des membres",
-    badge: "Administration • Modération",
-    desc: "Outil réservé aux administrateurs pour superviser les inscriptions, valider les comptes en attente et attribuer les rôles aux utilisateurs.",
-    action: () => {
-      const btn = document.getElementById('sidebar-menu-item-admin-manage');
-      if (btn) btn.click();
-    }
-  },
-  wallpaper: {
-    title: "Fond d'écran du chat",
-    badge: "Personnalisation • Visuel",
-    desc: "Personnalisez l'arrière-plan de vos conversations avec des teintes et textures soignées pour un rendu visuel adapté à vos goûts.",
-    action: () => {
-      if (typeof window.openWallpaperModal === 'function') window.openWallpaperModal();
-    }
-  },
-  'push-privacy': {
-    title: "Confidentialité des notifications",
-    badge: "Sécurité • Écran verrouillé",
-    desc: "Activez le masquage automatique du texte et de l'expéditeur dans les alertes Web Push pour garantir votre totale confidentialité lorsque l'écran de votre téléphone est visible.",
-    action: () => {
-      if (typeof window.openPushPrivacyModal === 'function') window.openPushPrivacyModal();
-    }
-  },
-  'set-pin': {
-    title: "Code PIN de secours",
-    badge: "Sécurité • Clé d'accès",
-    desc: "Définissez un code PIN secret pour déverrouiller rapidement l'accès à votre application ou réinitialiser votre session en toute sécurité en cas d'oubli.",
-    action: () => {
-      if (typeof window.openSetPinModal === 'function') window.openSetPinModal();
-    }
-  },
-  logout: {
-    title: "Déconnexion sécurisée",
-    badge: "Session • Fermeture",
-    desc: "Ferme votre session active en vidant les clés et caches temporaires sur cet appareil afin de protéger vos discussions lorsque vous quittez l'application.",
-    action: () => {
-      const btn = document.getElementById('btn-logout');
-      if (btn) btn.click();
-    }
-  }
-};
-
-window.openFeatureInfoPopup = function (key) {
-  const info = window.FEATURE_EXPLANATIONS && window.FEATURE_EXPLANATIONS[key];
-  if (!info) return;
-
-  const modal = document.getElementById('feature-info-modal');
-  const titleEl = document.getElementById('feature-info-title');
-  const badgeEl = document.getElementById('feature-info-badge');
-  const descEl = document.getElementById('feature-info-desc');
-  const launchBtn = document.getElementById('btn-feature-info-launch');
-
-  if (titleEl) titleEl.textContent = info.title;
-  if (badgeEl) badgeEl.textContent = info.badge;
-  if (descEl) descEl.textContent = info.desc;
-
-  if (launchBtn) {
-    launchBtn.onclick = () => {
-      window.closeFeatureInfoPopup();
-      if (typeof window.closeChatMoreMenu === 'function') window.closeChatMoreMenu();
-      if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-      if (typeof info.action === 'function') {
-        setTimeout(() => info.action(), 80);
-      }
-    };
-  }
-
-  if (modal) {
-    modal.style.display = 'flex';
-  }
-};
-
-window.closeFeatureInfoPopup = function () {
-  const modal = document.getElementById('feature-info-modal');
-  if (modal) modal.style.display = 'none';
-};
-
-// Global click delegation for (i) info buttons (capture phase to stop parent button action)
-document.addEventListener('click', (e) => {
-  const infoBtn = e.target.closest && e.target.closest('.btn-item-info');
-  if (infoBtn) {
-    e.preventDefault();
-    e.stopPropagation();
-    e.stopImmediatePropagation();
-    const key = infoBtn.getAttribute('data-info-key');
-    if (key) window.openFeatureInfoPopup(key);
-    return false;
-  }
-
-  // Dismiss feature info modal when clicking backdrop
-  const modal = document.getElementById('feature-info-modal');
-  if (modal && modal.style.display === 'flex') {
-    if (e.target === modal) {
-      window.closeFeatureInfoPopup();
-    }
-  }
-}, true);
-
-// Close button & Dismiss button listeners
-const initFeatureInfoEvents = function () {
-  const btnClose = document.getElementById('btn-close-feature-info');
-  if (btnClose) btnClose.onclick = () => window.closeFeatureInfoPopup();
-
-  const btnDismiss = document.getElementById('btn-feature-info-dismiss');
-  if (btnDismiss) btnDismiss.onclick = () => window.closeFeatureInfoPopup();
-};
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initFeatureInfoEvents);
-} else {
-  initFeatureInfoEvents();
-}
-
-// Escape key to close feature info modal
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    const modal = document.getElementById('feature-info-modal');
-    if (modal && modal.style.display === 'flex') {
-      window.closeFeatureInfoPopup();
-    }
-  }
-});
-
-
-
-const btnSalonFiles = document.getElementById('btn-toggle-salon-files');
-if (btnSalonFiles) {
-  btnSalonFiles.onclick = openSalonFilesDrawer;
-  btnSalonFiles.ontouchend = (e) => { e.preventDefault(); openSalonFilesDrawer(); };
-}
-
-const btnCloseSalonFiles = document.getElementById('btn-close-salon-files');
-if (btnCloseSalonFiles) {
-  btnCloseSalonFiles.onclick = closeSalonFilesDrawer;
-  btnCloseSalonFiles.ontouchend = (e) => { e.preventDefault(); closeSalonFilesDrawer(); };
-}
-
-const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
-if (drawerOverlay) {
-  drawerOverlay.addEventListener('click', (e) => {
-    if (e.target === drawerOverlay) closeSalonFilesDrawer();
-  });
-}
-
-document.querySelectorAll('.drawer-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.drawer-tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
-    renderSalonFilesList(tab.dataset.tab);
-  });
-});
-
-const btnCreatePoll = document.getElementById('btn-create-poll');
-const modalCreatePoll = document.getElementById('modal-create-poll');
-const btnClosePollModal = document.getElementById('btn-close-poll-modal');
-const btnAddPollOption = document.getElementById('btn-add-poll-option');
-const formCreatePoll = document.getElementById('form-create-poll');
-
-if (btnCreatePoll) {
-  btnCreatePoll.onclick = window.openCreatePollModal;
-  btnCreatePoll.ontouchend = (e) => { e.preventDefault(); window.openCreatePollModal(); };
-}
-
-if (btnClosePollModal) {
-  btnClosePollModal.onclick = window.closeCreatePollModal;
-  btnClosePollModal.ontouchend = (e) => { e.preventDefault(); window.closeCreatePollModal(); };
-}
-
-if (btnAddPollOption) {
-  btnAddPollOption.addEventListener('click', () => {
-    const container = document.getElementById('poll-options-container');
-    if (!container) return;
-    const count = container.querySelectorAll('.poll-option-input').length + 1;
-    if (count > 6) return alert('Maximum 6 options');
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'poll-option-input';
-    input.placeholder = `Option ${count}`;
-    input.required = true;
-    input.autocomplete = 'off';
-    container.appendChild(input);
-  });
-}
-
-if (formCreatePoll) {
-  formCreatePoll.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!state.activeSalon) return;
-    const questionInput = document.getElementById('poll-question-input');
-    const optionInputs = document.querySelectorAll('.poll-option-input');
-    const question = questionInput ? questionInput.value.trim() : '';
-    const options = Array.from(optionInputs).map(i => i.value.trim()).filter(Boolean);
-
-    if (!question || options.length < 2) {
-      return alert('La question et au moins 2 options sont requises.');
-    }
-
+  window.submitPollVote = async function (pollId, optionIndex) {
     try {
-      const res = await authFetch(`/api/salons/${state.activeSalon.id}/polls/create`, {
+      const res = await authFetch(`/api/polls/${pollId}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, options })
+        body: JSON.stringify({ optionIndex })
+      });
+      const data = await res.json();
+      if (data.success && data.poll) {
+        const container = document.getElementById(`poll-container-${pollId}`);
+        if (container) renderPollCard(container, data.poll);
+      }
+    } catch (e) {
+      console.error('[-] Error submitting poll vote:', e);
+    }
+  };
+
+  // Global Window Exports for Collaborative Salon Helpers
+  window.openSalonFilesDrawer = openSalonFilesDrawer;
+  window.closeSalonFilesDrawer = closeSalonFilesDrawer;
+  window.openCreatePollModal = function () {
+    const modal = document.getElementById('modal-create-poll');
+    if (modal) modal.style.display = 'flex';
+  };
+  window.closeCreatePollModal = function () {
+    const modal = document.getElementById('modal-create-poll');
+    if (modal) modal.style.display = 'none';
+  };
+  window.toggleChatMoreMenu = function (e) {
+    if (e) e.stopPropagation();
+    const dropdown = document.getElementById('chat-more-dropdown-menu');
+    if (!dropdown) return;
+    const isShown = dropdown.style.display === 'flex';
+    dropdown.style.display = isShown ? 'none' : 'flex';
+    if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+  };
+
+  window.closeChatMoreMenu = function () {
+    const dropdown = document.getElementById('chat-more-dropdown-menu');
+    if (dropdown) dropdown.style.display = 'none';
+  };
+
+  window.toggleSidebarMoreMenu = function (e) {
+    if (e) e.stopPropagation();
+    const dropdown = document.getElementById('sidebar-more-dropdown-menu');
+    if (!dropdown) return;
+    const isShown = dropdown.style.display === 'flex';
+    dropdown.style.display = isShown ? 'none' : 'flex';
+    if (typeof window.closeChatMoreMenu === 'function') window.closeChatMoreMenu();
+  };
+
+  window.closeSidebarMoreMenu = function () {
+    const dropdown = document.getElementById('sidebar-more-dropdown-menu');
+    if (dropdown) dropdown.style.display = 'none';
+  };
+
+  const sidebarPushPrivacy = document.getElementById('sidebar-menu-item-push-privacy');
+  if (sidebarPushPrivacy) {
+    sidebarPushPrivacy.addEventListener('click', () => {
+      if (typeof window.openPushPrivacyModal === 'function') window.openPushPrivacyModal();
+      if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+    });
+  }
+
+  const sidebarSetPin = document.getElementById('sidebar-menu-item-set-pin');
+  if (sidebarSetPin) {
+    sidebarSetPin.addEventListener('click', () => {
+      if (typeof window.openSetPinModal === 'function') window.openSetPinModal();
+      if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const chatDropdown = document.getElementById('chat-more-dropdown-menu');
+    const chatBtn = document.getElementById('btn-chat-more-menu');
+    if (chatDropdown && chatDropdown.style.display === 'flex') {
+      if (chatBtn && chatBtn.contains(e.target)) return;
+      if (!chatDropdown.contains(e.target)) {
+        chatDropdown.style.display = 'none';
+      }
+    }
+
+    const sidebarDropdown = document.getElementById('sidebar-more-dropdown-menu');
+    const sidebarBtn = document.getElementById('btn-sidebar-more-menu');
+    if (sidebarDropdown && sidebarDropdown.style.display === 'flex') {
+      if (sidebarBtn && sidebarBtn.contains(e.target)) return;
+      if (!sidebarDropdown.contains(e.target)) {
+        sidebarDropdown.style.display = 'none';
+      }
+    }
+  });
+
+  // ==========================================
+  // FEATURE INFO EXPLANATORY POPUP (ZERO EMOJIS, CLEAN GLASSMORPHISM)
+  // ==========================================
+  window.FEATURE_EXPLANATIONS = {
+
+    files: {
+      title: "Documents & Fichiers du salon",
+      badge: "Salon • Médias partagés",
+      desc: "Ouvre le panneau latéral des documents partagés dans le groupe. Vous y retrouvez facilement toutes les photos, vidéos, enregistrements vocaux et fichiers PDF échangés au fil du temps.",
+      action: () => {
+        if (typeof window.openSalonFilesDrawer === 'function') window.openSalonFilesDrawer();
+      }
+    },
+    members: {
+      title: "Participants du salon",
+      badge: "Salon • Gestion des membres",
+      desc: "Affiche la liste complète des membres du salon avec leur présence en direct (en ligne ou hors-ligne), et permet aux administrateurs de gérer les rôles, permissions et invitations.",
+      action: () => {
+        if (typeof window.openSalonInfoModal === 'function' && window.state && window.state.activeSalon) {
+          window.openSalonInfoModal(window.state.activeSalon.id);
+        }
+      }
+    },
+    superadmin: {
+      title: "Panneau d'administration",
+      badge: "Serveur • Supervision",
+      desc: "Console réservée aux administrateurs pour piloter l'ensemble de la plateforme : gestion des comptes utilisateurs, demandes de réinitialisation de mot de passe et diffusion d'annonces générales.",
+      action: () => {
+        const superBtn = document.getElementById('menu-item-superadmin');
+        if (superBtn) superBtn.click();
+      }
+    },
+    refresh: {
+      title: "Actualiser la discussion",
+      badge: "Outil • Synchronisation",
+      desc: "Recharge immédiatement la conversation active et rétablit la synchronisation avec le serveur. Pratique si vous observez un léger retard ou après une coupure de réseau.",
+      action: () => {
+        if (typeof window.refreshActiveChat === 'function') window.refreshActiveChat();
+      }
+    },
+    'salon-tasks': {
+      title: "Tâches du salon",
+      badge: "Salon • Productivité",
+      desc: "Tableau de tâches collaboratif propre au salon. Permet de créer des fiches de travail, d'assigner des responsables parmi les membres, de définir des dates limites et de suivre l'avancement.",
+      action: () => {
+        if (typeof window.openSalonTasksModal === 'function' && window.state && window.state.activeSalon) {
+          window.openSalonTasksModal(window.state.activeSalon.id);
+        }
+      }
+    },
+    'salon-broadcast': {
+      title: "Mode Annonces",
+      badge: "Salon • Canal officiel",
+      desc: "Bascule temporairement le salon en canal de diffusion unilatéral : seuls les administrateurs peuvent écrire, évitant ainsi que les messages essentiels ne soient noyés par d'autres échanges.",
+      action: () => {
+        if (typeof window.toggleSalonBroadcastMode === 'function' && window.state && window.state.activeSalon) {
+          window.toggleSalonBroadcastMode(window.state.activeSalon.id);
+        }
+      }
+    },
+    'salon-search': {
+      title: "Recherche & Filtres du salon",
+      badge: "Salon • Recherche ciblée",
+      desc: "Outil de recherche approfondie dans l'historique du salon avec filtres par mots-clés, expéditeur ou date pour retrouver instantanément une note ou un détail important.",
+      action: () => {
+        if (typeof window.openSalonSearchModal === 'function' && window.state && window.state.activeSalon) {
+          window.openSalonSearchModal(window.state.activeSalon.id);
+        }
+      }
+    },
+    'salon-decisions': {
+      title: "Registre des Décisions",
+      badge: "Salon • Gouvernance",
+      desc: "Espace officiel pour consigner les décisions validées par le groupe. Idéal pour garder une trace formelle et partagée de ce qui a été approuvé en réunion.",
+      action: () => {
+        if (typeof window.openSalonDecisionsModal === 'function' && window.state && window.state.activeSalon) {
+          window.openSalonDecisionsModal(window.state.activeSalon.id);
+        }
+      }
+    },
+    'salon-caisse': {
+      title: "Caisse & Cotisations",
+      badge: "Salon • Trésorerie",
+      desc: "Registre comptable commun du salon. Permet de suivre les cotisations versées par chacun, d'enregistrer les dépenses effectuées et de consulter le solde disponible en temps réel.",
+      action: () => {
+        if (typeof window.openSalonCaisseModal === 'function' && window.state && window.state.activeSalon) {
+          window.openSalonCaisseModal(window.state.activeSalon.id);
+        }
+      }
+    },
+    'direct-contract': {
+      title: "Micro-Contrat",
+      badge: "Discussion privée • Accord",
+      desc: "Permet de formaliser un engagement clair entre vous deux (prêt, prestation, livraison ou promesse d'achat) avec des termes précis acceptés par les deux parties.",
+      action: () => {
+        if (typeof window.openDirectContractModal === 'function') window.openDirectContractModal();
+      }
+    },
+    'direct-deadlines': {
+      title: "Échéances & Agenda",
+      badge: "Discussion privée • Rappels",
+      desc: "Fixez des rendez-vous, des livrables ou des dates butoirs partagées directement dans votre discussion, avec rappels pour que chacun garde ses engagements en vue.",
+      action: () => {
+        if (typeof window.openDirectDeadlinesModal === 'function') window.openDirectDeadlinesModal();
+      }
+    },
+    'direct-privacy': {
+      title: "Épingles & Masquage",
+      badge: "Discussion privée • Sécurité",
+      desc: "Accédez rapidement aux messages épinglés cruciaux de la conversation ou activez le masquage discret pour protéger vos échanges confidentiels des regards alentour.",
+      action: () => {
+        if (typeof window.openDirectPrivacyModal === 'function') window.openDirectPrivacyModal();
+      }
+    },
+    'direct-payments': {
+      title: "Règlements & Créances",
+      badge: "Discussion privée • Finances",
+      desc: "Suivez les petites sommes d'argent dues ou partagées entre vous deux : montants enregistrés, remboursements partiels ou totaux et solde récapitulatif.",
+      action: () => {
+        if (typeof window.openDirectPaymentsModal === 'function') window.openDirectPaymentsModal();
+      }
+    },
+    'direct-files': {
+      title: "Documents & Médias",
+      badge: "Discussion privée • Galerie",
+      desc: "Retrouvez commodément au même endroit tous les fichiers, images, enregistrements audio et documents PDF échangés au sein de cette discussion privée.",
+      action: () => {
+        if (typeof window.openDirectFilesModal === 'function') window.openDirectFilesModal();
+      }
+    },
+    profile: {
+      title: "Mon Profil & Photo",
+      badge: "Compte • Identité",
+      desc: "Personnalisez votre identité sur DigiCom : mettez à jour votre photo d'avatar, modifiez votre pseudo affiché auprès de vos contacts et vérifiez vos informations personnelles.",
+      action: () => {
+        if (typeof window.openUserProfileModal === 'function') window.openUserProfileModal();
+      }
+    },
+    contacts: {
+      title: "Connexions & Contacts",
+      badge: "Social • Carnet d'adresses",
+      desc: "Gérez votre réseau et vos relations : scannez un code QR de connexion, envoyez des demandes d'ajout et validez les invitations reçues.",
+      action: () => {
+        const btn = document.getElementById('sidebar-menu-item-contacts');
+        if (btn) btn.click();
+      }
+    },
+    'admin-manage': {
+      title: "Gestion des membres",
+      badge: "Administration • Modération",
+      desc: "Outil réservé aux administrateurs pour superviser les inscriptions, valider les comptes en attente et attribuer les rôles aux utilisateurs.",
+      action: () => {
+        const btn = document.getElementById('sidebar-menu-item-admin-manage');
+        if (btn) btn.click();
+      }
+    },
+    wallpaper: {
+      title: "Fond d'écran du chat",
+      badge: "Personnalisation • Visuel",
+      desc: "Personnalisez l'arrière-plan de vos conversations avec des teintes et textures soignées pour un rendu visuel adapté à vos goûts.",
+      action: () => {
+        if (typeof window.openWallpaperModal === 'function') window.openWallpaperModal();
+      }
+    },
+    'push-privacy': {
+      title: "Confidentialité des notifications",
+      badge: "Sécurité • Écran verrouillé",
+      desc: "Activez le masquage automatique du texte et de l'expéditeur dans les alertes Web Push pour garantir votre totale confidentialité lorsque l'écran de votre téléphone est visible.",
+      action: () => {
+        if (typeof window.openPushPrivacyModal === 'function') window.openPushPrivacyModal();
+      }
+    },
+    'set-pin': {
+      title: "Code PIN de secours",
+      badge: "Sécurité • Clé d'accès",
+      desc: "Définissez un code PIN secret pour déverrouiller rapidement l'accès à votre application ou réinitialiser votre session en toute sécurité en cas d'oubli.",
+      action: () => {
+        if (typeof window.openSetPinModal === 'function') window.openSetPinModal();
+      }
+    },
+    logout: {
+      title: "Déconnexion sécurisée",
+      badge: "Session • Fermeture",
+      desc: "Ferme votre session active en vidant les clés et caches temporaires sur cet appareil afin de protéger vos discussions lorsque vous quittez l'application.",
+      action: () => {
+        const btn = document.getElementById('btn-logout');
+        if (btn) btn.click();
+      }
+    }
+  };
+
+  window.openFeatureInfoPopup = function (key) {
+    const info = window.FEATURE_EXPLANATIONS && window.FEATURE_EXPLANATIONS[key];
+    if (!info) return;
+
+    const modal = document.getElementById('feature-info-modal');
+    const titleEl = document.getElementById('feature-info-title');
+    const badgeEl = document.getElementById('feature-info-badge');
+    const descEl = document.getElementById('feature-info-desc');
+    const launchBtn = document.getElementById('btn-feature-info-launch');
+
+    if (titleEl) titleEl.textContent = info.title;
+    if (badgeEl) badgeEl.textContent = info.badge;
+    if (descEl) descEl.textContent = info.desc;
+
+    if (launchBtn) {
+      launchBtn.onclick = () => {
+        window.closeFeatureInfoPopup();
+        if (typeof window.closeChatMoreMenu === 'function') window.closeChatMoreMenu();
+        if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+        if (typeof info.action === 'function') {
+          setTimeout(() => info.action(), 80);
+        }
+      };
+    }
+
+    if (modal) {
+      modal.style.display = 'flex';
+    }
+  };
+
+  window.closeFeatureInfoPopup = function () {
+    const modal = document.getElementById('feature-info-modal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  // Global click delegation for (i) info buttons (capture phase to stop parent button action)
+  document.addEventListener('click', (e) => {
+    const infoBtn = e.target.closest && e.target.closest('.btn-item-info');
+    if (infoBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const key = infoBtn.getAttribute('data-info-key');
+      if (key) window.openFeatureInfoPopup(key);
+      return false;
+    }
+
+    // Dismiss feature info modal when clicking backdrop
+    const modal = document.getElementById('feature-info-modal');
+    if (modal && modal.style.display === 'flex') {
+      if (e.target === modal) {
+        window.closeFeatureInfoPopup();
+      }
+    }
+  }, true);
+
+  // Close button & Dismiss button listeners
+  const initFeatureInfoEvents = function () {
+    const btnClose = document.getElementById('btn-close-feature-info');
+    if (btnClose) btnClose.onclick = () => window.closeFeatureInfoPopup();
+
+    const btnDismiss = document.getElementById('btn-feature-info-dismiss');
+    if (btnDismiss) btnDismiss.onclick = () => window.closeFeatureInfoPopup();
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initFeatureInfoEvents);
+  } else {
+    initFeatureInfoEvents();
+  }
+
+  // Escape key to close feature info modal
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = document.getElementById('feature-info-modal');
+      if (modal && modal.style.display === 'flex') {
+        window.closeFeatureInfoPopup();
+      }
+    }
+  });
+
+
+
+  const btnSalonFiles = document.getElementById('btn-toggle-salon-files');
+  if (btnSalonFiles) {
+    btnSalonFiles.onclick = openSalonFilesDrawer;
+    btnSalonFiles.ontouchend = (e) => { e.preventDefault(); openSalonFilesDrawer(); };
+  }
+
+  const btnCloseSalonFiles = document.getElementById('btn-close-salon-files');
+  if (btnCloseSalonFiles) {
+    btnCloseSalonFiles.onclick = closeSalonFilesDrawer;
+    btnCloseSalonFiles.ontouchend = (e) => { e.preventDefault(); closeSalonFilesDrawer(); };
+  }
+
+  const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
+  if (drawerOverlay) {
+    drawerOverlay.addEventListener('click', (e) => {
+      if (e.target === drawerOverlay) closeSalonFilesDrawer();
+    });
+  }
+
+  document.querySelectorAll('.drawer-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.drawer-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      renderSalonFilesList(tab.dataset.tab);
+    });
+  });
+
+  const btnCreatePoll = document.getElementById('btn-create-poll');
+  const modalCreatePoll = document.getElementById('modal-create-poll');
+  const btnClosePollModal = document.getElementById('btn-close-poll-modal');
+  const btnAddPollOption = document.getElementById('btn-add-poll-option');
+  const formCreatePoll = document.getElementById('form-create-poll');
+
+  if (btnCreatePoll) {
+    btnCreatePoll.onclick = window.openCreatePollModal;
+    btnCreatePoll.ontouchend = (e) => { e.preventDefault(); window.openCreatePollModal(); };
+  }
+
+  if (btnClosePollModal) {
+    btnClosePollModal.onclick = window.closeCreatePollModal;
+    btnClosePollModal.ontouchend = (e) => { e.preventDefault(); window.closeCreatePollModal(); };
+  }
+
+  if (btnAddPollOption) {
+    btnAddPollOption.addEventListener('click', () => {
+      const container = document.getElementById('poll-options-container');
+      if (!container) return;
+      const count = container.querySelectorAll('.poll-option-input').length + 1;
+      if (count > 6) return alert('Maximum 6 options');
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'poll-option-input';
+      input.placeholder = `Option ${count}`;
+      input.required = true;
+      input.autocomplete = 'off';
+      container.appendChild(input);
+    });
+  }
+
+  if (formCreatePoll) {
+    formCreatePoll.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!state.activeSalon) return;
+      const questionInput = document.getElementById('poll-question-input');
+      const optionInputs = document.querySelectorAll('.poll-option-input');
+      const question = questionInput ? questionInput.value.trim() : '';
+      const options = Array.from(optionInputs).map(i => i.value.trim()).filter(Boolean);
+
+      if (!question || options.length < 2) {
+        return alert('La question et au moins 2 options sont requises.');
+      }
+
+      try {
+        const res = await authFetch(`/api/salons/${state.activeSalon.id}/polls/create`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, options })
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (modalCreatePoll) modalCreatePoll.style.display = 'none';
+          if (questionInput) questionInput.value = '';
+          optionInputs.forEach((i, idx) => {
+            if (idx < 2) i.value = '';
+            else i.remove();
+          });
+        }
+      } catch (err) {
+        alert('Erreur lors de la création du sondage.');
+      }
+    });
+  }
+
+  // Universal Message Pinning Helpers (Discussions, Salons & Support SOS - Limit 5 Pinned Messages with Anti-Disappearance)
+  state.pinnedMessages = [];
+  state.pinnedCurrentIndex = 0;
+
+  window.pinCurrentChatMessage = async function (messageId, action = 'pin') {
+    let channelType = 'private';
+    let targetId = null;
+
+    if (state.activeTab === 'salons' && state.activeSalon) {
+      channelType = 'salon';
+      targetId = state.activeSalon.id;
+    } else if (state.activeTab === 'support') {
+      channelType = 'support';
+      targetId = state.activeSupportSession || (state.user ? state.user.id : null);
+    } else if (state.activeContact) {
+      channelType = 'private';
+      targetId = state.activeContact.id;
+    }
+
+    if (!channelType || !targetId) return;
+
+    try {
+      const res = await authFetch('/api/chat/pin-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelType, targetId, messageId, action })
       });
       const data = await res.json();
       if (data.success) {
-        if (modalCreatePoll) modalCreatePoll.style.display = 'none';
-        if (questionInput) questionInput.value = '';
-        optionInputs.forEach((i, idx) => {
-          if (idx < 2) i.value = '';
-          else i.remove();
-        });
-      }
-    } catch (err) {
-      alert('Erreur lors de la création du sondage.');
-    }
-  });
-}
-
-// Universal Message Pinning Helpers (Discussions, Salons & Support SOS - Limit 5 Pinned Messages with Anti-Disappearance)
-state.pinnedMessages = [];
-state.pinnedCurrentIndex = 0;
-
-window.pinCurrentChatMessage = async function (messageId, action = 'pin') {
-  let channelType = 'private';
-  let targetId = null;
-
-  if (state.activeTab === 'salons' && state.activeSalon) {
-    channelType = 'salon';
-    targetId = state.activeSalon.id;
-  } else if (state.activeTab === 'support') {
-    channelType = 'support';
-    targetId = state.activeSupportSession || (state.user ? state.user.id : null);
-  } else if (state.activeContact) {
-    channelType = 'private';
-    targetId = state.activeContact.id;
-  }
-
-  if (!channelType || !targetId) return;
-
-  try {
-    const res = await authFetch('/api/chat/pin-message', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channelType, targetId, messageId, action })
-    });
-    const data = await res.json();
-    if (data.success) {
-      updatePinnedMessageBanner(channelType, targetId, data.pinnedMessages);
-      if (typeof showToast === 'function') {
-        if (action === 'unpin') {
-          showToast('Message dépinglé');
+        updatePinnedMessageBanner(channelType, targetId, data.pinnedMessages);
+        if (typeof showToast === 'function') {
+          if (action === 'unpin') {
+            showToast('Message dépinglé');
+          } else {
+            showToast('Message épinglé (jusqu\'à 5 par discussion)');
+          }
+        }
+        // If the pinned list modal is open, re-render it
+        const modal = document.getElementById('modal-pinned-messages-list');
+        if (modal && modal.style.display !== 'none' && typeof window.openPinnedMessagesListModal === 'function') {
+          window.openPinnedMessagesListModal();
+        }
+      } else if (data.error) {
+        if (typeof showToast === 'function') {
+          showToast(data.error);
         } else {
-          showToast('Message épinglé (jusqu\'à 5 par discussion)');
+          alert(data.error);
         }
       }
-      // If the pinned list modal is open, re-render it
-      const modal = document.getElementById('modal-pinned-messages-list');
-      if (modal && modal.style.display !== 'none' && typeof window.openPinnedMessagesListModal === 'function') {
-        window.openPinnedMessagesListModal();
-      }
-    } else if (data.error) {
-      if (typeof showToast === 'function') {
-        showToast(data.error);
-      } else {
-        alert(data.error);
-      }
-    }
-  } catch (e) {
-    console.error('[-] Error pinning message:', e);
-  }
-};
-
-window.loadPinnedMessageForActiveChat = async function () {
-  let channelType = 'private';
-  let targetId = null;
-
-  if (state.activeTab === 'salons' && state.activeSalon) {
-    channelType = 'salon';
-    targetId = state.activeSalon.id;
-  } else if (state.activeTab === 'support') {
-    channelType = 'support';
-    targetId = state.activeSupportSession || (state.user ? state.user.id : null);
-  } else if (state.activeContact) {
-    channelType = 'private';
-    targetId = state.activeContact.id;
-  }
-
-  const banner = document.getElementById('salon-pinned-banner');
-  if (!banner || !channelType || !targetId) {
-    if (banner) banner.style.display = 'none';
-    return;
-  }
-
-  try {
-    const res = await authFetch(`/api/chat/pinned-messages?channelType=${channelType}&targetId=${targetId}`);
-    const data = await res.json();
-    updatePinnedMessageBanner(channelType, targetId, data.pinnedMessages || []);
-  } catch (e) {
-    if (banner) banner.style.display = 'none';
-  }
-};
-
-window.jumpToPinnedMessage = async function (messageId) {
-  if (!messageId) return;
-  const targetId = String(messageId).trim();
-
-  // 1. Close overlay modals immediately so they don't block viewport or trigger resize interrupts
-  if (typeof window.closeModal === 'function') {
-    window.closeModal('modal-pinned-messages-list');
-    window.closeModal('modal-salon-search');
-  }
-
-  const findElement = () => {
-    try {
-      return document.getElementById(targetId) ||
-        document.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`) ||
-        document.querySelector(`.message-row[data-msg-id="${CSS.escape(targetId)}"]`);
     } catch (e) {
-      return document.getElementById(targetId);
+      console.error('[-] Error pinning message:', e);
     }
   };
 
-  const flashBubble = (el) => {
-    if (!el) return;
-    const bubble = el.querySelector('.msg-bubble') || el;
-    setTimeout(() => {
-      bubble.classList.remove('whatsapp-flash-highlight');
-      el.classList.remove('whatsapp-flash-highlight');
-      void bubble.offsetWidth; // Force reflow
-      bubble.classList.add('whatsapp-flash-highlight');
-      el.classList.add('whatsapp-flash-highlight');
+  window.loadPinnedMessageForActiveChat = async function () {
+    let channelType = 'private';
+    let targetId = null;
 
+    if (state.activeTab === 'salons' && state.activeSalon) {
+      channelType = 'salon';
+      targetId = state.activeSalon.id;
+    } else if (state.activeTab === 'support') {
+      channelType = 'support';
+      targetId = state.activeSupportSession || (state.user ? state.user.id : null);
+    } else if (state.activeContact) {
+      channelType = 'private';
+      targetId = state.activeContact.id;
+    }
+
+    const banner = document.getElementById('salon-pinned-banner');
+    if (!banner || !channelType || !targetId) {
+      if (banner) banner.style.display = 'none';
+      return;
+    }
+
+    try {
+      const res = await authFetch(`/api/chat/pinned-messages?channelType=${channelType}&targetId=${targetId}`);
+      const data = await res.json();
+      updatePinnedMessageBanner(channelType, targetId, data.pinnedMessages || []);
+    } catch (e) {
+      if (banner) banner.style.display = 'none';
+    }
+  };
+
+  window.jumpToPinnedMessage = async function (messageId) {
+    if (!messageId) return;
+    const targetId = String(messageId).trim();
+
+    // 1. Close overlay modals immediately so they don't block viewport or trigger resize interrupts
+    if (typeof window.closeModal === 'function') {
+      window.closeModal('modal-pinned-messages-list');
+      window.closeModal('modal-salon-search');
+    }
+
+    const findElement = () => {
+      try {
+        return document.getElementById(targetId) ||
+          document.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`) ||
+          document.querySelector(`.message-row[data-msg-id="${CSS.escape(targetId)}"]`);
+      } catch (e) {
+        return document.getElementById(targetId);
+      }
+    };
+
+    const flashBubble = (el) => {
+      if (!el) return;
+      const bubble = el.querySelector('.msg-bubble') || el;
       setTimeout(() => {
         bubble.classList.remove('whatsapp-flash-highlight');
         el.classList.remove('whatsapp-flash-highlight');
-      }, 2500);
-    }, 100);
-  };
+        void bubble.offsetWidth; // Force reflow
+        bubble.classList.add('whatsapp-flash-highlight');
+        el.classList.add('whatsapp-flash-highlight');
 
-  const smoothScrollToElement = (el) => {
-    if (!el) return;
-    const feed = document.getElementById('messages-feed');
-    if (feed) {
-      const targetScrollTop = el.offsetTop - (feed.clientHeight / 2) + (el.clientHeight / 2);
-      feed.scrollTo({ top: Math.max(0, targetScrollTop), behavior: 'smooth' });
+        setTimeout(() => {
+          bubble.classList.remove('whatsapp-flash-highlight');
+          el.classList.remove('whatsapp-flash-highlight');
+        }, 2500);
+      }, 100);
+    };
+
+    const smoothScrollToElement = (el) => {
+      if (!el) return;
+      const feed = document.getElementById('messages-feed');
+      if (feed) {
+        const targetScrollTop = el.offsetTop - (feed.clientHeight / 2) + (el.clientHeight / 2);
+        feed.scrollTo({ top: Math.max(0, targetScrollTop), behavior: 'smooth' });
+      }
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        flashBubble(el);
+      });
+    };
+
+    // Step A: Instant check in existing DOM (0ms)
+    let msgEl = findElement();
+    if (msgEl) {
+      smoothScrollToElement(msgEl);
+      return;
     }
-    requestAnimationFrame(() => {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-      flashBubble(el);
-    });
-  };
 
-  // Step A: Instant check in existing DOM (0ms)
-  let msgEl = findElement();
-  if (msgEl) {
-    smoothScrollToElement(msgEl);
-    return;
-  }
+    // Step B: Instant Server Context Teleport (1 single roundtrip of ~20 contextual messages)
+    try {
+      const res = await authFetch(`/api/messages/${encodeURIComponent(targetId)}/context`);
+      if (res.ok) {
+        const context = await res.json();
+        if (context && Array.isArray(context.messages) && context.messages.length > 0) {
+          const feed = document.getElementById('messages-feed');
+          if (feed) {
+            feed.innerHTML = '';
+            const targetKey = (context.channelType === 'salon'
+              ? ((state.activeSalon && state.activeSalon.id) || context.targetId)
+              : ((state.activeContact && state.activeContact.id) || context.targetId));
 
-  // Step B: Instant Server Context Teleport (1 single roundtrip of ~20 contextual messages)
-  try {
-    const res = await authFetch(`/api/messages/${encodeURIComponent(targetId)}/context`);
-    if (res.ok) {
-      const context = await res.json();
-      if (context && Array.isArray(context.messages) && context.messages.length > 0) {
-        const feed = document.getElementById('messages-feed');
-        if (feed) {
-          feed.innerHTML = '';
-          const targetKey = (context.channelType === 'salon'
-            ? ((state.activeSalon && state.activeSalon.id) || context.targetId)
-            : ((state.activeContact && state.activeContact.id) || context.targetId));
-
-          if (context.channelType === 'private') {
-            state.directMessages[targetKey] = context.messages;
-            if (!state.feedPagination) state.feedPagination = {};
-            state.feedPagination[targetKey] = {
-              hasMore: true,
-              isLoading: false,
-              oldestTimestamp: context.messages[0].timestamp
-            };
-          } else if (context.channelType === 'salon') {
-            state.salonMessages[targetKey] = context.messages;
-            if (!state.salonPagination) state.salonPagination = {};
-            state.salonPagination[targetKey] = {
-              hasMore: true,
-              isLoading: false,
-              oldestTimestamp: context.messages[0].timestamp
-            };
-          }
-
-          let lastDateKey = null;
-          context.messages.forEach(msg => {
-            const dateKey = formatMessageDateGroup(msg.timestamp);
-            if (dateKey && dateKey !== lastDateKey) {
-              const sep = document.createElement('div');
-              sep.className = 'chat-date-separator';
-              sep.dataset.dateKey = dateKey;
-              sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
-              feed.appendChild(sep);
-              lastDateKey = dateKey;
+            if (context.channelType === 'private') {
+              state.directMessages[targetKey] = context.messages;
+              if (!state.feedPagination) state.feedPagination = {};
+              state.feedPagination[targetKey] = {
+                hasMore: true,
+                isLoading: false,
+                oldestTimestamp: context.messages[0].timestamp
+              };
+            } else if (context.channelType === 'salon') {
+              state.salonMessages[targetKey] = context.messages;
+              if (!state.salonPagination) state.salonPagination = {};
+              state.salonPagination[targetKey] = {
+                hasMore: true,
+                isLoading: false,
+                oldestTimestamp: context.messages[0].timestamp
+              };
             }
-            appendMessageToFeed(msg, false, false, false);
-          });
 
-          msgEl = findElement();
-          if (msgEl) {
-            const feedEl = document.getElementById('messages-feed');
-            if (feedEl) {
-              const targetScrollTop = msgEl.offsetTop - (feedEl.clientHeight / 2) + (msgEl.clientHeight / 2);
-              feedEl.scrollTop = Math.max(0, targetScrollTop);
+            let lastDateKey = null;
+            context.messages.forEach(msg => {
+              const dateKey = formatMessageDateGroup(msg.timestamp);
+              if (dateKey && dateKey !== lastDateKey) {
+                const sep = document.createElement('div');
+                sep.className = 'chat-date-separator';
+                sep.dataset.dateKey = dateKey;
+                sep.innerHTML = `<span>${escapeHtml(dateKey)}</span>`;
+                feed.appendChild(sep);
+                lastDateKey = dateKey;
+              }
+              appendMessageToFeed(msg, false, false, false);
+            });
+
+            msgEl = findElement();
+            if (msgEl) {
+              const feedEl = document.getElementById('messages-feed');
+              if (feedEl) {
+                const targetScrollTop = msgEl.offsetTop - (feedEl.clientHeight / 2) + (msgEl.clientHeight / 2);
+                feedEl.scrollTop = Math.max(0, targetScrollTop);
+              }
+              msgEl.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+              flashBubble(msgEl);
+              return;
             }
-            msgEl.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
-            flashBubble(msgEl);
-            return;
           }
         }
       }
+    } catch (err) {
+      console.warn('[-] Context teleport failed, falling back to local/batch search:', err);
     }
-  } catch (err) {
-    console.warn('[-] Context teleport failed, falling back to local/batch search:', err);
-  }
 
-  // Step C: Fallback progressive batch loader if offline or context missed
-  if (!msgEl) {
-    let attempts = 0;
-    while (!findElement() && attempts < 10) {
-      attempts++;
-      let loadedMore = false;
-      if (state.activeTab === 'salons' && state.activeSalon) {
-        if (typeof loadSalonHistory === 'function') {
-          const pag = state.salonPagination && state.salonPagination[state.activeSalon.id];
-          if (pag && !pag.hasMore) break;
-          if (pag) pag.lastLoadTime = 0;
-          await loadSalonHistory(state.activeSalon.id, true);
-          loadedMore = true;
+    // Step C: Fallback progressive batch loader if offline or context missed
+    if (!msgEl) {
+      let attempts = 0;
+      while (!findElement() && attempts < 10) {
+        attempts++;
+        let loadedMore = false;
+        if (state.activeTab === 'salons' && state.activeSalon) {
+          if (typeof loadSalonHistory === 'function') {
+            const pag = state.salonPagination && state.salonPagination[state.activeSalon.id];
+            if (pag && !pag.hasMore) break;
+            if (pag) pag.lastLoadTime = 0;
+            await loadSalonHistory(state.activeSalon.id, true);
+            loadedMore = true;
+          }
+        } else if (state.activeContact) {
+          if (typeof loadDirectHistory === 'function') {
+            const pag = state.feedPagination && state.feedPagination[state.activeContact.id];
+            if (pag && !pag.hasMore) break;
+            if (pag) pag.lastLoadTime = 0;
+            await loadDirectHistory(state.activeContact.id, true);
+            loadedMore = true;
+          }
+        } else {
+          break;
         }
-      } else if (state.activeContact) {
-        if (typeof loadDirectHistory === 'function') {
-          const pag = state.feedPagination && state.feedPagination[state.activeContact.id];
-          if (pag && !pag.hasMore) break;
-          if (pag) pag.lastLoadTime = 0;
-          await loadDirectHistory(state.activeContact.id, true);
-          loadedMore = true;
-        }
-      } else {
-        break;
+        if (!loadedMore) break;
+        msgEl = findElement();
+        if (msgEl) break;
+        await new Promise(r => setTimeout(r, 60));
       }
-      if (!loadedMore) break;
-      msgEl = findElement();
-      if (msgEl) break;
-      await new Promise(r => setTimeout(r, 60));
     }
-  }
 
-  msgEl = findElement();
-  if (msgEl) {
-    smoothScrollToElement(msgEl);
-  }
-};
+    msgEl = findElement();
+    if (msgEl) {
+      smoothScrollToElement(msgEl);
+    }
+  };
 
-window.unpinSpecificMessage = function (messageId) {
-  if (!messageId) return;
-  window.pinCurrentChatMessage(messageId, 'unpin');
-};
+  window.unpinSpecificMessage = function (messageId) {
+    if (!messageId) return;
+    window.pinCurrentChatMessage(messageId, 'unpin');
+  };
 
-window.openPinnedMessagesListModal = function () {
-  const modal = document.getElementById('modal-pinned-messages-list');
-  const titleEl = document.getElementById('modal-pinned-title');
-  const container = document.getElementById('pinned-messages-list-container');
-  if (!modal || !container) return;
+  window.openPinnedMessagesListModal = function () {
+    const modal = document.getElementById('modal-pinned-messages-list');
+    const titleEl = document.getElementById('modal-pinned-title');
+    const container = document.getElementById('pinned-messages-list-container');
+    if (!modal || !container) return;
 
-  const msgs = state.pinnedMessages || [];
-  if (titleEl) {
-    titleEl.textContent = `Messages Épinglés (${msgs.length}/5)`;
-  }
+    const msgs = state.pinnedMessages || [];
+    if (titleEl) {
+      titleEl.textContent = `Messages Épinglés (${msgs.length}/5)`;
+    }
 
-  if (msgs.length === 0) {
-    container.innerHTML = `
+    if (msgs.length === 0) {
+      container.innerHTML = `
       <div style="text-align:center; padding: 2.5rem 1rem; color: #94a3b8;">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 0.75rem; opacity: 0.6;"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14l-1.5-6H6.5L5 17z"></path><path d="M9 11V4a3 3 0 0 1 6 0v7"></path></svg>
         <p style="margin: 0; font-size: 0.9rem;">Aucun message épinglé pour le moment.</p>
       </div>
     `;
-  } else {
-    container.innerHTML = msgs.map((msg, idx) => {
-      let preview = getCleanMessageDisplayText(msg.content);
+    } else {
+      container.innerHTML = msgs.map((msg, idx) => {
+        let preview = getCleanMessageDisplayText(msg.content);
 
-      let dateStr = '';
-      if (msg.timestamp) {
-        try {
-          const d = new Date(msg.timestamp);
-          dateStr = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-        } catch (e) { }
-      }
+        let dateStr = '';
+        if (msg.timestamp) {
+          try {
+            const d = new Date(msg.timestamp);
+            dateStr = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+          } catch (e) { }
+        }
 
-      const isActive = idx === state.pinnedCurrentIndex;
-      const targetId = msg.message_id || msg.id;
+        const isActive = idx === state.pinnedCurrentIndex;
+        const targetId = msg.message_id || msg.id;
 
-      return `
+        return `
         <div class="pinned-msg-item-card ${isActive ? 'active-pinned-card' : ''}">
           <div class="pinned-msg-item-header">
             <div class="pinned-msg-item-author">
@@ -14537,231 +14790,237 @@ window.openPinnedMessagesListModal = function () {
           <div class="pinned-msg-item-preview" onclick="window.jumpToPinnedMessage('${targetId}')">${escapeHtml(preview)}</div>
         </div>
       `;
-    }).join('');
-  }
+      }).join('');
+    }
 
-  if (typeof window.openModal === 'function') {
-    window.openModal('modal-pinned-messages-list');
-  }
-};
+    if (typeof window.openModal === 'function') {
+      window.openModal('modal-pinned-messages-list');
+    }
+  };
 
-window.updatePinnedMessageBanner = function (channelType, targetId, pinnedMessages = []) {
-  const banner = document.getElementById('salon-pinned-banner');
-  const bannerText = document.getElementById('pinned-banner-text');
-  const badgeEl = document.getElementById('pinned-banner-badge');
-  const btnNext = document.getElementById('btn-next-pinned');
-  const btnList = document.getElementById('btn-list-pinned');
-  const btnUnpin = document.getElementById('btn-unpin-message');
-  if (!banner) return;
+  window.updatePinnedMessageBanner = function (channelType, targetId, pinnedMessages = []) {
+    const banner = document.getElementById('salon-pinned-banner');
+    const bannerText = document.getElementById('pinned-banner-text');
+    const badgeEl = document.getElementById('pinned-banner-badge');
+    const btnNext = document.getElementById('btn-next-pinned');
+    const btnList = document.getElementById('btn-list-pinned');
+    const btnUnpin = document.getElementById('btn-unpin-message');
+    if (!banner) return;
 
-  const msgs = Array.isArray(pinnedMessages) ? pinnedMessages : (pinnedMessages ? [pinnedMessages] : []);
-  state.pinnedMessages = msgs;
+    const msgs = Array.isArray(pinnedMessages) ? pinnedMessages : (pinnedMessages ? [pinnedMessages] : []);
+    state.pinnedMessages = msgs;
 
-  if (msgs.length === 0) {
-    banner.style.display = 'none';
-    state.pinnedCurrentIndex = 0;
-    return;
-  }
-
-  banner.style.display = 'flex';
-
-  if (state.pinnedCurrentIndex >= msgs.length) {
-    state.pinnedCurrentIndex = 0;
-  }
-
-  const currentMsg = msgs[state.pinnedCurrentIndex];
-  const activeMsgId = currentMsg.message_id || currentMsg.id;
-
-  // Clean text preview (NO SENDER NAME, WhatsApp style)
-  let rawText = currentMsg.content || '';
-  try {
-    const parsed = JSON.parse(rawText);
-    if (parsed.text) rawText = parsed.text;
-    else if (parsed.fileName) rawText = `📎 ${parsed.fileName}`;
-    else if (parsed.type === 'voice') rawText = '🎤 Note vocale';
-    else if (parsed.type === 'image') rawText = '🖼️ Photo';
-    else if (parsed.type === 'video') rawText = '🎥 Vidéo';
-    else if (parsed.type === 'sticker') rawText = parsed.name ? `🎨 Sticker · ${parsed.name}` : '🎨 Sticker';
-  } catch (e) { }
-
-  if (rawText.length > 55) {
-    rawText = rawText.substring(0, 55) + '...';
-  }
-
-  // Pure WhatsApp layout: only message content text, no author name
-  if (bannerText) {
-    bannerText.innerHTML = `<span>${escapeHtml(rawText)}</span>`;
-  }
-
-  // Clicking anywhere on the banner jumps instantly to the currently displayed pinned message
-  const handleBannerJump = (e) => {
-    if (e.target.closest('.pinned-banner-badge') ||
-      e.target.closest('.pinned-banner-btn-icon') ||
-      e.target.closest('.pinned-banner-close')) {
+    if (msgs.length === 0) {
+      banner.style.display = 'none';
+      state.pinnedCurrentIndex = 0;
       return;
     }
-    e.preventDefault();
-    e.stopPropagation();
 
-    // Dismiss soft keyboard immediately if active so viewport doesn't shift
-    if (document.activeElement && typeof document.activeElement.blur === 'function') {
-      document.activeElement.blur();
+    banner.style.display = 'flex';
+
+    if (state.pinnedCurrentIndex >= msgs.length) {
+      state.pinnedCurrentIndex = 0;
     }
 
-    window.jumpToPinnedMessage(activeMsgId);
-  };
+    const currentMsg = msgs[state.pinnedCurrentIndex];
+    const activeMsgId = currentMsg.message_id || currentMsg.id;
 
-  banner.onclick = handleBannerJump;
-  banner.onkeydown = (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleBannerJump(e);
+    // Clean text preview (NO SENDER NAME, WhatsApp style)
+    let rawText = currentMsg.content || '';
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed.text) rawText = parsed.text;
+      else if (parsed.fileName) rawText = `📎 ${parsed.fileName}`;
+      else if (parsed.type === 'voice') rawText = '🎤 Note vocale';
+      else if (parsed.type === 'image') rawText = '🖼️ Photo';
+      else if (parsed.type === 'video') rawText = '🎥 Vidéo';
+      else if (parsed.type === 'sticker') rawText = parsed.name ? `🎨 Sticker · ${parsed.name}` : '🎨 Sticker';
+    } catch (e) { }
+
+    if (rawText.length > 55) {
+      rawText = rawText.substring(0, 55) + '...';
     }
-  };
 
-  // Counter badge (e.g. 1/5)
-  if (badgeEl) {
-    badgeEl.style.display = 'inline-flex';
-    badgeEl.textContent = `${state.pinnedCurrentIndex + 1}/${msgs.length}`;
-    badgeEl.onclick = (e) => {
-      e.stopPropagation();
-      window.openPinnedMessagesListModal();
-    };
-  }
-
-  // SVG Next Chevron Button
-  if (btnNext) {
-    if (msgs.length > 1) {
-      btnNext.style.display = 'inline-flex';
-      btnNext.onclick = (e) => {
-        e.stopPropagation();
-        state.pinnedCurrentIndex = (state.pinnedCurrentIndex + 1) % msgs.length;
-        window.updatePinnedMessageBanner(channelType, targetId, msgs);
-        const nextMsg = msgs[state.pinnedCurrentIndex];
-        if (nextMsg) {
-          window.jumpToPinnedMessage(nextMsg.message_id || nextMsg.id);
-        }
-      };
-    } else {
-      btnNext.style.display = 'none';
+    // Pure WhatsApp layout: only message content text, no author name
+    if (bannerText) {
+      bannerText.innerHTML = `<span>${escapeHtml(rawText)}</span>`;
     }
-  }
 
-  // SVG List / Drawer Button
-  if (btnList) {
-    btnList.onclick = (e) => {
-      e.stopPropagation();
-      window.openPinnedMessagesListModal();
-    };
-  }
-
-  // Close/Unpin button
-  if (btnUnpin) {
-    btnUnpin.style.display = 'inline-flex';
-    btnUnpin.onclick = (e) => {
-      e.stopPropagation();
-      window.pinCurrentChatMessage(activeMsgId, 'unpin');
-    };
-  }
-};
-
-/* ==========================================================================
-   6 Collaborative Salon Modules (Tâches, Fils, Annonces, Recherche, Décisions, Caisse)
-   ========================================================================== */
-
-window.salonModulesState = {
-  tasks: [],
-  decisions: [],
-  finances: null,
-  activeThreadParentId: null,
-  activeFilter: 'all'
-};
-
-function initSalonModulesBar() {
-  const bar = document.getElementById('salon-modules-bar');
-  if (!bar) return;
-
-  const tabTasks = document.getElementById('tab-salon-tasks');
-  if (tabTasks) {
-    tabTasks.addEventListener('click', () => {
-      if (state.activeSalon) openSalonTasksModal(state.activeSalon.id);
-    });
-  }
-
-  const tabThreads = document.getElementById('tab-salon-threads');
-  if (tabThreads) {
-    tabThreads.addEventListener('click', () => {
-      if (state.activeSalon) {
-        if (typeof showToast === 'function') showToast('Cliquez sur "Discuter en fil" sous un message du salon.');
-        else alert('Cliquez sur "Discuter en fil" sous un message du salon.');
+    // Clicking anywhere on the banner jumps instantly to the currently displayed pinned message
+    const handleBannerJump = (e) => {
+      if (e.target.closest('.pinned-banner-badge') ||
+        e.target.closest('.pinned-banner-btn-icon') ||
+        e.target.closest('.pinned-banner-close')) {
+        return;
       }
-    });
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Dismiss soft keyboard immediately if active so viewport doesn't shift
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+
+      window.jumpToPinnedMessage(activeMsgId);
+    };
+
+    banner.onclick = handleBannerJump;
+    banner.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleBannerJump(e);
+      }
+    };
+
+    // Counter badge (e.g. 1/5)
+    if (badgeEl) {
+      badgeEl.style.display = 'inline-flex';
+      badgeEl.textContent = `${state.pinnedCurrentIndex + 1}/${msgs.length}`;
+      badgeEl.onclick = (e) => {
+        e.stopPropagation();
+        window.openPinnedMessagesListModal();
+      };
+    }
+
+    // SVG Next Chevron Button
+    if (btnNext) {
+      if (msgs.length > 1) {
+        btnNext.style.display = 'inline-flex';
+        btnNext.onclick = (e) => {
+          e.stopPropagation();
+          state.pinnedCurrentIndex = (state.pinnedCurrentIndex + 1) % msgs.length;
+          window.updatePinnedMessageBanner(channelType, targetId, msgs);
+          const nextMsg = msgs[state.pinnedCurrentIndex];
+          if (nextMsg) {
+            window.jumpToPinnedMessage(nextMsg.message_id || nextMsg.id);
+          }
+        };
+      } else {
+        btnNext.style.display = 'none';
+      }
+    }
+
+    // SVG List / Drawer Button
+    if (btnList) {
+      btnList.onclick = (e) => {
+        e.stopPropagation();
+        window.openPinnedMessagesListModal();
+      };
+    }
+
+    // Close/Unpin button
+    if (btnUnpin) {
+      btnUnpin.style.display = 'inline-flex';
+      btnUnpin.onclick = (e) => {
+        e.stopPropagation();
+        window.pinCurrentChatMessage(activeMsgId, 'unpin');
+      };
+    }
+  };
+
+  /* ==========================================================================
+     6 Collaborative Salon Modules (Tâches, Fils, Annonces, Recherche, Décisions, Caisse)
+     ========================================================================== */
+
+  window.salonModulesState = {
+    tasks: [],
+    decisions: [],
+    finances: null,
+    activeThreadParentId: null,
+    activeFilter: 'all'
+  };
+
+  function initSalonModulesBar() {
+    const bar = document.getElementById('salon-modules-bar');
+    if (!bar) return;
+
+    const tabTasks = document.getElementById('tab-salon-tasks');
+    if (tabTasks) {
+      tabTasks.addEventListener('click', () => {
+        if (state.activeSalon) openSalonTasksModal(state.activeSalon.id);
+      });
+    }
+
+    const tabThreads = document.getElementById('tab-salon-threads');
+    if (tabThreads) {
+      tabThreads.addEventListener('click', () => {
+        if (state.activeSalon) {
+          if (typeof showToast === 'function') showToast('Cliquez sur "Discuter en fil" sous un message du salon.');
+          else alert('Cliquez sur "Discuter en fil" sous un message du salon.');
+        }
+      });
+    }
+
+    const tabBroadcast = document.getElementById('tab-salon-broadcast');
+    if (tabBroadcast) {
+      tabBroadcast.addEventListener('click', () => {
+        if (state.activeSalon) toggleSalonBroadcastMode(state.activeSalon.id);
+      });
+    }
+
+    const tabSearch = document.getElementById('tab-salon-search');
+    if (tabSearch) {
+      tabSearch.addEventListener('click', () => {
+        if (state.activeSalon) openSalonSearchModal(state.activeSalon.id);
+      });
+    }
+
+    const tabDecisions = document.getElementById('tab-salon-decisions');
+    if (tabDecisions) {
+      tabDecisions.addEventListener('click', () => {
+        if (state.activeSalon) openSalonDecisionsModal(state.activeSalon.id);
+      });
+    }
+
+    const tabCaisse = document.getElementById('tab-salon-caisse');
+    if (tabCaisse) {
+      tabCaisse.addEventListener('click', () => {
+        if (state.activeSalon) openSalonCaisseModal(state.activeSalon.id);
+      });
+    }
   }
 
-  const tabBroadcast = document.getElementById('tab-salon-broadcast');
-  if (tabBroadcast) {
-    tabBroadcast.addEventListener('click', () => {
-      if (state.activeSalon) toggleSalonBroadcastMode(state.activeSalon.id);
-    });
+  // 1. Tâches (Tasks & Kanban)
+  async function openSalonTasksModal(salonId) {
+    if (typeof window.openModal === 'function') window.openModal('modal-salon-tasks');
+    else {
+      const m = document.getElementById('modal-salon-tasks');
+      if (m) m.style.display = 'flex';
+    }
+    populateSalonMembersDropdown('task-select-assigned');
+    try {
+      const res = await authFetch(`/api/salons/${salonId}/tasks`);
+      const data = await res.json();
+      window.salonModulesState.tasks = data.tasks || [];
+      renderKanbanBoard(window.salonModulesState.tasks);
+    } catch (err) {
+      console.error('[-] Error fetching salon tasks:', err);
+    }
   }
 
-  const tabSearch = document.getElementById('tab-salon-search');
-  if (tabSearch) {
-    tabSearch.addEventListener('click', () => {
-      if (state.activeSalon) openSalonSearchModal(state.activeSalon.id);
-    });
-  }
+  function renderKanbanBoard(tasks) {
+    const todoList = document.getElementById('list-kanban-todo');
+    const inProgressList = document.getElementById('list-kanban-in_progress');
+    const doneList = document.getElementById('list-kanban-done');
+    if (!todoList || !inProgressList || !doneList) return;
 
-  const tabDecisions = document.getElementById('tab-salon-decisions');
-  if (tabDecisions) {
-    tabDecisions.addEventListener('click', () => {
-      if (state.activeSalon) openSalonDecisionsModal(state.activeSalon.id);
-    });
-  }
+    const todo = tasks.filter(t => t.status === 'todo');
+    const inProgress = tasks.filter(t => t.status === 'in_progress');
+    const done = tasks.filter(t => t.status === 'done');
 
-  const tabCaisse = document.getElementById('tab-salon-caisse');
-  if (tabCaisse) {
-    tabCaisse.addEventListener('click', () => {
-      if (state.activeSalon) openSalonCaisseModal(state.activeSalon.id);
-    });
-  }
-}
+    document.getElementById('count-kanban-todo').textContent = todo.length;
+    document.getElementById('count-kanban-in_progress').textContent = inProgress.length;
+    document.getElementById('count-kanban-done').textContent = done.length;
 
-// 1. Tâches (Tasks & Kanban)
-async function openSalonTasksModal(salonId) {
-  if (typeof window.openModal === 'function') window.openModal('modal-salon-tasks');
-  else {
-    const m = document.getElementById('modal-salon-tasks');
-    if (m) m.style.display = 'flex';
-  }
-  populateSalonMembersDropdown('task-select-assigned');
-  try {
-    const res = await authFetch(`/api/salons/${salonId}/tasks`);
-    const data = await res.json();
-    window.salonModulesState.tasks = data.tasks || [];
-    renderKanbanBoard(window.salonModulesState.tasks);
-  } catch (err) {
-    console.error('[-] Error fetching salon tasks:', err);
-  }
-}
+    const isAdmin = isCurrentActiveSalonAdmin();
+    const currentUserId = state.user ? String(state.user.id) : '';
 
-function renderKanbanBoard(tasks) {
-  const todoList = document.getElementById('list-kanban-todo');
-  const inProgressList = document.getElementById('list-kanban-in_progress');
-  const doneList = document.getElementById('list-kanban-done');
-  if (!todoList || !inProgressList || !doneList) return;
-
-  const todo = tasks.filter(t => t.status === 'todo');
-  const inProgress = tasks.filter(t => t.status === 'in_progress');
-  const done = tasks.filter(t => t.status === 'done');
-
-  document.getElementById('count-kanban-todo').textContent = todo.length;
-  document.getElementById('count-kanban-in_progress').textContent = inProgress.length;
-  document.getElementById('count-kanban-done').textContent = done.length;
-
-  const renderCards = (items, currentStatus) => {
-    if (items.length === 0) return '<div style="font-size:0.75rem; color:var(--text-muted); text-align:center; padding:1rem;">Aucune tâche</div>';
-    return items.map(t => `
+    const renderCards = (items, currentStatus) => {
+      if (items.length === 0) return '<div style="font-size:0.75rem; color:var(--text-muted); text-align:center; padding:1rem;">Aucune tâche</div>';
+      return items.map(t => {
+        const canDelete = isAdmin || (t.created_by && String(t.created_by) === currentUserId);
+        const canMove = isAdmin || !t.assigned_to || String(t.assigned_to) === currentUserId || (t.created_by && String(t.created_by) === currentUserId);
+        return `
       <div class="kanban-card">
         <span class="kanban-card-title">${escapeHtml(t.title)}</span>
         ${t.description ? `<span style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(t.description)}</span>` : ''}
@@ -14770,83 +15029,105 @@ function renderKanbanBoard(tasks) {
           ${t.due_date ? `<span>Échéance: ${new Date(t.due_date).toLocaleDateString()}</span>` : ''}
         </div>
         <div class="kanban-card-actions">
-          ${currentStatus !== 'todo' ? `<button type="button" class="btn-kanban-move btn-move-todo" onclick="moveSalonTask('${t.id}', 'todo')">À faire</button>` : ''}
-          ${currentStatus !== 'in_progress' ? `<button type="button" class="btn-kanban-move btn-move-in_progress" onclick="moveSalonTask('${t.id}', 'in_progress')">En cours</button>` : ''}
-          ${currentStatus !== 'done' ? `<button type="button" class="btn-kanban-move btn-move-done" onclick="moveSalonTask('${t.id}', 'done')">Terminé</button>` : ''}
-          <button type="button" class="btn-kanban-move" style="color:#f43f5e;" onclick="deleteSalonTask('${t.id}')">Supprimer</button>
+          ${canMove && currentStatus !== 'todo' ? `<button type="button" class="btn-kanban-move btn-move-todo" onclick="moveSalonTask('${t.id}', 'todo')">À faire</button>` : ''}
+          ${canMove && currentStatus !== 'in_progress' ? `<button type="button" class="btn-kanban-move btn-move-in_progress" onclick="moveSalonTask('${t.id}', 'in_progress')">En cours</button>` : ''}
+          ${canMove && currentStatus !== 'done' ? `<button type="button" class="btn-kanban-move btn-move-done" onclick="moveSalonTask('${t.id}', 'done')">Terminé</button>` : ''}
+          ${canDelete ? `<button type="button" class="btn-kanban-move" style="color:#f43f5e;" onclick="deleteSalonTask('${t.id}')">Supprimer</button>` : ''}
         </div>
       </div>
-    `).join('');
+    `;
+      }).join('');
+    };
+
+    todoList.innerHTML = renderCards(todo, 'todo');
+    inProgressList.innerHTML = renderCards(inProgress, 'in_progress');
+    doneList.innerHTML = renderCards(done, 'done');
+  }
+
+  window.moveSalonTask = async function (taskId, newStatus) {
+    if (!state.activeSalon) return;
+    try {
+      const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks/${taskId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+      const data = await res.json();
+      if (data.error) {
+        if (typeof showToast === 'function') showToast(data.error);
+        return;
+      }
+      if (data.tasks) {
+        window.salonModulesState.tasks = data.tasks;
+        renderKanbanBoard(data.tasks);
+      }
+    } catch (err) {
+      console.error('[-] Error moving task:', err);
+    }
   };
 
-  todoList.innerHTML = renderCards(todo, 'todo');
-  inProgressList.innerHTML = renderCards(inProgress, 'in_progress');
-  doneList.innerHTML = renderCards(done, 'done');
-}
-
-window.moveSalonTask = async function (taskId, newStatus) {
-  if (!state.activeSalon) return;
-  try {
-    const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks/${taskId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus })
-    });
-    const data = await res.json();
-    if (data.tasks) {
-      window.salonModulesState.tasks = data.tasks;
-      renderKanbanBoard(data.tasks);
+  window.deleteSalonTask = async function (taskId) {
+    if (!state.activeSalon) return;
+    try {
+      const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks/${taskId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.error) {
+        if (typeof showToast === 'function') showToast(data.error);
+        return;
+      }
+      if (data.tasks) {
+        window.salonModulesState.tasks = data.tasks;
+        renderKanbanBoard(data.tasks);
+      }
+    } catch (err) {
+      console.error('[-] Error deleting task:', err);
     }
-  } catch (err) {
-    console.error('[-] Error moving task:', err);
-  }
-};
+  };
 
-window.deleteSalonTask = async function (taskId) {
-  if (!state.activeSalon) return;
-  try {
-    const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks/${taskId}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (data.tasks) {
-      window.salonModulesState.tasks = data.tasks;
-      renderKanbanBoard(data.tasks);
+  // 2. Fils (Threads)
+  window.closeDrawer = function (drawerId) {
+    const drawer = document.getElementById(drawerId);
+    if (drawer) drawer.style.display = 'none';
+  };
+
+  window.openSalonThreadDrawer = async function (messageId, parentText, senderName) {
+    window.salonModulesState.activeThreadParentId = messageId;
+    const drawer = document.getElementById('drawer-salon-threads');
+    if (drawer) {
+      drawer.style.display = 'flex';
+      if (!drawer._backdropBound) {
+        drawer._backdropBound = true;
+        drawer.addEventListener('click', (e) => {
+          if (e.target === drawer) window.closeDrawer('drawer-salon-threads');
+        });
+      }
     }
-  } catch (err) {
-    console.error('[-] Error deleting task:', err);
-  }
-};
 
-// 2. Fils (Threads)
-window.openSalonThreadDrawer = async function (messageId, parentText, senderName) {
-  window.salonModulesState.activeThreadParentId = messageId;
-  const drawer = document.getElementById('drawer-salon-threads');
-  if (drawer) drawer.style.display = 'flex';
-
-  const parentCard = document.getElementById('thread-parent-message');
-  if (parentCard) {
-    parentCard.innerHTML = `
+    const parentCard = document.getElementById('thread-parent-message');
+    if (parentCard) {
+      parentCard.innerHTML = `
       <div style="font-size:0.75rem; font-weight:700; color:var(--emerald-light); margin-bottom:2px;">${escapeHtml(senderName || 'Membre')}</div>
       <div style="font-size:0.85rem; color:var(--text-main);">${escapeHtml(parentText || 'Message')}</div>
     `;
-  }
+    }
 
-  try {
-    const res = await authFetch(`/api/salons/${state.activeSalon.id}/threads/${messageId}`);
-    const data = await res.json();
-    renderThreadReplies(data.messages || []);
-  } catch (err) {
-    console.error('[-] Error loading thread messages:', err);
-  }
-};
+    try {
+      const res = await authFetch(`/api/salons/${state.activeSalon.id}/threads/${messageId}`);
+      const data = await res.json();
+      renderThreadReplies(data.messages || []);
+    } catch (err) {
+      console.error('[-] Error loading thread messages:', err);
+    }
+  };
 
-function renderThreadReplies(messages) {
-  const feed = document.getElementById('thread-replies-feed');
-  if (!feed) return;
-  if (messages.length === 0) {
-    feed.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:2rem;">Aucune réponse dans ce fil pour le moment.</div>';
-    return;
-  }
-  feed.innerHTML = messages.map(m => `
+  function renderThreadReplies(messages) {
+    const feed = document.getElementById('thread-replies-feed');
+    if (!feed) return;
+    if (messages.length === 0) {
+      feed.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:2rem;">Aucune réponse dans ce fil pour le moment.</div>';
+      return;
+    }
+    feed.innerHTML = messages.map(m => `
     <div class="thread-reply-card">
       <div style="display:flex; justify-content:space-between; font-size:0.74rem; margin-bottom:2px;">
         <span style="font-weight:700; color:var(--text-main);">${escapeHtml(m.sender_name)}</span>
@@ -14855,89 +15136,94 @@ function renderThreadReplies(messages) {
       <div style="font-size:0.84rem; color:var(--text-main);">${escapeHtml(m.content)}</div>
     </div>
   `).join('');
-}
-
-function updateSalonBroadcastComposerState(isBroadcastOnly, isUserAdmin) {
-  const composer = document.getElementById('chat-input-area');
-  const lockedBanner = document.getElementById('broadcast-locked-banner');
-
-  if (isBroadcastOnly && !isUserAdmin) {
-    if (composer) composer.style.display = 'none';
-    if (lockedBanner) lockedBanner.style.display = 'flex';
-  } else {
-    if (lockedBanner) lockedBanner.style.display = 'none';
-    if (composer && state.activeSalon) composer.style.display = 'block';
   }
-}
 
-// 3. Annonces (Broadcast Mode Toggle)
-async function toggleSalonBroadcastMode(salonId) {
-  if (!state.activeSalon) return;
-  const currentBroadcast = Boolean(state.activeSalon.broadcast_only);
-  const newBroadcast = !currentBroadcast;
-  const confirmMsg = newBroadcast
-    ? 'Activer le mode Annonces ? Seuls les administrateurs pourront publier dans ce salon.'
-    : 'Désactiver le mode Annonces ? Tous les membres pourront à nouveau publier.';
+  function updateSalonBroadcastComposerState(isBroadcastOnly, isUserAdmin) {
+    const composer = document.getElementById('chat-input-area');
+    const lockedBanner = document.getElementById('broadcast-locked-banner');
 
-  if (!confirm(confirmMsg)) return;
-
-  try {
-    const res = await authFetch(`/api/salons/${salonId}/broadcast`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ broadcastOnly: newBroadcast })
-    });
-    const data = await res.json();
-    if (data.error) {
-      if (typeof showToast === 'function') showToast(data.error);
-      else alert(data.error);
+    if (isBroadcastOnly && !isUserAdmin) {
+      if (composer) composer.style.display = 'none';
+      if (lockedBanner) lockedBanner.style.display = 'flex';
     } else {
-      state.activeSalon.broadcast_only = data.broadcastOnly ? 1 : 0;
-      const isSalonAdmin = (state.activeSalon.created_by === (state.user ? state.user.id : '')) || (state.user && state.user.role === 'admin');
-      updateSalonBroadcastComposerState(Boolean(data.broadcastOnly), isSalonAdmin);
-      if (typeof showToast === 'function') showToast(data.broadcastOnly ? 'Mode Annonces activé' : 'Mode Annonces désactivé');
+      if (lockedBanner) lockedBanner.style.display = 'none';
+      if (composer && state.activeSalon) composer.style.display = 'block';
     }
-  } catch (err) {
-    console.error('[-] Error toggling broadcast mode:', err);
-  }
-}
-
-function isCurrentActiveSalonAdmin() {
-  if (!state.user || !state.activeSalon) return false;
-
-  // 1. Is user creator of the salon?
-  if (state.activeSalon.created_by && String(state.activeSalon.created_by) === String(state.user.id)) {
-    return true;
   }
 
-  // 2. Is user global superadmin?
-  if (state.user.role === 'superadmin') {
-    return true;
+  // 3. Annonces (Broadcast Mode Toggle)
+  async function toggleSalonBroadcastMode(salonId) {
+    if (!state.activeSalon) return;
+    const currentBroadcast = Boolean(state.activeSalon.broadcast_only);
+    const newBroadcast = !currentBroadcast;
+    const confirmMsg = newBroadcast
+      ? 'Activer le mode Annonces ? Seuls les administrateurs pourront publier dans ce salon.'
+      : 'Désactiver le mode Annonces ? Tous les membres pourront à nouveau publier.';
+
+    if (!confirm(confirmMsg)) return;
+
+    try {
+      const res = await authFetch(`/api/salons/${salonId}/broadcast`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ broadcastOnly: newBroadcast })
+      });
+      const data = await res.json();
+      if (data.error) {
+        if (typeof showToast === 'function') showToast(data.error);
+        else alert(data.error);
+      } else {
+        state.activeSalon.broadcast_only = data.broadcastOnly ? 1 : 0;
+        const isSalonAdmin = isCurrentActiveSalonAdmin();
+        updateSalonBroadcastComposerState(Boolean(data.broadcastOnly), isSalonAdmin);
+        if (typeof showToast === 'function') showToast(data.broadcastOnly ? 'Mode Annonces activé' : 'Mode Annonces désactivé');
+      }
+    } catch (err) {
+      console.error('[-] Error toggling broadcast mode:', err);
+    }
   }
 
-  // 3. Is user an admin in salon_members list?
-  if (state.activeSalonMembers && Array.isArray(state.activeSalonMembers)) {
-    const me = state.activeSalonMembers.find(m => String(m.id) === String(state.user.id));
-    if (me && (me.role === 'admin' || me.salon_role === 'admin' || me.role === 'creator')) {
+  function isCurrentActiveSalonAdmin() {
+    if (!state.user || !state.activeSalon) return false;
+
+    // 1. Is user creator of the salon?
+    if (state.activeSalon.created_by && String(state.activeSalon.created_by) === String(state.user.id)) {
       return true;
     }
+
+    // 2. Is user global admin or superadmin?
+    if (state.user.role === 'superadmin' || state.user.role === 'admin') {
+      return true;
+    }
+
+    // 3. Does activeSalon carry my_role?
+    if (state.activeSalon.my_role === 'admin' || state.activeSalon.my_role === 'creator') {
+      return true;
+    }
+
+    // 4. Is user an admin in salon_members list?
+    if (state.activeSalonMembers && Array.isArray(state.activeSalonMembers)) {
+      const me = state.activeSalonMembers.find(m => String(m.id) === String(state.user.id));
+      if (me && (me.role === 'admin' || me.salon_role === 'admin' || me.role === 'creator' || me.salon_role === 'creator')) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
-  return false;
-}
+  function populateDecisionMembersPicker() {
+    const container = document.getElementById('decision-members-chips');
+    if (!container) return;
 
-function populateDecisionMembersPicker() {
-  const container = document.getElementById('decision-members-chips');
-  if (!container) return;
+    if (!state.activeSalonMembers || state.activeSalonMembers.length === 0) {
+      container.innerHTML = '<span style="color:var(--text-muted); font-size:0.75rem;">Aucun membre dans le salon</span>';
+      return;
+    }
 
-  if (!state.activeSalonMembers || state.activeSalonMembers.length === 0) {
-    container.innerHTML = '<span style="color:var(--text-muted); font-size:0.75rem;">Aucun membre dans le salon</span>';
-    return;
-  }
-
-  container.innerHTML = state.activeSalonMembers.map(m => {
-    const name = escapeHtml(m.display_name || m.username);
-    return `
+    container.innerHTML = state.activeSalonMembers.map(m => {
+      const name = escapeHtml(m.display_name || m.username);
+      return `
       <div class="member-select-chip" data-user-id="${m.id}" onclick="this.classList.toggle('selected')">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="chip-check-icon">
           <polyline points="20 6 9 17 4 12"></polyline>
@@ -14945,111 +15231,111 @@ function populateDecisionMembersPicker() {
         <span>${name}</span>
       </div>
     `;
-  }).join('');
-}
-
-// 5. Décisions (Decision Log)
-async function openSalonDecisionsModal(salonId) {
-  if (typeof window.openModal === 'function') window.openModal('modal-salon-decisions');
-  else {
-    const m = document.getElementById('modal-salon-decisions');
-    if (m) m.style.display = 'flex';
+    }).join('');
   }
 
-  // Hide form by default immediately
-  const decisionForm = document.getElementById('form-create-salon-decision');
-  if (decisionForm) decisionForm.style.display = 'none';
+  // 5. Décisions (Decision Log)
+  async function openSalonDecisionsModal(salonId) {
+    if (typeof window.openModal === 'function') window.openModal('modal-salon-decisions');
+    else {
+      const m = document.getElementById('modal-salon-decisions');
+      if (m) m.style.display = 'flex';
+    }
 
-  // Ensure active salon members are loaded
-  try {
-    if (!state.activeSalonMembers || state.activeSalonMembers.length === 0) {
-      const memRes = await authFetch(`/api/salons/${salonId}/members`);
-      if (memRes.ok) {
-        const memData = await memRes.json();
-        state.activeSalonMembers = memData.members || [];
+    // Hide form by default immediately
+    const decisionForm = document.getElementById('form-create-salon-decision');
+    if (decisionForm) decisionForm.style.display = 'none';
+
+    // Ensure active salon members are loaded
+    try {
+      if (!state.activeSalonMembers || state.activeSalonMembers.length === 0) {
+        const memRes = await authFetch(`/api/salons/${salonId}/members`);
+        if (memRes.ok) {
+          const memData = await memRes.json();
+          state.activeSalonMembers = memData.members || [];
+        }
+      }
+    } catch (e) { }
+
+    populateDecisionMembersPicker();
+    const monthFilter = document.getElementById('decision-filter-month');
+    const yearFilter = document.getElementById('decision-filter-year');
+    if (monthFilter) monthFilter.value = '';
+    if (yearFilter) yearFilter.value = '';
+
+    // Check admin status strictly
+    const isUserAdmin = isCurrentActiveSalonAdmin();
+    if (decisionForm) {
+      if (isUserAdmin) {
+        decisionForm.classList.add('active-admin-form');
+        decisionForm.style.display = 'flex';
+      } else {
+        decisionForm.classList.remove('active-admin-form');
+        decisionForm.style.display = 'none';
       }
     }
-  } catch (e) { }
 
-  populateDecisionMembersPicker();
-  const monthFilter = document.getElementById('decision-filter-month');
-  const yearFilter = document.getElementById('decision-filter-year');
-  if (monthFilter) monthFilter.value = '';
-  if (yearFilter) yearFilter.value = '';
-
-  // Check admin status strictly
-  const isUserAdmin = isCurrentActiveSalonAdmin();
-  if (decisionForm) {
-    if (isUserAdmin) {
-      decisionForm.classList.add('active-admin-form');
-      decisionForm.style.display = 'flex';
-    } else {
-      decisionForm.classList.remove('active-admin-form');
-      decisionForm.style.display = 'none';
+    try {
+      const res = await authFetch(`/api/salons/${salonId}/decisions`);
+      const data = await res.json();
+      window.salonModulesState.decisions = data.decisions || [];
+      renderDecisions(window.salonModulesState.decisions);
+    } catch (err) {
+      console.error('[-] Error fetching decisions:', err);
     }
   }
 
-  try {
-    const res = await authFetch(`/api/salons/${salonId}/decisions`);
-    const data = await res.json();
-    window.salonModulesState.decisions = data.decisions || [];
-    renderDecisions(window.salonModulesState.decisions);
-  } catch (err) {
-    console.error('[-] Error fetching decisions:', err);
-  }
-}
+  function applyDecisionFilters() {
+    const month = document.getElementById('decision-filter-month')?.value || '';
+    const year = document.getElementById('decision-filter-year')?.value || '';
+    const allDecisions = window.salonModulesState.decisions || [];
 
-function applyDecisionFilters() {
-  const month = document.getElementById('decision-filter-month')?.value || '';
-  const year = document.getElementById('decision-filter-year')?.value || '';
-  const allDecisions = window.salonModulesState.decisions || [];
+    let filtered = allDecisions.filter(d => {
+      if (!d.created_at) return true;
+      const dateObj = new Date(d.created_at);
+      if (isNaN(dateObj.getTime())) return true;
 
-  let filtered = allDecisions.filter(d => {
-    if (!d.created_at) return true;
-    const dateObj = new Date(d.created_at);
-    if (isNaN(dateObj.getTime())) return true;
-
-    if (year && String(dateObj.getFullYear()) !== String(year)) return false;
-    if (month) {
-      const mStr = String(dateObj.getMonth() + 1).padStart(2, '0');
-      if (mStr !== month) return false;
-    }
-    return true;
-  });
-
-  renderDecisions(filtered);
-}
-
-async function deleteSalonDecision(decisionId) {
-  if (!state.activeSalon) return;
-  if (!confirm('Voulez-vous vraiment supprimer cette décision du registre ?')) return;
-
-  try {
-    const res = await authFetch(`/api/salons/${state.activeSalon.id}/decisions/${decisionId}`, {
-      method: 'DELETE'
+      if (year && String(dateObj.getFullYear()) !== String(year)) return false;
+      if (month) {
+        const mStr = String(dateObj.getMonth() + 1).padStart(2, '0');
+        if (mStr !== month) return false;
+      }
+      return true;
     });
-    const data = await res.json();
-    if (data.decisions) {
-      window.salonModulesState.decisions = data.decisions;
-      applyDecisionFilters();
-      if (typeof showToast === 'function') showToast('Décision supprimée du registre');
+
+    renderDecisions(filtered);
+  }
+
+  async function deleteSalonDecision(decisionId) {
+    if (!state.activeSalon) return;
+    if (!confirm('Voulez-vous vraiment supprimer cette décision du registre ?')) return;
+
+    try {
+      const res = await authFetch(`/api/salons/${state.activeSalon.id}/decisions/${decisionId}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.decisions) {
+        window.salonModulesState.decisions = data.decisions;
+        applyDecisionFilters();
+        if (typeof showToast === 'function') showToast('Décision supprimée du registre');
+      }
+    } catch (err) {
+      console.error('[-] Error deleting decision:', err);
     }
-  } catch (err) {
-    console.error('[-] Error deleting decision:', err);
-  }
-}
-
-function renderDecisions(decisions) {
-  const container = document.getElementById('list-salon-decisions');
-  if (!container) return;
-  if (!Array.isArray(decisions) || decisions.length === 0) {
-    container.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:2rem;">Aucune décision actée pour ce filtre.</div>';
-    return;
   }
 
-  const isUserAdmin = isCurrentActiveSalonAdmin();
+  function renderDecisions(decisions) {
+    const container = document.getElementById('list-salon-decisions');
+    if (!container) return;
+    if (!Array.isArray(decisions) || decisions.length === 0) {
+      container.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:2rem;">Aucune décision actée pour ce filtre.</div>';
+      return;
+    }
 
-  container.innerHTML = decisions.map(d => `
+    const isUserAdmin = isCurrentActiveSalonAdmin();
+
+    container.innerHTML = decisions.map(d => `
     <div class="decision-card">
       <div class="decision-header">
         <span class="decision-title">${escapeHtml(d.title)}</span>
@@ -15073,104 +15359,104 @@ function renderDecisions(decisions) {
       ` : ''}
     </div>
   `).join('');
-}
-
-// 6. Caisse (Finances & Mobile Money Ledger)
-async function openSalonCaisseModal(salonId) {
-  if (typeof window.openModal === 'function') window.openModal('modal-salon-caisse');
-  else {
-    const m = document.getElementById('modal-salon-caisse');
-    if (m) m.style.display = 'flex';
   }
 
-  // Hide form and target edit box by default immediately
-  const txForm = document.getElementById('form-create-salon-transaction');
-  const btnEditTarget = document.getElementById('btn-edit-caisse-target');
-  const targetEditBox = document.getElementById('caisse-target-edit-box');
-  if (txForm) {
-    txForm.classList.remove('active-admin-form');
-    txForm.style.display = 'none';
-  }
-  if (btnEditTarget) btnEditTarget.style.display = 'none';
-  if (targetEditBox) targetEditBox.style.display = 'none';
-
-  // Ensure active salon members are loaded
-  try {
-    if (!state.activeSalonMembers || state.activeSalonMembers.length === 0) {
-      const memRes = await authFetch(`/api/salons/${salonId}/members`);
-      if (memRes.ok) {
-        const memData = await memRes.json();
-        state.activeSalonMembers = memData.members || [];
-      }
+  // 6. Caisse (Finances & Mobile Money Ledger)
+  async function openSalonCaisseModal(salonId) {
+    if (typeof window.openModal === 'function') window.openModal('modal-salon-caisse');
+    else {
+      const m = document.getElementById('modal-salon-caisse');
+      if (m) m.style.display = 'flex';
     }
-  } catch (e) { }
 
-  populateSalonMembersDropdown('tx-select-member');
-
-  // Check admin status strictly
-  const isUserAdmin = isCurrentActiveSalonAdmin();
-  if (txForm) {
-    if (isUserAdmin) {
-      txForm.classList.add('active-admin-form');
-      txForm.style.display = 'flex';
-    } else {
+    // Hide form and target edit box by default immediately
+    const txForm = document.getElementById('form-create-salon-transaction');
+    const btnEditTarget = document.getElementById('btn-edit-caisse-target');
+    const targetEditBox = document.getElementById('caisse-target-edit-box');
+    if (txForm) {
       txForm.classList.remove('active-admin-form');
       txForm.style.display = 'none';
     }
-  }
-  if (btnEditTarget) {
-    btnEditTarget.style.display = isUserAdmin ? 'inline-flex' : 'none';
-  }
+    if (btnEditTarget) btnEditTarget.style.display = 'none';
+    if (targetEditBox) targetEditBox.style.display = 'none';
 
-  try {
-    const res = await authFetch(`/api/salons/${salonId}/finances`);
-    const data = await res.json();
-    window.salonModulesState.finances = data.finances;
-    renderCaisse(data.finances);
-  } catch (err) {
-    console.error('[-] Error fetching finances:', err);
-  }
-}
+    // Ensure active salon members are loaded
+    try {
+      if (!state.activeSalonMembers || state.activeSalonMembers.length === 0) {
+        const memRes = await authFetch(`/api/salons/${salonId}/members`);
+        if (memRes.ok) {
+          const memData = await memRes.json();
+          state.activeSalonMembers = memData.members || [];
+        }
+      }
+    } catch (e) { }
 
-function renderCaisse(finances) {
-  if (!finances) return;
-  const balance = finances.balance || 0;
-  const contributions = finances.total_contributions || 0;
-  const expenses = finances.total_expenses || 0;
-  const target = finances.target_amount || 0;
-  const isUserAdmin = isCurrentActiveSalonAdmin();
+    populateSalonMembersDropdown('tx-select-member');
 
-  document.getElementById('caisse-stat-balance').textContent = balance.toLocaleString() + ' FCFA';
-  document.getElementById('caisse-stat-contributions').textContent = contributions.toLocaleString() + ' FCFA';
-  document.getElementById('caisse-stat-expenses').textContent = expenses.toLocaleString() + ' FCFA';
+    // Check admin status strictly
+    const isUserAdmin = isCurrentActiveSalonAdmin();
+    if (txForm) {
+      if (isUserAdmin) {
+        txForm.classList.add('active-admin-form');
+        txForm.style.display = 'flex';
+      } else {
+        txForm.classList.remove('active-admin-form');
+        txForm.style.display = 'none';
+      }
+    }
+    if (btnEditTarget) {
+      btnEditTarget.style.display = isUserAdmin ? 'inline-flex' : 'none';
+    }
 
-  const targetEl = document.getElementById('caisse-stat-target');
-  const pctEl = document.getElementById('caisse-progress-pct');
-  const fill = document.getElementById('caisse-progress-fill');
-
-  if (target > 0) {
-    const pct = Math.min(Math.round((contributions / target) * 100), 100);
-    if (targetEl) targetEl.textContent = target.toLocaleString() + ' FCFA';
-    if (pctEl) pctEl.textContent = `${pct}% (${contributions.toLocaleString()} / ${target.toLocaleString()} FCFA)`;
-    if (fill) fill.style.width = `${pct}%`;
-  } else {
-    if (targetEl) targetEl.textContent = 'Non défini';
-    if (pctEl) pctEl.textContent = '0% (Aucun objectif fixé)';
-    if (fill) fill.style.width = '0%';
-  }
-
-  const list = document.getElementById('list-salon-transactions');
-  if (!list) return;
-  const txs = finances.transactions || [];
-  if (txs.length === 0) {
-    list.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:1.5rem;">Aucune transaction enregistrée.</div>';
-    return;
+    try {
+      const res = await authFetch(`/api/salons/${salonId}/finances`);
+      const data = await res.json();
+      window.salonModulesState.finances = data.finances;
+      renderCaisse(data.finances);
+    } catch (err) {
+      console.error('[-] Error fetching finances:', err);
+    }
   }
 
-  list.innerHTML = txs.map(t => {
-    const isPlus = t.type === 'contribution';
-    const catClass = 'badge-' + (t.category || 'autre').toLowerCase();
-    const deleteBtnHtml = isUserAdmin ? `
+  function renderCaisse(finances) {
+    if (!finances) return;
+    const balance = finances.balance || 0;
+    const contributions = finances.total_contributions || 0;
+    const expenses = finances.total_expenses || 0;
+    const target = finances.target_amount || 0;
+    const isUserAdmin = isCurrentActiveSalonAdmin();
+
+    document.getElementById('caisse-stat-balance').textContent = balance.toLocaleString() + ' FCFA';
+    document.getElementById('caisse-stat-contributions').textContent = contributions.toLocaleString() + ' FCFA';
+    document.getElementById('caisse-stat-expenses').textContent = expenses.toLocaleString() + ' FCFA';
+
+    const targetEl = document.getElementById('caisse-stat-target');
+    const pctEl = document.getElementById('caisse-progress-pct');
+    const fill = document.getElementById('caisse-progress-fill');
+
+    if (target > 0) {
+      const pct = Math.min(Math.round((contributions / target) * 100), 100);
+      if (targetEl) targetEl.textContent = target.toLocaleString() + ' FCFA';
+      if (pctEl) pctEl.textContent = `${pct}% (${contributions.toLocaleString()} / ${target.toLocaleString()} FCFA)`;
+      if (fill) fill.style.width = `${pct}%`;
+    } else {
+      if (targetEl) targetEl.textContent = 'Non défini';
+      if (pctEl) pctEl.textContent = '0% (Aucun objectif fixé)';
+      if (fill) fill.style.width = '0%';
+    }
+
+    const list = document.getElementById('list-salon-transactions');
+    if (!list) return;
+    const txs = finances.transactions || [];
+    if (txs.length === 0) {
+      list.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:1.5rem;">Aucune transaction enregistrée.</div>';
+      return;
+    }
+
+    list.innerHTML = txs.map(t => {
+      const isPlus = t.type === 'contribution';
+      const catClass = 'badge-' + (t.category || 'autre').toLowerCase();
+      const deleteBtnHtml = isUserAdmin ? `
       <button type="button" class="btn-delete-decision" onclick="deleteSalonTransaction('${t.id}')" title="Supprimer cette transaction">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"></polyline>
@@ -15179,7 +15465,7 @@ function renderCaisse(finances) {
       </button>
     ` : '';
 
-    return `
+      return `
       <div class="caisse-tx-item">
         <div style="display:flex; align-items:center; gap:0.6rem;">
           <span class="tx-badge ${catClass}">${escapeHtml(t.category)}</span>
@@ -15194,90 +15480,107 @@ function renderCaisse(finances) {
         </div>
       </div>
     `;
-  }).join('');
-}
+    }).join('');
+  }
 
-async function deleteSalonTransaction(txId) {
-  if (!state.activeSalon) return;
-  if (!confirm('Voulez-vous vraiment supprimer cette transaction ?')) return;
+  async function deleteSalonTransaction(txId) {
+    if (!state.activeSalon) return;
+    if (!confirm('Voulez-vous vraiment supprimer cette transaction ?')) return;
 
-  try {
-    const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/transactions/${txId}`, {
-      method: 'DELETE'
-    });
-    const data = await res.json();
-    if (data.finances) {
-      window.salonModulesState.finances = data.finances;
-      renderCaisse(data.finances);
-      if (typeof showToast === 'function') showToast('Transaction supprimée');
+    try {
+      const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/transactions/${txId}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.finances) {
+        window.salonModulesState.finances = data.finances;
+        renderCaisse(data.finances);
+        if (typeof showToast === 'function') showToast('Transaction supprimée');
+      }
+    } catch (err) {
+      console.error('[-] Error deleting transaction:', err);
     }
-  } catch (err) {
-    console.error('[-] Error deleting transaction:', err);
   }
-}
 
 
-// 4. Recherche & Filtres
-function openSalonSearchModal(salonId) {
-  if (typeof window.openModal === 'function') window.openModal('modal-salon-search');
-  else {
-    const m = document.getElementById('modal-salon-search');
-    if (m) m.style.display = 'flex';
-  }
-  const input = document.getElementById('salon-search-keyword');
-  if (input) {
-    input.value = '';
-    input.focus();
-  }
-  window.salonModulesState.activeFilter = 'all';
-  document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
-  const firstChip = document.querySelector('.filter-chip[data-filter="all"]');
-  if (firstChip) firstChip.classList.add('active');
-  renderSearchResults('', 'all');
-}
+  // 4. Recherche & Filtres
+  async function openSalonSearchModal(salonId) {
+    if (typeof window.openModal === 'function') window.openModal('modal-salon-search');
+    else {
+      const m = document.getElementById('modal-salon-search');
+      if (m) m.style.display = 'flex';
+    }
+    const input = document.getElementById('salon-search-keyword');
+    if (input) {
+      input.value = '';
+      input.focus();
+    }
+    window.salonModulesState.activeFilter = 'all';
+    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    const firstChip = document.querySelector('.filter-chip[data-filter="all"]');
+    if (firstChip) firstChip.classList.add('active');
 
-function renderSearchResults(query, filterType) {
-  const container = document.getElementById('list-salon-search-results');
-  if (!container || !state.activeSalon) return;
+    renderSearchResults('', 'all');
 
-  const msgs = state.salonMessages[state.activeSalon.id] || [];
-  let filtered = msgs.filter(m => {
-    let parsed = m.content;
-    if (typeof parsed === 'string') {
-      const trimmed = parsed.trim();
-      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-        try { parsed = JSON.parse(trimmed); } catch (e) { }
+    if (salonId) {
+      try {
+        const res = await authFetch(`/api/salons/${salonId}/messages?limit=300`);
+        if (res.ok) {
+          const data = await res.json();
+          window.salonModulesState.searchPool = Array.isArray(data.messages) ? data.messages : [];
+          const currentQ = document.getElementById('salon-search-keyword')?.value || '';
+          renderSearchResults(currentQ, window.salonModulesState.activeFilter || 'all');
+        }
+      } catch (e) {
+        console.error('[-] Error loading full salon search history:', e);
       }
     }
-
-    const cleanText = getCleanMessageDisplayText(m.content);
-    if (!cleanText) return false;
-
-    if (query && !cleanText.toLowerCase().includes(query.toLowerCase())) return false;
-
-    if (filterType === 'all') return true;
-
-    if (typeof parsed === 'object' && parsed !== null) {
-      const type = parsed.type || 'text';
-      if (filterType === 'image' && type === 'image') return true;
-      if (filterType === 'video' && type === 'video') return true;
-      if (filterType === 'audio' && type === 'audio') return true;
-      if (filterType === 'file' && (type === 'file' || type === 'pdf')) return true;
-      if (filterType === 'text' && (type === 'text' || (!type && parsed.text))) return true;
-      return false;
-    }
-    return filterType === 'text';
-  });
-
-  if (filtered.length === 0) {
-    container.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:2rem;">Aucun résultat correspondant.</div>';
-    return;
   }
 
-  container.innerHTML = filtered.slice(0, 50).map(m => {
-    const cleanText = getCleanMessageDisplayText(m.content);
-    const dateStr = new Date(m.timestamp || m.created_at).toLocaleDateString();
-    return `
+  function renderSearchResults(query, filterType) {
+    const container = document.getElementById('list-salon-search-results');
+    if (!container || !state.activeSalon) return;
+
+    const msgs = (window.salonModulesState.searchPool && window.salonModulesState.searchPool.length > 0)
+      ? window.salonModulesState.searchPool
+      : (state.salonMessages[state.activeSalon.id] || []);
+    let filtered = msgs.filter(m => {
+      let parsed = m.content;
+      if (typeof parsed === 'string') {
+        const trimmed = parsed.trim();
+        if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+          try { parsed = JSON.parse(trimmed); } catch (e) { }
+        }
+      }
+
+      const cleanText = getCleanMessageDisplayText(m.content);
+      if (!cleanText) return false;
+
+      if (query && !cleanText.toLowerCase().includes(query.toLowerCase())) return false;
+
+      if (filterType === 'all') return true;
+
+      if (typeof parsed === 'object' && parsed !== null) {
+        const type = parsed.type || 'text';
+        if (filterType === 'image' && type === 'image') return true;
+        if (filterType === 'video' && type === 'video') return true;
+        if (filterType === 'audio' && type === 'audio') return true;
+        if (filterType === 'file' && (type === 'file' || type === 'pdf')) return true;
+        if (filterType === 'text' && (type === 'text' || (!type && parsed.text))) return true;
+        return false;
+      }
+      return filterType === 'text';
+    });
+
+    if (filtered.length === 0) {
+      container.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.8rem; padding:2rem;">Aucun résultat correspondant.</div>';
+      return;
+    }
+
+    container.innerHTML = filtered.slice(0, 50).map(m => {
+      const cleanText = getCleanMessageDisplayText(m.content);
+      const dateStr = new Date(m.timestamp || m.created_at).toLocaleDateString();
+      return `
       <div class="search-result-card" onclick="if(typeof closeModal==='function')closeModal('modal-salon-search'); scrollToMessage('${m.id}');">
         <div style="display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:3px;">
           <span style="font-weight:700; color:var(--emerald-light);">${escapeHtml(m.sender_name || 'Membre')}</span>
@@ -15286,345 +15589,345 @@ function renderSearchResults(query, filterType) {
         <div style="font-size:0.84rem; color:var(--text-main); line-height:1.4;">${escapeHtml(cleanText)}</div>
       </div>
     `;
-  }).join('');
-}
+    }).join('');
+  }
 
-function populateSalonMembersDropdown(selectId) {
-  const select = document.getElementById(selectId);
-  if (!select || !state.activeSalonMembers) return;
-  const currentVal = select.value;
-  select.innerHTML = '<option value="">Sélectionner un membre...</option>' +
-    state.activeSalonMembers.map(m => `<option value="${m.id}">${escapeHtml(m.display_name || m.username)}</option>`).join('');
-  if (currentVal) select.value = currentVal;
-}
+  function populateSalonMembersDropdown(selectId) {
+    const select = document.getElementById(selectId);
+    if (!select || !state.activeSalonMembers) return;
+    const currentVal = select.value;
+    select.innerHTML = '<option value="">Sélectionner un membre...</option>' +
+      state.activeSalonMembers.map(m => `<option value="${m.id}">${escapeHtml(m.display_name || m.username)}</option>`).join('');
+    if (currentVal) select.value = currentVal;
+  }
 
-function initSalonForms() {
-  const formTask = document.getElementById('form-create-salon-task');
-  if (formTask) {
-    formTask.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeSalon) return;
-      const title = document.getElementById('task-input-title').value;
-      const assignedTo = document.getElementById('task-select-assigned').value;
-      const dueDate = document.getElementById('task-input-due').value;
+  function initSalonForms() {
+    const formTask = document.getElementById('form-create-salon-task');
+    if (formTask) {
+      formTask.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeSalon) return;
+        const title = document.getElementById('task-input-title').value;
+        const assignedTo = document.getElementById('task-select-assigned').value;
+        const dueDate = document.getElementById('task-input-due').value;
 
-      try {
-        const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, assignedTo, dueDate })
-        });
-        const data = await res.json();
-        if (data.tasks) {
-          window.salonModulesState.tasks = data.tasks;
-          renderKanbanBoard(data.tasks);
-          document.getElementById('task-input-title').value = '';
-          const dueInput = document.getElementById('task-input-due');
-          if (dueInput) {
-            dueInput.value = '';
-            dueInput.removeAttribute('value');
-            dueInput.classList.remove('has-value');
+        try {
+          const res = await authFetch(`/api/salons/${state.activeSalon.id}/tasks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title, assignedTo, dueDate })
+          });
+          const data = await res.json();
+          if (data.tasks) {
+            window.salonModulesState.tasks = data.tasks;
+            renderKanbanBoard(data.tasks);
+            document.getElementById('task-input-title').value = '';
+            const dueInput = document.getElementById('task-input-due');
+            if (dueInput) {
+              dueInput.value = '';
+              dueInput.removeAttribute('value');
+              dueInput.classList.remove('has-value');
+            }
           }
+        } catch (err) {
+          console.error('[-] Error creating task:', err);
         }
-      } catch (err) {
-        console.error('[-] Error creating task:', err);
-      }
-    });
-  }
-
-  const taskDueInput = document.getElementById('task-input-due');
-  if (taskDueInput) {
-    taskDueInput.addEventListener('change', () => {
-      if (taskDueInput.value) {
-        taskDueInput.setAttribute('value', taskDueInput.value);
-      } else {
-        taskDueInput.removeAttribute('value');
-      }
-    });
-  }
-
-  const formThread = document.getElementById('form-send-thread-reply');
-  if (formThread) {
-    formThread.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeSalon || !window.salonModulesState.activeThreadParentId) return;
-      const input = document.getElementById('input-thread-reply');
-      const content = input.value;
-      if (!content.trim()) return;
-
-      try {
-        const res = await authFetch(`/api/salons/${state.activeSalon.id}/threads/${window.salonModulesState.activeThreadParentId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content })
-        });
-        const data = await res.json();
-        if (data.messages) {
-          renderThreadReplies(data.messages);
-          input.value = '';
-        }
-      } catch (err) {
-        console.error('[-] Error sending thread reply:', err);
-      }
-    });
-  }
-
-  const formDecision = document.getElementById('form-create-salon-decision');
-  if (formDecision) {
-    formDecision.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeSalon) return;
-      const title = document.getElementById('decision-input-title').value;
-      const description = document.getElementById('decision-input-desc').value;
-
-      const selectedChips = document.querySelectorAll('#decision-members-chips .member-select-chip.selected');
-      const responsibleId = Array.from(selectedChips).map(c => c.getAttribute('data-user-id')).join(',');
-
-      try {
-        const res = await authFetch(`/api/salons/${state.activeSalon.id}/decisions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, description, responsibleId })
-        });
-        const data = await res.json();
-        if (data.error) {
-          if (typeof showToast === 'function') showToast(data.error);
-          else alert(data.error);
-          return;
-        }
-        if (data.decisions) {
-          window.salonModulesState.decisions = data.decisions;
-          applyDecisionFilters();
-          document.getElementById('decision-input-title').value = '';
-          const descEl = document.getElementById('decision-input-desc');
-          if (descEl) {
-            descEl.value = '';
-            descEl.style.height = 'auto';
-          }
-          document.querySelectorAll('#decision-members-chips .member-select-chip.selected').forEach(c => c.classList.remove('selected'));
-          if (typeof showToast === 'function') showToast('Décision enregistrée avec succès');
-        }
-      } catch (err) {
-        console.error('[-] Error creating decision:', err);
-      }
-    });
-  }
-
-  const filterMonth = document.getElementById('decision-filter-month');
-  if (filterMonth) filterMonth.addEventListener('change', () => applyDecisionFilters());
-
-  const filterYear = document.getElementById('decision-filter-year');
-  if (filterYear) filterYear.addEventListener('change', () => applyDecisionFilters());
-
-  // Caisse Target Edit Listeners
-  const btnEditCaisse = document.getElementById('btn-edit-caisse-target');
-  if (btnEditCaisse) {
-    btnEditCaisse.addEventListener('click', () => {
-      const box = document.getElementById('caisse-target-edit-box');
-      if (!box) return;
-      const isOpening = box.style.display === 'none';
-      box.style.display = isOpening ? 'flex' : 'none';
-      if (isOpening) {
-        const input = document.getElementById('caisse-input-target-amount');
-        if (input) {
-          input.value = (window.salonModulesState.finances?.target_amount) || '';
-          input.focus();
-        }
-      }
-    });
-  }
-
-  const btnCancelCaisse = document.getElementById('btn-cancel-caisse-target');
-  if (btnCancelCaisse) {
-    btnCancelCaisse.addEventListener('click', () => {
-      const box = document.getElementById('caisse-target-edit-box');
-      if (box) box.style.display = 'none';
-    });
-  }
-
-  const btnSaveCaisse = document.getElementById('btn-save-caisse-target');
-  if (btnSaveCaisse) {
-    btnSaveCaisse.addEventListener('click', async () => {
-      if (!state.activeSalon) return;
-      const input = document.getElementById('caisse-input-target-amount');
-      const targetAmount = parseFloat(input?.value) || 0;
-
-      try {
-        const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/target`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetAmount })
-        });
-        const data = await res.json();
-        if (data.error) {
-          if (typeof showToast === 'function') showToast(data.error);
-          else alert(data.error);
-          return;
-        }
-        if (data.finances) {
-          window.salonModulesState.finances = data.finances;
-          renderCaisse(data.finances);
-          const box = document.getElementById('caisse-target-edit-box');
-          if (box) box.style.display = 'none';
-          if (typeof showToast === 'function') showToast('Objectif financier mis à jour');
-        }
-      } catch (err) {
-        console.error('[-] Error saving caisse target:', err);
-      }
-    });
-  }
-
-  const formTx = document.getElementById('form-create-salon-transaction');
-  if (formTx) {
-    formTx.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeSalon) return;
-      const type = document.getElementById('tx-select-type').value;
-      const amount = document.getElementById('tx-input-amount').value;
-      const category = document.getElementById('tx-select-category').value;
-      const memberSelect = document.getElementById('tx-select-member');
-      const memberId = memberSelect ? memberSelect.value : '';
-      const memberName = memberSelect && memberSelect.selectedOptions[0] && memberSelect.value ? memberSelect.selectedOptions[0].text : '';
-      const note = document.getElementById('tx-input-note').value;
-
-      try {
-        const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/transactions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type, amount, category, memberId, memberName, note })
-        });
-        const data = await res.json();
-        if (data.error) {
-          if (typeof showToast === 'function') showToast(data.error);
-          else alert(data.error);
-          return;
-        }
-        if (data.finances) {
-          window.salonModulesState.finances = data.finances;
-          renderCaisse(data.finances);
-          document.getElementById('tx-input-amount').value = '';
-          document.getElementById('tx-input-note').value = '';
-          if (memberSelect) memberSelect.value = '';
-          if (typeof showToast === 'function') showToast('Transaction enregistrée avec succès');
-        }
-      } catch (err) {
-        console.error('[-] Error creating transaction:', err);
-      }
-    });
-  }
-
-  const searchInput = document.getElementById('salon-search-keyword');
-  if (searchInput) {
-    searchInput.addEventListener('input', (e) => {
-      renderSearchResults(e.target.value, window.salonModulesState.activeFilter);
-    });
-  }
-
-  document.querySelectorAll('.filter-chip').forEach(chip => {
-    chip.addEventListener('click', (e) => {
-      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
-      e.target.classList.add('active');
-      window.salonModulesState.activeFilter = e.target.getAttribute('data-filter') || 'all';
-      const query = document.getElementById('salon-search-keyword')?.value || '';
-      renderSearchResults(query, window.salonModulesState.activeFilter);
-    });
-  });
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  initSalonModulesBar();
-  initSalonForms();
-  initDirectForms();
-});
-
-window.openSalonTasksModal = openSalonTasksModal;
-window.toggleSalonBroadcastMode = toggleSalonBroadcastMode;
-window.openSalonSearchModal = openSalonSearchModal;
-window.openSalonDecisionsModal = openSalonDecisionsModal;
-window.openSalonCaisseModal = openSalonCaisseModal;
-window.openSalonFilesDrawer = openSalonFilesDrawer;
-window.openSalonInfoModal = openSalonInfoModal;
-
-
-// ==================== DIRECT 1-ON-1 COLLABORATIVE MODULES ====================
-
-window.directModulesState = {
-  contracts: [],
-  deadlines: [],
-  pins: [],
-  payments: [],
-  files: [],
-  activeFilesFilter: 'all',
-  filesSearchQuery: '',
-  privacyShieldActive: false
-};
-
-// 1. Micro-Contrat
-async function openDirectContractModal() {
-  if (!state.activeContact) return;
-  const modal = document.getElementById('modal-direct-contract');
-  if (modal) modal.style.display = 'flex';
-
-  try {
-    const res = await authFetch(`/api/direct/contracts?contactId=${state.activeContact.id}`);
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.contracts = data.contracts || [];
-      renderDirectContracts(window.directModulesState.contracts);
+      });
     }
-  } catch (err) {
-    console.error('[-] Error fetching direct contracts:', err);
+
+    const taskDueInput = document.getElementById('task-input-due');
+    if (taskDueInput) {
+      taskDueInput.addEventListener('change', () => {
+        if (taskDueInput.value) {
+          taskDueInput.setAttribute('value', taskDueInput.value);
+        } else {
+          taskDueInput.removeAttribute('value');
+        }
+      });
+    }
+
+    const formThread = document.getElementById('form-send-thread-reply');
+    if (formThread) {
+      formThread.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeSalon || !window.salonModulesState.activeThreadParentId) return;
+        const input = document.getElementById('input-thread-reply');
+        const content = input.value;
+        if (!content.trim()) return;
+
+        try {
+          const res = await authFetch(`/api/salons/${state.activeSalon.id}/threads/${window.salonModulesState.activeThreadParentId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content })
+          });
+          const data = await res.json();
+          if (data.messages) {
+            renderThreadReplies(data.messages);
+            input.value = '';
+          }
+        } catch (err) {
+          console.error('[-] Error sending thread reply:', err);
+        }
+      });
+    }
+
+    const formDecision = document.getElementById('form-create-salon-decision');
+    if (formDecision) {
+      formDecision.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeSalon) return;
+        const title = document.getElementById('decision-input-title').value;
+        const description = document.getElementById('decision-input-desc').value;
+
+        const selectedChips = document.querySelectorAll('#decision-members-chips .member-select-chip.selected');
+        const responsibleId = Array.from(selectedChips).map(c => c.getAttribute('data-user-id')).join(',');
+
+        try {
+          const res = await authFetch(`/api/salons/${state.activeSalon.id}/decisions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title, description, responsibleId })
+          });
+          const data = await res.json();
+          if (data.error) {
+            if (typeof showToast === 'function') showToast(data.error);
+            else alert(data.error);
+            return;
+          }
+          if (data.decisions) {
+            window.salonModulesState.decisions = data.decisions;
+            applyDecisionFilters();
+            document.getElementById('decision-input-title').value = '';
+            const descEl = document.getElementById('decision-input-desc');
+            if (descEl) {
+              descEl.value = '';
+              descEl.style.height = 'auto';
+            }
+            document.querySelectorAll('#decision-members-chips .member-select-chip.selected').forEach(c => c.classList.remove('selected'));
+            if (typeof showToast === 'function') showToast('Décision enregistrée avec succès');
+          }
+        } catch (err) {
+          console.error('[-] Error creating decision:', err);
+        }
+      });
+    }
+
+    const filterMonth = document.getElementById('decision-filter-month');
+    if (filterMonth) filterMonth.addEventListener('change', () => applyDecisionFilters());
+
+    const filterYear = document.getElementById('decision-filter-year');
+    if (filterYear) filterYear.addEventListener('change', () => applyDecisionFilters());
+
+    // Caisse Target Edit Listeners
+    const btnEditCaisse = document.getElementById('btn-edit-caisse-target');
+    if (btnEditCaisse) {
+      btnEditCaisse.addEventListener('click', () => {
+        const box = document.getElementById('caisse-target-edit-box');
+        if (!box) return;
+        const isOpening = box.style.display === 'none';
+        box.style.display = isOpening ? 'flex' : 'none';
+        if (isOpening) {
+          const input = document.getElementById('caisse-input-target-amount');
+          if (input) {
+            input.value = (window.salonModulesState.finances?.target_amount) || '';
+            input.focus();
+          }
+        }
+      });
+    }
+
+    const btnCancelCaisse = document.getElementById('btn-cancel-caisse-target');
+    if (btnCancelCaisse) {
+      btnCancelCaisse.addEventListener('click', () => {
+        const box = document.getElementById('caisse-target-edit-box');
+        if (box) box.style.display = 'none';
+      });
+    }
+
+    const btnSaveCaisse = document.getElementById('btn-save-caisse-target');
+    if (btnSaveCaisse) {
+      btnSaveCaisse.addEventListener('click', async () => {
+        if (!state.activeSalon) return;
+        const input = document.getElementById('caisse-input-target-amount');
+        const targetAmount = parseFloat(input?.value) || 0;
+
+        try {
+          const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/target`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ targetAmount })
+          });
+          const data = await res.json();
+          if (data.error) {
+            if (typeof showToast === 'function') showToast(data.error);
+            else alert(data.error);
+            return;
+          }
+          if (data.finances) {
+            window.salonModulesState.finances = data.finances;
+            renderCaisse(data.finances);
+            const box = document.getElementById('caisse-target-edit-box');
+            if (box) box.style.display = 'none';
+            if (typeof showToast === 'function') showToast('Objectif financier mis à jour');
+          }
+        } catch (err) {
+          console.error('[-] Error saving caisse target:', err);
+        }
+      });
+    }
+
+    const formTx = document.getElementById('form-create-salon-transaction');
+    if (formTx) {
+      formTx.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeSalon) return;
+        const type = document.getElementById('tx-select-type').value;
+        const amount = document.getElementById('tx-input-amount').value;
+        const category = document.getElementById('tx-select-category').value;
+        const memberSelect = document.getElementById('tx-select-member');
+        const memberId = memberSelect ? memberSelect.value : '';
+        const memberName = memberSelect && memberSelect.selectedOptions[0] && memberSelect.value ? memberSelect.selectedOptions[0].text : '';
+        const note = document.getElementById('tx-input-note').value;
+
+        try {
+          const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/transactions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type, amount, category, memberId, memberName, note })
+          });
+          const data = await res.json();
+          if (data.error) {
+            if (typeof showToast === 'function') showToast(data.error);
+            else alert(data.error);
+            return;
+          }
+          if (data.finances) {
+            window.salonModulesState.finances = data.finances;
+            renderCaisse(data.finances);
+            document.getElementById('tx-input-amount').value = '';
+            document.getElementById('tx-input-note').value = '';
+            if (memberSelect) memberSelect.value = '';
+            if (typeof showToast === 'function') showToast('Transaction enregistrée avec succès');
+          }
+        } catch (err) {
+          console.error('[-] Error creating transaction:', err);
+        }
+      });
+    }
+
+    const searchInput = document.getElementById('salon-search-keyword');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        renderSearchResults(e.target.value, window.salonModulesState.activeFilter);
+      });
+    }
+
+    document.querySelectorAll('.filter-chip').forEach(chip => {
+      chip.addEventListener('click', (e) => {
+        document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+        e.target.classList.add('active');
+        window.salonModulesState.activeFilter = e.target.getAttribute('data-filter') || 'all';
+        const query = document.getElementById('salon-search-keyword')?.value || '';
+        renderSearchResults(query, window.salonModulesState.activeFilter);
+      });
+    });
   }
-}
 
-function renderDirectContracts(contracts) {
-  const container = document.getElementById('list-direct-contracts');
-  if (!container) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    initSalonModulesBar();
+    initSalonForms();
+    initDirectForms();
+  });
 
-  if (!contracts || contracts.length === 0) {
-    container.innerHTML = `
+  window.openSalonTasksModal = openSalonTasksModal;
+  window.toggleSalonBroadcastMode = toggleSalonBroadcastMode;
+  window.openSalonSearchModal = openSalonSearchModal;
+  window.openSalonDecisionsModal = openSalonDecisionsModal;
+  window.openSalonCaisseModal = openSalonCaisseModal;
+  window.openSalonFilesDrawer = openSalonFilesDrawer;
+  window.openSalonInfoModal = openSalonInfoModal;
+
+
+  // ==================== DIRECT 1-ON-1 COLLABORATIVE MODULES ====================
+
+  window.directModulesState = {
+    contracts: [],
+    deadlines: [],
+    pins: [],
+    payments: [],
+    files: [],
+    activeFilesFilter: 'all',
+    filesSearchQuery: '',
+    privacyShieldActive: false
+  };
+
+  // 1. Micro-Contrat
+  async function openDirectContractModal() {
+    if (!state.activeContact) return;
+    const modal = document.getElementById('modal-direct-contract');
+    if (modal) modal.style.display = 'flex';
+
+    try {
+      const res = await authFetch(`/api/direct/contracts?contactId=${state.activeContact.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.contracts = data.contracts || [];
+        renderDirectContracts(window.directModulesState.contracts);
+      }
+    } catch (err) {
+      console.error('[-] Error fetching direct contracts:', err);
+    }
+  }
+
+  function renderDirectContracts(contracts) {
+    const container = document.getElementById('list-direct-contracts');
+    if (!container) return;
+
+    if (!contracts || contracts.length === 0) {
+      container.innerHTML = `
       <div style="text-align: center; color: #64748b; padding: 2rem 1rem; font-size: 0.85rem;">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 0.5rem; opacity: 0.5;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
         <p>Aucun micro-contrat actif avec ce contact.<br>Proposez un accord clair ci-dessus pour sceller vos engagements.</p>
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  const myId = state.user ? state.user.id : '';
-  container.innerHTML = contracts.map(c => {
-    const isCreator = (c.created_by === myId);
-    const amountStr = `${Number(c.amount || 0).toLocaleString('fr-FR')} ${escapeHtml(c.currency || 'FCFA')}`;
-    const deadlineStr = c.deadline ? new Date(c.deadline).toLocaleDateString('fr-FR') : 'Non spécifiée';
+    const myId = state.user ? state.user.id : '';
+    container.innerHTML = contracts.map(c => {
+      const isCreator = (c.created_by === myId);
+      const amountStr = `${Number(c.amount || 0).toLocaleString('fr-FR')} ${escapeHtml(c.currency || 'FCFA')}`;
+      const deadlineStr = c.deadline ? new Date(c.deadline).toLocaleDateString('fr-FR') : 'Non spécifiée';
 
-    let badgeClass = 'badge-pending';
-    let statusText = 'En attente';
-    if (c.status === 'accepted') { badgeClass = 'badge-accepted'; statusText = 'En cours'; }
-    else if (c.status === 'adjustment_requested') { badgeClass = 'badge-adjustment'; statusText = 'À ajuster'; }
-    else if (c.status === 'completed') { badgeClass = 'badge-completed'; statusText = 'Terminé'; }
-    else if (c.status === 'cancelled') { badgeClass = 'badge-cancelled'; statusText = 'Annulé'; }
+      let badgeClass = 'badge-pending';
+      let statusText = 'En attente';
+      if (c.status === 'accepted') { badgeClass = 'badge-accepted'; statusText = 'En cours'; }
+      else if (c.status === 'adjustment_requested') { badgeClass = 'badge-adjustment'; statusText = 'À ajuster'; }
+      else if (c.status === 'completed') { badgeClass = 'badge-completed'; statusText = 'Terminé'; }
+      else if (c.status === 'cancelled') { badgeClass = 'badge-cancelled'; statusText = 'Annulé'; }
 
-    let actionsHtml = '';
-    if (['pending', 'adjustment_requested'].includes(c.status)) {
-      if (!isCreator) {
-        actionsHtml = `
+      let actionsHtml = '';
+      if (['pending', 'adjustment_requested'].includes(c.status)) {
+        if (!isCreator || c.status === 'adjustment_requested') {
+          actionsHtml = `
           <div class="direct-contract-actions">
             <button type="button" class="btn-contract-action btn-contract-accept" onclick="window.handleContractAction('${c.id}', 'accept')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span>Accepter</span>
+              <span>${c.status === 'adjustment_requested' && isCreator ? "Accepter l'ajustement" : 'Accepter'}</span>
             </button>
             <button type="button" class="btn-contract-action btn-contract-adjust" onclick="window.handleContractAction('${c.id}', 'adjust')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
               <span>Ajuster</span>
             </button>
-            <button type="button" class="btn-contract-action btn-contract-reject" onclick="window.handleContractAction('${c.id}', 'reject')">
+            <button type="button" class="btn-contract-action btn-contract-reject" onclick="window.handleContractAction('${c.id}', '${isCreator ? 'cancel' : 'reject'}')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-              <span>Rejeter</span>
+              <span>${isCreator ? 'Annuler' : 'Rejeter'}</span>
             </button>
           </div>
         `;
-      } else {
-        actionsHtml = `
+        } else {
+          actionsHtml = `
           <div class="direct-contract-actions">
             <button type="button" class="btn-contract-action btn-contract-reject" onclick="window.handleContractAction('${c.id}', 'cancel')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
@@ -15632,9 +15935,9 @@ function renderDirectContracts(contracts) {
             </button>
           </div>
         `;
-      }
-    } else if (c.status === 'accepted') {
-      actionsHtml = `
+        }
+      } else if (c.status === 'accepted') {
+        actionsHtml = `
         <div class="direct-contract-actions">
           <button type="button" class="btn-contract-action btn-contract-complete" onclick="window.handleContractAction('${c.id}', 'complete')">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
@@ -15646,9 +15949,9 @@ function renderDirectContracts(contracts) {
           </button>
         </div>
       `;
-    }
+      }
 
-    return `
+      return `
       <div class="direct-contract-card status-${c.status}">
         <div class="direct-contract-header">
           <span class="direct-contract-title">${escapeHtml(c.title)}</span>
@@ -15667,114 +15970,123 @@ function renderDirectContracts(contracts) {
         ${actionsHtml}
       </div>
     `;
-  }).join('');
-}
-
-async function deleteDirectContract(id) {
-  if (!confirm('Voulez-vous supprimer définitivement ce micro-contrat ?')) return;
-  if (!state.activeContact) return;
-  try {
-    const res = await authFetch(`/api/direct/contracts/${id}?contactId=${state.activeContact.id}`, {
-      method: 'DELETE'
-    });
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.contracts = data.contracts || [];
-      renderDirectContracts(window.directModulesState.contracts);
-      if (typeof showToast === 'function') showToast('Micro-contrat supprimé');
-    }
-  } catch (err) {
-    console.error('[-] Error deleting contract:', err);
-  }
-}
-
-async function handleContractAction(contractId, action) {
-  if (!state.activeContact) return;
-  let note = '';
-  if (action === 'adjust') {
-    note = prompt('Précisez les modifications souhaitées (ex: ajuster le tarif ou décaler la date) :');
-    if (note === null) return;
-  } else if (action === 'reject') {
-    if (!confirm('Êtes-vous certain de vouloir rejeter cette proposition de micro-contrat ?')) return;
-  } else if (action === 'cancel') {
-    if (!confirm('Êtes-vous certain de vouloir annuler ce micro-contrat ?')) return;
+    }).join('');
   }
 
-  try {
-    const res = await authFetch(`/api/direct/contracts/${contractId}/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, note, contactId: state.activeContact.id })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.contracts = data.contracts || [];
-      renderDirectContracts(window.directModulesState.contracts);
-      if (data.actionRecord && state.activeContact) {
-        state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
-        state.directMessages[state.activeContact.id].push(data.actionRecord);
-        appendMessageToFeed(data.actionRecord, false, true);
+  async function deleteDirectContract(id) {
+    if (!confirm('Voulez-vous supprimer définitivement ce micro-contrat ?')) return;
+    if (!state.activeContact) return;
+    try {
+      const res = await authFetch(`/api/direct/contracts/${id}?contactId=${state.activeContact.id}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.contracts = data.contracts || [];
+        renderDirectContracts(window.directModulesState.contracts);
+        document.querySelectorAll(`.chat-contract-card-premium[data-contract-id="${id}"]`).forEach(cardEl => {
+          const pill = cardEl.querySelector('.contract-card-status-pill');
+          if (pill) {
+            pill.className = 'contract-card-status-pill contract-status-cancelled';
+            pill.textContent = 'Supprimé';
+          }
+          const actionsGroup = cardEl.querySelector('.contract-actions-group');
+          if (actionsGroup) actionsGroup.remove();
+        });
+        if (typeof showToast === 'function') showToast('Micro-contrat supprimé');
       }
-      if (typeof showToast === 'function') {
-        if (action === 'accept') showToast('Micro-Contrat accepté & scellé avec succès !');
-        else if (action === 'reject') showToast('Proposition de micro-contrat rejetée');
-        else if (action === 'complete') showToast('Micro-Contrat marqué comme terminé');
-        else if (action === 'cancel') showToast('Micro-Contrat annulé');
-        else showToast('Statut du micro-contrat mis à jour');
+    } catch (err) {
+      console.error('[-] Error deleting contract:', err);
+    }
+  }
+
+  async function handleContractAction(contractId, action) {
+    if (!state.activeContact) return;
+    let note = '';
+    if (action === 'adjust') {
+      note = prompt('Précisez les modifications souhaitées (ex: ajuster le tarif ou décaler la date) :');
+      if (note === null) return;
+    } else if (action === 'reject') {
+      if (!confirm('Êtes-vous certain de vouloir rejeter cette proposition de micro-contrat ?')) return;
+    } else if (action === 'cancel') {
+      if (!confirm('Êtes-vous certain de vouloir annuler ce micro-contrat ?')) return;
+    }
+
+    try {
+      const res = await authFetch(`/api/direct/contracts/${contractId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, note, contactId: state.activeContact.id })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.contracts = data.contracts || [];
+        renderDirectContracts(window.directModulesState.contracts);
+        if (data.actionRecord && state.activeContact) {
+          state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
+          state.directMessages[state.activeContact.id].push(data.actionRecord);
+          appendMessageToFeed(data.actionRecord, false, true);
+        }
+        if (typeof showToast === 'function') {
+          if (action === 'accept') showToast('Micro-Contrat accepté & scellé avec succès !');
+          else if (action === 'reject') showToast('Proposition de micro-contrat rejetée');
+          else if (action === 'complete') showToast('Micro-Contrat marqué comme terminé');
+          else if (action === 'cancel') showToast('Micro-Contrat annulé');
+          else showToast('Statut du micro-contrat mis à jour');
+        }
       }
+    } catch (err) {
+      console.error('[-] Error updating contract action:', err);
     }
-  } catch (err) {
-    console.error('[-] Error updating contract action:', err);
   }
-}
 
-// 2. Échéances & Agenda
-async function openDirectDeadlinesModal() {
-  if (!state.activeContact) return;
-  const modal = document.getElementById('modal-direct-deadlines');
-  if (modal) modal.style.display = 'flex';
+  // 2. Échéances & Agenda
+  async function openDirectDeadlinesModal() {
+    if (!state.activeContact) return;
+    const modal = document.getElementById('modal-direct-deadlines');
+    if (modal) modal.style.display = 'flex';
 
-  try {
-    const res = await authFetch(`/api/direct/deadlines?contactId=${state.activeContact.id}`);
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.deadlines = data.deadlines || [];
-      renderDirectDeadlines(window.directModulesState.deadlines);
+    try {
+      const res = await authFetch(`/api/direct/deadlines?contactId=${state.activeContact.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.deadlines = data.deadlines || [];
+        renderDirectDeadlines(window.directModulesState.deadlines);
+      }
+    } catch (err) {
+      console.error('[-] Error fetching direct deadlines:', err);
     }
-  } catch (err) {
-    console.error('[-] Error fetching direct deadlines:', err);
   }
-}
 
-function renderDirectDeadlines(deadlines) {
-  const container = document.getElementById('list-direct-deadlines');
-  if (!container) return;
+  function renderDirectDeadlines(deadlines) {
+    const container = document.getElementById('list-direct-deadlines');
+    if (!container) return;
 
-  if (!deadlines || deadlines.length === 0) {
-    container.innerHTML = `
+    if (!deadlines || deadlines.length === 0) {
+      container.innerHTML = `
       <div style="text-align: center; color: #64748b; padding: 2rem 1rem; font-size: 0.85rem;">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 0.5rem; opacity: 0.5;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
         <p>Aucune échéance planifiée.<br>Ajoutez une date clé pour déclencher des rappels Push mutuels.</p>
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  const typeLabels = {
-    deadline: 'Livrable',
-    meeting: 'Visio',
-    call: 'Appel',
-    payment: 'Paiement',
-    encounter: 'Rencontre'
-  };
+    const typeLabels = {
+      deadline: 'Livrable',
+      meeting: 'Visio',
+      call: 'Appel',
+      payment: 'Paiement',
+      encounter: 'Rencontre'
+    };
 
-  container.innerHTML = deadlines.map(d => {
-    const isDone = (d.status === 'completed');
-    const dateObj = new Date(d.due_date);
-    const dateStr = !isNaN(dateObj.getTime()) ? `${dateObj.toLocaleDateString('fr-FR')} à ${dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : d.due_date;
-    const typeLbl = typeLabels[d.type] || 'Échéance';
+    container.innerHTML = deadlines.map(d => {
+      const isDone = (d.status === 'completed');
+      const dateObj = new Date(d.due_date);
+      const dateStr = !isNaN(dateObj.getTime()) ? `${dateObj.toLocaleDateString('fr-FR')} à ${dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : d.due_date;
+      const typeLbl = typeLabels[d.type] || 'Échéance';
 
-    return `
+      return `
       <div class="direct-deadline-card ${isDone ? 'completed' : ''}">
         <input type="checkbox" ${isDone ? 'checked' : ''} onchange="window.toggleDirectDeadline('${d.id}')" style="cursor: pointer; width: 18px; height: 18px; accent-color: #10b981; border: none !important;">
         <div class="direct-deadline-info">
@@ -15789,94 +16101,94 @@ function renderDirectDeadlines(deadlines) {
         </button>
       </div>
     `;
-  }).join('');
-}
+    }).join('');
+  }
 
-async function toggleDirectDeadline(id) {
-  if (!state.activeContact) return;
-  try {
-    const res = await authFetch(`/api/direct/deadlines/${id}/toggle`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contactId: state.activeContact.id })
-    });
-    if (res.ok) {
-      const dl = window.directModulesState.deadlines.find(x => x.id === id);
-      if (dl) dl.status = (dl.status === 'completed' ? 'pending' : 'completed');
-      renderDirectDeadlines(window.directModulesState.deadlines);
+  async function toggleDirectDeadline(id) {
+    if (!state.activeContact) return;
+    try {
+      const res = await authFetch(`/api/direct/deadlines/${id}/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId: state.activeContact.id })
+      });
+      if (res.ok) {
+        const dl = window.directModulesState.deadlines.find(x => x.id === id);
+        if (dl) dl.status = (dl.status === 'completed' ? 'pending' : 'completed');
+        renderDirectDeadlines(window.directModulesState.deadlines);
+      }
+    } catch (err) {
+      console.error('[-] Error toggling deadline:', err);
     }
-  } catch (err) {
-    console.error('[-] Error toggling deadline:', err);
   }
-}
 
-async function deleteDirectDeadline(id) {
-  if (!state.activeContact) return;
-  try {
-    const res = await authFetch(`/api/direct/deadlines/${id}?contactId=${state.activeContact.id}`, {
-      method: 'DELETE'
-    });
-    if (res.ok) {
-      window.directModulesState.deadlines = window.directModulesState.deadlines.filter(x => x.id !== id);
-      renderDirectDeadlines(window.directModulesState.deadlines);
-      if (typeof showToast === 'function') showToast('Échéance supprimée');
+  async function deleteDirectDeadline(id) {
+    if (!state.activeContact) return;
+    try {
+      const res = await authFetch(`/api/direct/deadlines/${id}?contactId=${state.activeContact.id}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        window.directModulesState.deadlines = window.directModulesState.deadlines.filter(x => x.id !== id);
+        renderDirectDeadlines(window.directModulesState.deadlines);
+        if (typeof showToast === 'function') showToast('Échéance supprimée');
+      }
+    } catch (err) {
+      console.error('[-] Error deleting deadline:', err);
     }
-  } catch (err) {
-    console.error('[-] Error deleting deadline:', err);
   }
-}
 
-// 3. Épingles & Masquage (Privacy Shield)
-async function openDirectPrivacyModal() {
-  if (!state.activeContact) return;
-  const modal = document.getElementById('modal-direct-privacy');
-  if (modal) modal.style.display = 'flex';
+  // 3. Épingles & Masquage (Privacy Shield)
+  async function openDirectPrivacyModal() {
+    if (!state.activeContact) return;
+    const modal = document.getElementById('modal-direct-privacy');
+    if (modal) modal.style.display = 'flex';
 
-  const toggle = document.getElementById('toggle-privacy-blur');
-  if (toggle) toggle.checked = window.directModulesState.privacyShieldActive;
+    const toggle = document.getElementById('toggle-privacy-blur');
+    if (toggle) toggle.checked = window.directModulesState.privacyShieldActive;
 
-  try {
-    const res = await authFetch(`/api/direct/pins?contactId=${state.activeContact.id}`);
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.pins = data.pins || [];
-      renderDirectPins(window.directModulesState.pins);
+    try {
+      const res = await authFetch(`/api/direct/pins?contactId=${state.activeContact.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.pins = data.pins || [];
+        renderDirectPins(window.directModulesState.pins);
+      }
+    } catch (err) {
+      console.error('[-] Error fetching direct pins:', err);
     }
-  } catch (err) {
-    console.error('[-] Error fetching direct pins:', err);
   }
-}
 
-function togglePrivacyShield(isActive) {
-  window.directModulesState.privacyShieldActive = Boolean(isActive);
-  document.body.classList.toggle('privacy-blur-active', window.directModulesState.privacyShieldActive);
-  if (typeof showToast === 'function') {
-    showToast(window.directModulesState.privacyShieldActive ? 'Bouclier activé : données sensibles floutées' : 'Bouclier désactivé');
+  function togglePrivacyShield(isActive) {
+    window.directModulesState.privacyShieldActive = Boolean(isActive);
+    document.body.classList.toggle('privacy-blur-active', window.directModulesState.privacyShieldActive);
+    if (typeof showToast === 'function') {
+      showToast(window.directModulesState.privacyShieldActive ? 'Bouclier activé : données sensibles floutées' : 'Bouclier désactivé');
+    }
   }
-}
 
-function renderDirectPins(pins) {
-  const container = document.getElementById('list-direct-pins');
-  if (!container) return;
+  function renderDirectPins(pins) {
+    const container = document.getElementById('list-direct-pins');
+    if (!container) return;
 
-  if (!pins || pins.length === 0) {
-    container.innerHTML = `
+    if (!pins || pins.length === 0) {
+      container.innerHTML = `
       <div style="text-align: center; color: #64748b; padding: 1.5rem 1rem; font-size: 0.82rem;">
         <p>Aucune note confidentielle épinglée pour ce contact.<br>Enregistrez un RIB, une adresse ou un tarif ci-dessus.</p>
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  const categoryLabels = {
-    iban: 'RIB / IBAN',
-    address: 'Adresse',
-    tariff: 'Tarif',
-    note: 'Note',
-    password: 'Code / MDP'
-  };
+    const categoryLabels = {
+      iban: 'RIB / IBAN',
+      address: 'Adresse',
+      tariff: 'Tarif',
+      note: 'Note',
+      password: 'Code / MDP'
+    };
 
-  container.innerHTML = pins.map(p => `
+    container.innerHTML = pins.map(p => `
     <div class="direct-pin-card">
       <div class="direct-pin-header">
         <span class="direct-pin-title">${escapeHtml(p.title)}</span>
@@ -15899,112 +16211,112 @@ function renderDirectPins(pins) {
       </div>
     </div>
   `).join('');
-}
-
-window.insertPinToComposer = function (content) {
-  const input = document.getElementById('message-input');
-  if (input) {
-    input.value = (input.value ? input.value + '\n' : '') + content;
-    input.focus();
-    if (typeof window.autoResizeInput === 'function') window.autoResizeInput(input);
-    if (typeof window.updateComposerButtons === 'function') window.updateComposerButtons();
-    if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
-    if (window.closeModal) window.closeModal('modal-direct-privacy');
-    if (typeof showToast === 'function') showToast('Mémo inséré dans le message');
   }
-};
 
-async function deleteDirectPin(id) {
-  try {
-    const res = await authFetch(`/api/direct/pins/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      window.directModulesState.pins = window.directModulesState.pins.filter(x => x.id !== id);
-      renderDirectPins(window.directModulesState.pins);
-      if (typeof showToast === 'function') showToast('Épingle supprimée');
+  window.insertPinToComposer = function (content) {
+    const input = document.getElementById('message-input');
+    if (input) {
+      input.value = (input.value ? input.value + '\n' : '') + content;
+      input.focus();
+      if (typeof window.autoResizeInput === 'function') window.autoResizeInput(input);
+      if (typeof window.updateComposerButtons === 'function') window.updateComposerButtons();
+      if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
+      if (window.closeModal) window.closeModal('modal-direct-privacy');
+      if (typeof showToast === 'function') showToast('Mémo inséré dans le message');
     }
-  } catch (err) {
-    console.error('[-] Error deleting pin:', err);
-  }
-}
+  };
 
-// 4. Règlements & Quittances
-async function openDirectPaymentsModal() {
-  if (!state.activeContact) return;
-  const modal = document.getElementById('modal-direct-payments');
-  if (modal) modal.style.display = 'flex';
-
-  try {
-    const [payRes, ctrRes] = await Promise.all([
-      authFetch(`/api/direct/payments?contactId=${state.activeContact.id}`),
-      authFetch(`/api/direct/contracts?contactId=${state.activeContact.id}`)
-    ]);
-
-    if (payRes.ok) {
-      const data = await payRes.json();
-      window.directModulesState.payments = data.payments || [];
+  async function deleteDirectPin(id) {
+    try {
+      const res = await authFetch(`/api/direct/pins/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        window.directModulesState.pins = window.directModulesState.pins.filter(x => x.id !== id);
+        renderDirectPins(window.directModulesState.pins);
+        if (typeof showToast === 'function') showToast('Épingle supprimée');
+      }
+    } catch (err) {
+      console.error('[-] Error deleting pin:', err);
     }
-    if (ctrRes.ok) {
-      const ctrData = await ctrRes.json();
-      window.directModulesState.contracts = ctrData.contracts || [];
+  }
+
+  // 4. Règlements & Quittances
+  async function openDirectPaymentsModal() {
+    if (!state.activeContact) return;
+    const modal = document.getElementById('modal-direct-payments');
+    if (modal) modal.style.display = 'flex';
+
+    try {
+      const [payRes, ctrRes] = await Promise.all([
+        authFetch(`/api/direct/payments?contactId=${state.activeContact.id}`),
+        authFetch(`/api/direct/contracts?contactId=${state.activeContact.id}`)
+      ]);
+
+      if (payRes.ok) {
+        const data = await payRes.json();
+        window.directModulesState.payments = data.payments || [];
+      }
+      if (ctrRes.ok) {
+        const ctrData = await ctrRes.json();
+        window.directModulesState.contracts = ctrData.contracts || [];
+      }
+
+      renderDirectPayments(window.directModulesState.payments, window.directModulesState.contracts);
+    } catch (err) {
+      console.error('[-] Error fetching direct payments:', err);
+    }
+  }
+
+  function renderDirectPayments(payments, contracts) {
+    const container = document.getElementById('list-direct-payments');
+    if (!container) return;
+
+    // Compute financial stats
+    let totalConcluded = 0;
+    if (contracts && contracts.length > 0) {
+      contracts.filter(c => c.status === 'accepted' || c.status === 'completed').forEach(c => {
+        totalConcluded += Number(c.amount || 0);
+      });
     }
 
-    renderDirectPayments(window.directModulesState.payments, window.directModulesState.contracts);
-  } catch (err) {
-    console.error('[-] Error fetching direct payments:', err);
-  }
-}
+    let totalPaid = 0;
+    if (payments && payments.length > 0) {
+      payments.filter(p => p.status === 'confirmed').forEach(p => {
+        totalPaid += Number(p.amount || 0);
+      });
+    }
 
-function renderDirectPayments(payments, contracts) {
-  const container = document.getElementById('list-direct-payments');
-  if (!container) return;
+    const remaining = Math.max(0, totalConcluded - totalPaid);
+    const pct = totalConcluded > 0 ? Math.min(100, Math.round((totalPaid / totalConcluded) * 100)) : (totalPaid > 0 ? 100 : 0);
 
-  // Compute financial stats
-  let totalConcluded = 0;
-  if (contracts && contracts.length > 0) {
-    contracts.filter(c => c.status === 'accepted' || c.status === 'completed').forEach(c => {
-      totalConcluded += Number(c.amount || 0);
-    });
-  }
+    const elConcluded = document.getElementById('direct-stat-concluded');
+    const elPaid = document.getElementById('direct-stat-paid');
+    const elRem = document.getElementById('direct-stat-remaining');
+    const elPct = document.getElementById('direct-progress-pct');
+    const elFill = document.getElementById('direct-progress-fill');
 
-  let totalPaid = 0;
-  if (payments && payments.length > 0) {
-    payments.filter(p => p.status === 'confirmed').forEach(p => {
-      totalPaid += Number(p.amount || 0);
-    });
-  }
+    if (elConcluded) elConcluded.textContent = `${totalConcluded.toLocaleString('fr-FR')} FCFA`;
+    if (elPaid) elPaid.textContent = `${totalPaid.toLocaleString('fr-FR')} FCFA`;
+    if (elRem) elRem.textContent = `${remaining.toLocaleString('fr-FR')} FCFA`;
+    if (elPct) elPct.textContent = `${pct}%`;
+    if (elFill) elFill.style.width = `${pct}%`;
 
-  const remaining = Math.max(0, totalConcluded - totalPaid);
-  const pct = totalConcluded > 0 ? Math.min(100, Math.round((totalPaid / totalConcluded) * 100)) : (totalPaid > 0 ? 100 : 0);
-
-  const elConcluded = document.getElementById('direct-stat-concluded');
-  const elPaid = document.getElementById('direct-stat-paid');
-  const elRem = document.getElementById('direct-stat-remaining');
-  const elPct = document.getElementById('direct-progress-pct');
-  const elFill = document.getElementById('direct-progress-fill');
-
-  if (elConcluded) elConcluded.textContent = `${totalConcluded.toLocaleString('fr-FR')} FCFA`;
-  if (elPaid) elPaid.textContent = `${totalPaid.toLocaleString('fr-FR')} FCFA`;
-  if (elRem) elRem.textContent = `${remaining.toLocaleString('fr-FR')} FCFA`;
-  if (elPct) elPct.textContent = `${pct}%`;
-  if (elFill) elFill.style.width = `${pct}%`;
-
-  if (!payments || payments.length === 0) {
-    container.innerHTML = `
+    if (!payments || payments.length === 0) {
+      container.innerHTML = `
       <div style="text-align: center; color: #64748b; padding: 1.5rem 1rem; font-size: 0.82rem;">
         <p>Aucun versement enregistré.<br>Déclarez un acompte ou solde ci-dessus pour le consigner.</p>
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  const myId = state.user ? state.user.id : '';
-  container.innerHTML = payments.map(p => {
-    const isPayer = (p.paid_by === myId);
-    const dateObj = new Date(p.created_at);
-    const dateStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleDateString('fr-FR') : p.created_at;
-    const isConfirmed = (p.status === 'confirmed');
+    const myId = state.user ? state.user.id : '';
+    container.innerHTML = payments.map(p => {
+      const isPayer = (p.paid_by === myId);
+      const dateObj = new Date(p.created_at);
+      const dateStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleDateString('fr-FR') : p.created_at;
+      const isConfirmed = (p.status === 'confirmed');
 
-    return `
+      return `
       <div class="direct-payment-card">
         <div class="direct-payment-header">
           <span class="direct-payment-amount">+ ${Number(p.amount).toLocaleString('fr-FR')} ${escapeHtml(p.currency || 'FCFA')}</span>
@@ -16024,113 +16336,122 @@ function renderDirectPayments(payments, contracts) {
         </div>
       </div>
     `;
-  }).join('');
-}
+    }).join('');
+  }
 
-async function confirmDirectPayment(id) {
-  if (!state.activeContact) return;
-  try {
-    const res = await authFetch(`/api/direct/payments/${id}/confirm`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contactId: state.activeContact.id })
+  async function confirmDirectPayment(id) {
+    if (!state.activeContact) return;
+    try {
+      const res = await authFetch(`/api/direct/payments/${id}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId: state.activeContact.id })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.payments = data.payments || [];
+        renderDirectPayments(window.directModulesState.payments, window.directModulesState.contracts);
+        if (data.confirmRecord && state.activeContact) {
+          state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
+          state.directMessages[state.activeContact.id].push(data.confirmRecord);
+          appendMessageToFeed(data.confirmRecord, false, true);
+        }
+        if (typeof showToast === 'function') showToast('Réception du paiement confirmée');
+      }
+    } catch (err) {
+      console.error('[-] Error confirming payment:', err);
+    }
+  }
+
+  // 5. Coffre-fort Documents & Médias
+  async function openDirectFilesModal() {
+    if (!state.activeContact) return;
+    const modal = document.getElementById('modal-direct-files');
+    if (modal) modal.style.display = 'flex';
+
+    try {
+      const res = await authFetch(`/api/direct/files?contactId=${state.activeContact.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        window.directModulesState.files = data.files || [];
+        renderDirectFiles();
+      }
+    } catch (err) {
+      console.error('[-] Error fetching direct files:', err);
+    }
+  }
+
+  function setDirectFilesCategory(category, buttonEl) {
+    window.directModulesState.activeFilesFilter = category;
+    document.querySelectorAll('[data-direct-filter]').forEach(b => b.classList.remove('active'));
+    if (buttonEl) buttonEl.classList.add('active');
+    renderDirectFiles();
+  }
+
+  function filterDirectFilesList(query) {
+    window.directModulesState.filesSearchQuery = (query || '').toLowerCase().trim();
+    renderDirectFiles();
+  }
+
+  function formatFileSizeHuman(bytes) {
+    if (!bytes || isNaN(bytes)) return '';
+    const num = Number(bytes);
+    if (num < 1024) return `${num} B`;
+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} Ko`;
+    return `${(num / (1024 * 1024)).toFixed(1)} Mo`;
+  }
+
+  function renderDirectFiles() {
+    const container = document.getElementById('list-direct-files');
+    if (!container) return;
+
+    const files = window.directModulesState.files || [];
+    const filter = window.directModulesState.activeFilesFilter || 'all';
+    const query = window.directModulesState.filesSearchQuery || '';
+
+    const filtered = files.filter(f => {
+      const url = String(f.media_url || f.file_url || '');
+      const mType = f.media_type || f.file_type || 'file';
+      if (mType === 'sticker' || url.includes('/img/stickers/')) return false;
+
+      const isImgOrVid = ['image', 'video'].includes(mType) || Boolean(url.match(/\.(jpg|jpeg|png|webp|gif|svg|mp4|webm|mov|mkv)$/i));
+      const isAud = ['audio', 'voice'].includes(mType) || Boolean(url.match(/\.(mp3|wav|ogg|m4a|weba)$/i));
+
+      // Type filter
+      if (filter === 'doc' && (isImgOrVid || isAud)) return false;
+      if (filter === 'media' && !isImgOrVid) return false;
+      if (filter === 'audio' && !isAud) return false;
+
+      // Search query filter
+      if (query) {
+        const name = (f.file_name || f.text || url).toLowerCase();
+        if (!name.includes(query)) return false;
+      }
+      return true;
     });
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.payments = data.payments || [];
-      renderDirectPayments(window.directModulesState.payments, window.directModulesState.contracts);
-      if (typeof showToast === 'function') showToast('Réception du paiement confirmée');
-    }
-  } catch (err) {
-    console.error('[-] Error confirming payment:', err);
-  }
-}
 
-// 5. Coffre-fort Documents & Médias
-async function openDirectFilesModal() {
-  if (!state.activeContact) return;
-  const modal = document.getElementById('modal-direct-files');
-  if (modal) modal.style.display = 'flex';
-
-  try {
-    const res = await authFetch(`/api/direct/files?contactId=${state.activeContact.id}`);
-    if (res.ok) {
-      const data = await res.json();
-      window.directModulesState.files = data.files || [];
-      renderDirectFiles();
-    }
-  } catch (err) {
-    console.error('[-] Error fetching direct files:', err);
-  }
-}
-
-function setDirectFilesCategory(category, buttonEl) {
-  window.directModulesState.activeFilesFilter = category;
-  document.querySelectorAll('[data-direct-filter]').forEach(b => b.classList.remove('active'));
-  if (buttonEl) buttonEl.classList.add('active');
-  renderDirectFiles();
-}
-
-function filterDirectFilesList(query) {
-  window.directModulesState.filesSearchQuery = (query || '').toLowerCase().trim();
-  renderDirectFiles();
-}
-
-function formatFileSizeHuman(bytes) {
-  if (!bytes || isNaN(bytes)) return '';
-  const num = Number(bytes);
-  if (num < 1024) return `${num} B`;
-  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} Ko`;
-  return `${(num / (1024 * 1024)).toFixed(1)} Mo`;
-}
-
-function renderDirectFiles() {
-  const container = document.getElementById('list-direct-files');
-  if (!container) return;
-
-  const files = window.directModulesState.files || [];
-  const filter = window.directModulesState.activeFilesFilter || 'all';
-  const query = window.directModulesState.filesSearchQuery || '';
-
-  const filtered = files.filter(f => {
-    const url = String(f.media_url || f.file_url || '');
-    const mType = f.media_type || f.file_type || 'file';
-
-    // Type filter
-    if (filter === 'doc' && !['file', 'pdf', 'document', 'doc'].includes(mType) && !url.match(/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|zip|rar|csv)$/i)) return false;
-    if (filter === 'media' && !['image', 'video'].includes(mType) && !url.match(/\.(jpg|jpeg|png|webp|gif|svg|mp4|webm|mov)$/i)) return false;
-    if (filter === 'audio' && !['audio', 'voice'].includes(mType) && !url.match(/\.(mp3|wav|ogg|m4a|weba)$/i)) return false;
-
-    // Search query filter
-    if (query) {
-      const name = (f.file_name || f.text || url).toLowerCase();
-      if (!name.includes(query)) return false;
-    }
-    return true;
-  });
-
-  if (filtered.length === 0) {
-    container.innerHTML = `
+    if (filtered.length === 0) {
+      container.innerHTML = `
       <div style="grid-column: 1 / -1; text-align: center; color: #64748b; padding: 2.5rem 1rem; font-size: 0.85rem;">
         <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 0.75rem; opacity: 0.5;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
         <p>Aucun document ou média trouvé pour ce filtre.<br>Les photos, fichiers et audios partagés apparaîtront ici automatiquement.</p>
       </div>
     `;
-    return;
-  }
+      return;
+    }
 
-  container.innerHTML = filtered.map(f => {
-    const url = f.media_url || f.file_url || '';
-    const isImg = (f.media_type === 'image') || url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i);
-    const isVideo = (f.media_type === 'video') || url.match(/\.(mp4|webm|mov)$/i);
-    const isAudio = ['audio', 'voice'].includes(f.media_type) || url.match(/\.(mp3|wav|ogg|m4a|weba)$/i);
-    const isPdf = url.match(/\.pdf$/i) || f.file_type === 'pdf';
-    const dateObj = new Date(f.timestamp || f.created_at);
-    const dateStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
-    const displayName = f.file_name || f.text || (url ? url.split('/').pop() : 'Fichier');
-    const sizeStr = f.file_size ? ` • ${formatFileSizeHuman(f.file_size)}` : '';
+    container.innerHTML = filtered.map(f => {
+      const url = f.media_url || f.file_url || '';
+      const isImg = (f.media_type === 'image') || url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i);
+      const isVideo = (f.media_type === 'video') || url.match(/\.(mp4|webm|mov)$/i);
+      const isAudio = ['audio', 'voice'].includes(f.media_type) || url.match(/\.(mp3|wav|ogg|m4a|weba)$/i);
+      const isPdf = url.match(/\.pdf$/i) || f.file_type === 'pdf';
+      const dateObj = new Date(f.timestamp || f.created_at);
+      const dateStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+      const displayName = f.file_name || f.text || (url ? url.split('/').pop() : 'Fichier');
+      const sizeStr = f.file_size ? ` • ${formatFileSizeHuman(f.file_size)}` : '';
 
-    return `
+      return `
       <div class="direct-file-card" onclick="window.open('${escapeHtml(url)}', '_blank')">
         ${isImg ? `
           <img src="${escapeHtml(url)}" alt="" class="direct-file-preview-img" loading="lazy">
@@ -16160,77 +16481,83 @@ function renderDirectFiles() {
         </div>
       </div>
     `;
-  }).join('');
-}
-
-window.currentForwardingFile = null;
-
-async function deleteDirectFile(msgId, e) {
-  if (e) e.stopPropagation();
-  if (!msgId) return;
-  const isConfirmed = confirm('Voulez-vous vraiment supprimer ce document de la discussion ?');
-  if (!isConfirmed) return;
-
-  if (state.socket && state.socket.connected) {
-    state.socket.emit('delete_message', { messageId: msgId });
+    }).join('');
   }
-  try {
-    await authFetch(`/api/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' });
-    window.directModulesState.files = (window.directModulesState.files || []).filter(f => f.id !== msgId);
-    renderDirectFiles();
-    const row = document.getElementById(msgId);
-    if (row) row.remove();
-    if (typeof showToast === 'function') showToast('Document supprimé de la discussion');
-  } catch (err) {
-    console.error('[-] Error deleting file:', err);
+
+  window.currentForwardingFile = null;
+
+  async function deleteDirectFile(msgId, e) {
+    if (e) e.stopPropagation();
+    if (!msgId) return;
+    const isConfirmed = await window.showConfirmDialog({
+      title: 'Supprimer le document ?',
+      message: 'Voulez-vous vraiment supprimer ce document de la discussion ?',
+      confirmText: 'Supprimer',
+      cancelText: 'Annuler',
+      danger: true
+    });
+    if (!isConfirmed) return;
+
+    if (state.socket && state.socket.connected) {
+      state.socket.emit('delete_message', { messageId: msgId });
+    }
+    try {
+      await authFetch(`/api/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' });
+      window.directModulesState.files = (window.directModulesState.files || []).filter(f => f.id !== msgId);
+      renderDirectFiles();
+      const row = document.getElementById(msgId);
+      if (row) row.remove();
+      if (typeof showToast === 'function') showToast('Document supprimé de la discussion');
+    } catch (err) {
+      console.error('[-] Error deleting file:', err);
+    }
   }
-}
 
-function openForwardFileModal(fileId, e) {
-  if (e) e.stopPropagation();
-  const file = (window.directModulesState.files || []).find(f => f.id === fileId);
-  if (!file) return;
-  window.currentForwardingFile = file;
+  function openForwardFileModal(fileId, e) {
+    if (e) e.stopPropagation();
+    const file = (window.directModulesState.files || []).find(f => f.id === fileId);
+    if (!file) return;
+    window.currentForwardingFile = file;
 
-  const banner = document.getElementById('forward-file-preview-banner');
-  if (banner) {
-    banner.innerHTML = `
+    const banner = document.getElementById('forward-file-preview-banner');
+    if (banner) {
+      banner.innerHTML = `
       <div class="forward-preview-chip">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
         <span class="forward-file-title">${escapeHtml(file.file_name || file.text || 'Document')}</span>
       </div>
     `;
+    }
+
+    const searchInput = document.getElementById('forward-search-input');
+    if (searchInput) searchInput.value = '';
+
+    renderForwardDestinations();
+    const modal = document.getElementById('modal-forward-file');
+    if (modal) modal.style.display = 'flex';
   }
 
-  const searchInput = document.getElementById('forward-search-input');
-  if (searchInput) searchInput.value = '';
+  function renderForwardDestinations(query = '') {
+    const list = document.getElementById('forward-destinations-list');
+    if (!list) return;
 
-  renderForwardDestinations();
-  const modal = document.getElementById('modal-forward-file');
-  if (modal) modal.style.display = 'flex';
-}
+    const cleanQ = (query || '').toLowerCase().trim();
+    const contacts = (state.contacts || []).filter(c => !cleanQ || (c.displayName || c.display_name || c.username || '').toLowerCase().includes(cleanQ));
+    const salons = (state.salons || []).filter(s => !cleanQ || (s.name || '').toLowerCase().includes(cleanQ));
 
-function renderForwardDestinations(query = '') {
-  const list = document.getElementById('forward-destinations-list');
-  if (!list) return;
+    let html = '';
 
-  const cleanQ = (query || '').toLowerCase().trim();
-  const contacts = (state.contacts || []).filter(c => !cleanQ || (c.displayName || c.display_name || c.username || '').toLowerCase().includes(cleanQ));
-  const salons = (state.salons || []).filter(s => !cleanQ || (s.name || '').toLowerCase().includes(cleanQ));
+    if (contacts.length > 0) {
+      html += `<div class="forward-section-heading">Contacts</div>`;
+      contacts.forEach(c => {
+        const name = c.displayName || c.display_name || c.username || 'Contact';
+        const initial = (name[0] || 'C').toUpperCase();
+        const avUrl = c.avatar_url || c.avatarUrl || c.avatar || null;
+        const avHtml = avUrl
+          ? `<img src="${escapeHtml(avUrl)}" alt="${escapeHtml(name)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">${initial}</span>`
+          : `<span class="forward-avatar-fallback">${initial}</span>`;
 
-  let html = '';
-
-  if (contacts.length > 0) {
-    html += `<div class="forward-section-heading">Contacts</div>`;
-    contacts.forEach(c => {
-      const name = c.displayName || c.display_name || c.username || 'Contact';
-      const initial = (name[0] || 'C').toUpperCase();
-      const avUrl = c.avatar_url || c.avatarUrl || c.avatar || null;
-      const avHtml = avUrl
-        ? `<img src="${escapeHtml(avUrl)}" alt="${escapeHtml(name)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">${initial}</span>`
-        : `<span class="forward-avatar-fallback">${initial}</span>`;
-
-      html += `
+        html += `
         <div class="forward-dest-item" onclick="window.confirmForwardToFile('contact', '${c.id}', '${escapeHtml(name).replace(/'/g, "\\'")}')">
           <div class="forward-dest-avatar">${avHtml}</div>
           <div class="forward-dest-info">
@@ -16242,19 +16569,19 @@ function renderForwardDestinations(query = '') {
           </button>
         </div>
       `;
-    });
-  }
+      });
+    }
 
-  if (salons.length > 0) {
-    html += `<div class="forward-section-heading" style="margin-top: 0.75rem;">Salons &amp; Groupes</div>`;
-    salons.forEach(s => {
-      const sName = (typeof formatSalonName === 'function') ? formatSalonName(s.name) : (s.name || 'Salon');
-      const sAvUrl = s.avatar_url || s.avatarUrl || s.avatar || null;
-      const sAvHtml = sAvUrl
-        ? `<img src="${escapeHtml(sAvUrl)}" alt="${escapeHtml(sName)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">#</span>`
-        : `<span class="forward-avatar-fallback">#</span>`;
+    if (salons.length > 0) {
+      html += `<div class="forward-section-heading" style="margin-top: 0.75rem;">Salons &amp; Groupes</div>`;
+      salons.forEach(s => {
+        const sName = (typeof formatSalonName === 'function') ? formatSalonName(s.name) : (s.name || 'Salon');
+        const sAvUrl = s.avatar_url || s.avatarUrl || s.avatar || null;
+        const sAvHtml = sAvUrl
+          ? `<img src="${escapeHtml(sAvUrl)}" alt="${escapeHtml(sName)}" class="forward-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="forward-avatar-fallback" style="display:none;">#</span>`
+          : `<span class="forward-avatar-fallback">#</span>`;
 
-      html += `
+        html += `
         <div class="forward-dest-item" onclick="window.confirmForwardToFile('salon', '${s.id}', '${escapeHtml(sName).replace(/'/g, "\\'")}')">
           <div class="forward-dest-avatar salon-av">${sAvHtml}</div>
           <div class="forward-dest-info">
@@ -16266,693 +16593,698 @@ function renderForwardDestinations(query = '') {
           </button>
         </div>
       `;
-    });
-  }
-
-  if (!html) {
-    html = `<div style="text-align: center; color: #64748b; padding: 1.5rem; font-size: 0.85rem;">Aucun destinataire trouvé</div>`;
-  }
-
-  list.innerHTML = html;
-}
-
-function filterForwardDestinations(query) {
-  renderForwardDestinations(query);
-}
-
-async function confirmForwardToFile(destType, destId, destName) {
-  if (!window.currentForwardingFile) return;
-  const file = window.currentForwardingFile;
-
-  let payload = null;
-  if (file.media_type === 'text' || (!file.media_url && !file.file_url)) {
-    payload = {
-      text: file.text || file.file_name || 'Message',
-      is_forwarded: true
-    };
-  } else {
-    payload = {
-      type: file.media_type || file.file_type || 'file',
-      url: file.media_url || file.file_url,
-      fileName: file.file_name || file.text || 'Fichier',
-      fileSize: file.file_size || null,
-      is_forwarded: true
-    };
-  }
-
-  const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-  const isConnected = state.socket && state.socket.connected;
-
-  if (destType === 'contact') {
-    const msgRecord = {
-      id: msgId,
-      senderId: state.user.id,
-      senderName: state.user.displayName || state.user.username,
-      receiverId: destId,
-      content: payload,
-      is_forwarded: true,
-      status: isConnected ? 'sent' : 'pending',
-      timestamp: new Date().toISOString()
-    };
-    if (isConnected) {
-      state.socket.emit('private_message', msgRecord);
+      });
     }
-    if (state.directMessages[destId]) {
-      state.directMessages[destId].push(msgRecord);
+
+    if (!html) {
+      html = `<div style="text-align: center; color: #64748b; padding: 1.5rem; font-size: 0.85rem;">Aucun destinataire trouvé</div>`;
     }
-  } else if (destType === 'salon') {
-    const msgRecord = {
-      id: msgId,
-      salonId: destId,
-      senderId: state.user.id,
-      senderName: state.user.displayName || state.user.username,
-      content: payload,
-      is_forwarded: true,
-      status: isConnected ? 'sent' : 'pending',
-      timestamp: new Date().toISOString()
-    };
-    if (isConnected) {
-      state.socket.emit('salon_message', msgRecord);
-    }
-    if (state.salonMessages[destId]) {
-      state.salonMessages[destId].push(msgRecord);
-    }
+
+    list.innerHTML = html;
   }
 
-  if (window.closeModal) window.closeModal('modal-forward-file');
-  if (typeof showToast === 'function') showToast(`Message transféré à ${destName} avec succès !`);
-}
-
-// Initialise Direct Form Submissions
-function initDirectForms() {
-  const formContract = document.getElementById('form-create-direct-contract');
-  if (formContract) {
-    formContract.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeContact) return;
-
-      const title = document.getElementById('contract-input-title')?.value || '';
-      const amount = document.getElementById('contract-input-amount')?.value || '0';
-      const currency = document.getElementById('contract-select-currency')?.value || 'FCFA';
-      const deadline = document.getElementById('contract-input-deadline')?.value || '';
-      const desc = document.getElementById('contract-input-desc')?.value || '';
-
-      try {
-        const res = await authFetch('/api/direct/contracts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contactId: state.activeContact.id,
-            title,
-            amount,
-            currency,
-            deadline,
-            description: desc
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          window.directModulesState.contracts = data.contracts || [];
-          renderDirectContracts(window.directModulesState.contracts);
-          formContract.reset();
-          if (window.closeModal) window.closeModal('modal-direct-contract');
-          if (typeof showToast === 'function') showToast('Micro-Contrat proposé avec succès');
-          if (data.contractRecord && state.activeContact) {
-            state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
-            state.directMessages[state.activeContact.id].push(data.contractRecord);
-            appendMessageToFeed(data.contractRecord, false, true);
-          }
-        }
-      } catch (err) {
-        console.error('[-] Error creating contract:', err);
-      }
-    });
+  function filterForwardDestinations(query) {
+    renderForwardDestinations(query);
   }
 
-  const formDeadline = document.getElementById('form-create-direct-deadline');
-  if (formDeadline) {
-    formDeadline.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeContact) return;
+  async function confirmForwardToFile(destType, destId, destName) {
+    if (!window.currentForwardingFile) return;
+    const file = window.currentForwardingFile;
 
-      const title = document.getElementById('deadline-input-title')?.value || '';
-      const type = document.getElementById('deadline-select-type')?.value || 'deadline';
-      const dueDate = document.getElementById('deadline-input-date')?.value || '';
-      const desc = document.getElementById('deadline-input-desc')?.value || '';
-
-      try {
-        const res = await authFetch('/api/direct/deadlines', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contactId: state.activeContact.id,
-            title,
-            type,
-            dueDate,
-            description: desc
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          window.directModulesState.deadlines = data.deadlines || [];
-          renderDirectDeadlines(window.directModulesState.deadlines);
-          formDeadline.reset();
-          if (window.closeModal) window.closeModal('modal-direct-deadlines');
-          if (typeof showToast === 'function') showToast('Échéance planifiée avec rappel Push');
-          if (data.deadlineRecord && state.activeContact) {
-            state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
-            state.directMessages[state.activeContact.id].push(data.deadlineRecord);
-            appendMessageToFeed(data.deadlineRecord, false, true);
-          }
-        }
-      } catch (err) {
-        console.error('[-] Error creating deadline:', err);
-      }
-    });
-  }
-
-  const formPin = document.getElementById('form-create-direct-pin');
-  if (formPin) {
-    formPin.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeContact) return;
-
-      const category = document.getElementById('pin-select-category')?.value || 'note';
-      const title = document.getElementById('pin-input-title')?.value || '';
-      const content = document.getElementById('pin-input-content')?.value || '';
-
-      try {
-        const res = await authFetch('/api/direct/pins', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contactId: state.activeContact.id,
-            category,
-            title,
-            content
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          window.directModulesState.pins = data.pins || [];
-          renderDirectPins(window.directModulesState.pins);
-          formPin.reset();
-          if (typeof showToast === 'function') showToast('Épingle privée enregistrée');
-        }
-      } catch (err) {
-        console.error('[-] Error creating pin:', err);
-      }
-    });
-  }
-
-  const formPayment = document.getElementById('form-create-direct-payment');
-  if (formPayment) {
-    formPayment.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.activeContact) return;
-
-      const amount = document.getElementById('payment-input-amount')?.value || '';
-      const currency = document.getElementById('payment-select-currency')?.value || 'FCFA';
-      const method = document.getElementById('payment-select-method')?.value || 'Mobile Money';
-      const reference = document.getElementById('payment-input-reference')?.value || '';
-      const note = document.getElementById('payment-input-note')?.value || '';
-
-      try {
-        const res = await authFetch('/api/direct/payments', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contactId: state.activeContact.id,
-            amount,
-            currency,
-            paymentMethod: method,
-            reference,
-            note
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          window.directModulesState.payments = data.payments || [];
-          renderDirectPayments(window.directModulesState.payments, window.directModulesState.contracts);
-          formPayment.reset();
-          if (window.closeModal) window.closeModal('modal-direct-payments');
-          if (typeof showToast === 'function') showToast('Versement déclaré avec succès');
-        }
-      } catch (err) {
-        console.error('[-] Error creating payment:', err);
-      }
-    });
-  }
-}
-
-window.openDirectContractModal = openDirectContractModal;
-window.handleContractAction = handleContractAction;
-window.deleteDirectContract = deleteDirectContract;
-window.openDirectDeadlinesModal = openDirectDeadlinesModal;
-window.toggleDirectDeadline = toggleDirectDeadline;
-window.deleteDirectDeadline = deleteDirectDeadline;
-window.openDirectPrivacyModal = openDirectPrivacyModal;
-window.togglePrivacyShield = togglePrivacyShield;
-window.deleteDirectPin = deleteDirectPin;
-window.openDirectPaymentsModal = openDirectPaymentsModal;
-window.confirmDirectPayment = confirmDirectPayment;
-window.openDirectFilesModal = openDirectFilesModal;
-window.setDirectFilesCategory = setDirectFilesCategory;
-window.filterDirectFilesList = filterDirectFilesList;
-window.deleteDirectFile = deleteDirectFile;
-window.openForwardFileModal = openForwardFileModal;
-window.filterForwardDestinations = filterForwardDestinations;
-window.confirmForwardToFile = confirmForwardToFile;
-
-// ---------------- CONVERSATION CONTEXT MENU (Pin, Archive, Clear) ----------------
-let currentContextConv = null;
-
-window.openConversationMenu = function (type, id, title, event) {
-  currentContextConv = { type, id, title };
-  const menu = document.getElementById('conversation-context-menu');
-  if (!menu) return;
-
-  const isPinned = Boolean(state.pinned && state.pinned.has(String(id)));
-  const isArchived = Boolean(state.archived && state.archived.has(String(id)));
-
-  const pinLabel = document.getElementById('ctx-label-pin');
-  if (pinLabel) pinLabel.textContent = isPinned ? 'Désépingler' : 'Épingler en haut';
-
-  const archiveLabel = document.getElementById('ctx-label-archive');
-  if (archiveLabel) archiveLabel.textContent = isArchived ? 'Désarchiver' : 'Archiver la discussion';
-
-  const clickX = event.clientX || (event.touches && event.touches[0] ? event.touches[0].clientX : window.innerWidth / 2);
-  const clickY = event.clientY || (event.touches && event.touches[0] ? event.touches[0].clientY : window.innerHeight / 2);
-
-  // Position menu without overflowing viewport
-  const menuWidth = 205;
-  const menuHeight = 135;
-  let posX = clickX;
-  let posY = clickY;
-
-  if (posX + menuWidth > window.innerWidth - 10) {
-    posX = window.innerWidth - menuWidth - 10;
-  }
-  if (posY + menuHeight > window.innerHeight - 10) {
-    posY = window.innerHeight - menuHeight - 10;
-  }
-
-  menu.style.left = `${Math.max(10, posX)}px`;
-  menu.style.top = `${Math.max(10, posY)}px`;
-  menu.style.display = 'flex';
-};
-
-window.closeConversationMenu = function () {
-  const menu = document.getElementById('conversation-context-menu');
-  if (menu) menu.style.display = 'none';
-  currentContextConv = null;
-};
-
-document.addEventListener('click', (e) => {
-  const menu = document.getElementById('conversation-context-menu');
-  if (menu && menu.style.display !== 'none' && !menu.contains(e.target) && !e.target.closest('.btn-card-more')) {
-    window.closeConversationMenu();
-  }
-});
-
-window.togglePinCurrentConversation = function (e) {
-  if (e) e.stopPropagation();
-  if (!currentContextConv) return;
-  const { id } = currentContextConv;
-  const isPinned = state.pinned.has(String(id));
-  if (isPinned) {
-    state.pinned.delete(String(id));
-    showToast('Discussion désépinglée.', 'info');
-  } else {
-    if (state.pinned.size >= 5) {
-      showToast('Limite de 5 discussions épinglées atteinte.', 'warning');
-      window.closeConversationMenu();
-      return;
-    }
-    state.pinned.add(String(id));
-    showToast('Discussion épinglée en haut 📌', 'success');
-  }
-  savePinnedConversations();
-  window.closeConversationMenu();
-  renderCurrentActiveTabFeed();
-};
-
-window.toggleArchiveCurrentConversation = function (e) {
-  if (e) e.stopPropagation();
-  if (!currentContextConv) return;
-  const { id } = currentContextConv;
-  const isArchived = state.archived.has(String(id));
-  if (isArchived) {
-    state.archived.delete(String(id));
-    showToast('Discussion désarchivée.', 'info');
-  } else {
-    state.archived.add(String(id));
-    state.pinned.delete(String(id));
-    savePinnedConversations();
-    showToast('Discussion archivée 🗄️', 'success');
-  }
-  saveArchivedConversations();
-  window.closeConversationMenu();
-  renderCurrentActiveTabFeed();
-  updateAllTabsBadges();
-};
-
-window.confirmClearCurrentConversation = async function (e) {
-  if (e) e.stopPropagation();
-  if (!currentContextConv) return;
-  const { type, id, title } = currentContextConv;
-  window.closeConversationMenu();
-
-  const confirmMsg = `Voulez-vous vraiment effacer l'historique de la discussion avec "${title}" ?`;
-  if (!confirm(confirmMsg)) return;
-
-  try {
-    let payload = {};
-    if (type === 'salon') payload = { salonId: id };
-    else if (type === 'support') payload = { supportId: id };
-    else payload = { contactId: id };
-
-    const res = await authFetch('/api/messages/clear-conversation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (res.ok) {
-      if (type === 'contact') {
-        state.directMessages[id] = [];
-        if (window.digiStore && state.user) {
-          window.digiStore.clearMessagesForChat(state.user.id, id).catch(() => { });
-        }
-        if (state.activeContact && String(state.activeContact.id) === String(id)) {
-          const feed = document.getElementById('messages-feed');
-          if (feed) feed.innerHTML = '';
-          showEmptyFeed(true, 'Discussion effacée. Écrivez un message pour relancer l\'échange.');
-        }
-      } else if (type === 'salon') {
-        state.salonMessages[id] = [];
-        if (window.digiStore) {
-          window.digiStore.clearMessagesForSalon(id).catch(() => { });
-        }
-        if (state.activeSalon && String(state.activeSalon.id) === String(id)) {
-          const feed = document.getElementById('messages-feed');
-          if (feed) feed.innerHTML = '';
-          showEmptyFeed(true, 'Historique du salon effacé.');
-        }
-      } else if (type === 'support') {
-        state.supportMessages[id] = [];
-        state.supportConversations = (state.supportConversations || []).filter(c => String(c.sender_id) !== String(id));
-        if (state.activeSupportSession && String(state.activeSupportSession) === String(id)) {
-          state.activeSupportSession = null;
-          const feed = document.getElementById('messages-feed');
-          if (feed) feed.innerHTML = '';
-          showEmptyFeed(true, 'Ticket SOS effacé.');
-        }
-      }
-      showToast('Discussion effacée avec succès 🗑️', 'success');
-      renderCurrentActiveTabFeed();
-      updateAllTabsBadges();
+    let payload = null;
+    if (file.media_type === 'text' || (!file.media_url && !file.file_url)) {
+      payload = {
+        text: file.text || file.file_name || 'Message',
+        is_forwarded: true
+      };
     } else {
-      showToast(data.error || 'Erreur lors de la suppression.', 'error');
+      payload = {
+        type: file.media_type || file.file_type || 'file',
+        url: file.media_url || file.file_url,
+        fileName: file.file_name || file.text || 'Fichier',
+        fileSize: file.file_size || null,
+        is_forwarded: true
+      };
     }
-  } catch (err) {
-    showToast('Erreur réseau lors de la suppression.', 'error');
+
+    const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    const isConnected = state.socket && state.socket.connected;
+
+    if (destType === 'contact') {
+      const msgRecord = {
+        id: msgId,
+        senderId: state.user.id,
+        senderName: state.user.displayName || state.user.username,
+        receiverId: destId,
+        content: payload,
+        is_forwarded: true,
+        status: isConnected ? 'sent' : 'pending',
+        timestamp: new Date().toISOString()
+      };
+      if (isConnected) {
+        state.socket.emit('private_message', msgRecord);
+      }
+      if (state.directMessages[destId]) {
+        state.directMessages[destId].push(msgRecord);
+      }
+    } else if (destType === 'salon') {
+      const msgRecord = {
+        id: msgId,
+        salonId: destId,
+        senderId: state.user.id,
+        senderName: state.user.displayName || state.user.username,
+        content: payload,
+        is_forwarded: true,
+        status: isConnected ? 'sent' : 'pending',
+        timestamp: new Date().toISOString()
+      };
+      if (isConnected) {
+        state.socket.emit('salon_message', msgRecord);
+      }
+      if (state.salonMessages[destId]) {
+        state.salonMessages[destId].push(msgRecord);
+      }
+    }
+
+    if (window.closeModal) window.closeModal('modal-forward-file');
+    if (typeof showToast === 'function') showToast(`Message transféré à ${destName} avec succès !`);
   }
-};
 
-/* =======================================================
-   IN-CHAT MESSAGE SEARCH MODULE (Retractable Bar / Ctrl+F)
-   Zero border, sovereign, instant DOM highlighting + Deep history
-   ======================================================= */
+  // Initialise Direct Form Submissions
+  function initDirectForms() {
+    const formContract = document.getElementById('form-create-direct-contract');
+    if (formContract) {
+      formContract.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeContact) return;
 
-let inChatSearchState = {
-  isOpen: false,
-  matches: [],
-  currentIndex: -1,
-  query: '',
-  debounceTimer: null
-};
+        const title = document.getElementById('contract-input-title')?.value || '';
+        const amount = document.getElementById('contract-input-amount')?.value || '0';
+        const currency = document.getElementById('contract-select-currency')?.value || 'FCFA';
+        const deadline = document.getElementById('contract-input-deadline')?.value || '';
+        const desc = document.getElementById('contract-input-desc')?.value || '';
 
-function clearSearchHighlights() {
-  const container = document.getElementById('messages-feed');
-  if (!container) return;
-  const marks = container.querySelectorAll('mark.chat-search-match');
-  marks.forEach(mark => {
-    const parent = mark.parentNode;
-    if (parent) {
-      parent.replaceChild(document.createTextNode(mark.textContent), mark);
-      parent.normalize();
-    }
-  });
-}
-
-function highlightSearchMatches(query) {
-  clearSearchHighlights();
-  if (!query || !query.trim()) return [];
-
-  const container = document.getElementById('messages-feed');
-  if (!container) return [];
-
-  const textNodes = [];
-  const bubbles = container.querySelectorAll('.msg-bubble');
-
-  bubbles.forEach(bubble => {
-    const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-        const parent = node.parentElement;
-        if (!parent) return NodeFilter.FILTER_REJECT;
-        if (parent.closest('.msg-meta') ||
-          parent.closest('.msg-actions') ||
-          parent.closest('.media-download-overlay') ||
-          parent.closest('.voice-main-content') ||
-          parent.closest('.msg-deleted-badge')) {
-          return NodeFilter.FILTER_REJECT;
+        try {
+          const res = await authFetch('/api/direct/contracts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contactId: state.activeContact.id,
+              title,
+              amount,
+              currency,
+              deadline,
+              description: desc
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            window.directModulesState.contracts = data.contracts || [];
+            renderDirectContracts(window.directModulesState.contracts);
+            formContract.reset();
+            if (window.closeModal) window.closeModal('modal-direct-contract');
+            if (typeof showToast === 'function') showToast('Micro-Contrat proposé avec succès');
+            if (data.contractRecord && state.activeContact) {
+              state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
+              state.directMessages[state.activeContact.id].push(data.contractRecord);
+              appendMessageToFeed(data.contractRecord, false, true);
+            }
+          }
+        } catch (err) {
+          console.error('[-] Error creating contract:', err);
         }
-        return NodeFilter.FILTER_ACCEPT;
-      }
-    }, false);
-
-    let n;
-    while ((n = walker.nextNode())) {
-      textNodes.push(n);
+      });
     }
-  });
 
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(`(${escaped})`, 'gi');
-  const matches = [];
+    const formDeadline = document.getElementById('form-create-direct-deadline');
+    if (formDeadline) {
+      formDeadline.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeContact) return;
 
-  textNodes.forEach(node => {
-    const val = node.nodeValue;
-    if (regex.test(val)) {
-      const frag = document.createDocumentFragment();
-      let lastIndex = 0;
-      regex.lastIndex = 0;
-      let match;
-      while ((match = regex.exec(val)) !== null) {
-        if (match.index > lastIndex) {
-          frag.appendChild(document.createTextNode(val.substring(lastIndex, match.index)));
+        const title = document.getElementById('deadline-input-title')?.value || '';
+        const type = document.getElementById('deadline-select-type')?.value || 'deadline';
+        const dueDate = document.getElementById('deadline-input-date')?.value || '';
+        const desc = document.getElementById('deadline-input-desc')?.value || '';
+
+        try {
+          const res = await authFetch('/api/direct/deadlines', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contactId: state.activeContact.id,
+              title,
+              type,
+              dueDate,
+              description: desc
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            window.directModulesState.deadlines = data.deadlines || [];
+            renderDirectDeadlines(window.directModulesState.deadlines);
+            formDeadline.reset();
+            if (window.closeModal) window.closeModal('modal-direct-deadlines');
+            if (typeof showToast === 'function') showToast('Échéance planifiée avec rappel Push');
+            if (data.deadlineRecord && state.activeContact) {
+              state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
+              state.directMessages[state.activeContact.id].push(data.deadlineRecord);
+              appendMessageToFeed(data.deadlineRecord, false, true);
+            }
+          }
+        } catch (err) {
+          console.error('[-] Error creating deadline:', err);
         }
-        const m = document.createElement('mark');
-        m.className = 'chat-search-match';
-        m.textContent = match[0];
-        frag.appendChild(m);
-        matches.push(m);
-        lastIndex = regex.lastIndex;
-      }
-      if (lastIndex < val.length) {
-        frag.appendChild(document.createTextNode(val.substring(lastIndex)));
-      }
-      if (node.parentNode) {
-        node.parentNode.replaceChild(frag, node);
-      }
+      });
+    }
+
+    const formPin = document.getElementById('form-create-direct-pin');
+    if (formPin) {
+      formPin.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeContact) return;
+
+        const category = document.getElementById('pin-select-category')?.value || 'note';
+        const title = document.getElementById('pin-input-title')?.value || '';
+        const content = document.getElementById('pin-input-content')?.value || '';
+
+        try {
+          const res = await authFetch('/api/direct/pins', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contactId: state.activeContact.id,
+              category,
+              title,
+              content
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            window.directModulesState.pins = data.pins || [];
+            renderDirectPins(window.directModulesState.pins);
+            formPin.reset();
+            if (typeof showToast === 'function') showToast('Épingle privée enregistrée');
+          }
+        } catch (err) {
+          console.error('[-] Error creating pin:', err);
+        }
+      });
+    }
+
+    const formPayment = document.getElementById('form-create-direct-payment');
+    if (formPayment) {
+      formPayment.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.activeContact) return;
+
+        const amount = document.getElementById('payment-input-amount')?.value || '';
+        const currency = document.getElementById('payment-select-currency')?.value || 'FCFA';
+        const method = document.getElementById('payment-select-method')?.value || 'Mobile Money';
+        const reference = document.getElementById('payment-input-reference')?.value || '';
+        const note = document.getElementById('payment-input-note')?.value || '';
+
+        try {
+          const res = await authFetch('/api/direct/payments', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contactId: state.activeContact.id,
+              amount,
+              currency,
+              paymentMethod: method,
+              reference,
+              note
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            window.directModulesState.payments = data.payments || [];
+            renderDirectPayments(window.directModulesState.payments, window.directModulesState.contracts);
+            formPayment.reset();
+            if (window.closeModal) window.closeModal('modal-direct-payments');
+            if (typeof showToast === 'function') showToast('Versement déclaré avec succès');
+            if (data.paymentRecord && state.activeContact) {
+              state.directMessages[state.activeContact.id] = state.directMessages[state.activeContact.id] || [];
+              state.directMessages[state.activeContact.id].push(data.paymentRecord);
+              appendMessageToFeed(data.paymentRecord, false, true);
+            }
+          }
+        } catch (err) {
+          console.error('[-] Error creating payment:', err);
+        }
+      });
+    }
+  }
+
+  window.openDirectContractModal = openDirectContractModal;
+  window.handleContractAction = handleContractAction;
+  window.deleteDirectContract = deleteDirectContract;
+  window.openDirectDeadlinesModal = openDirectDeadlinesModal;
+  window.toggleDirectDeadline = toggleDirectDeadline;
+  window.deleteDirectDeadline = deleteDirectDeadline;
+  window.openDirectPrivacyModal = openDirectPrivacyModal;
+  window.togglePrivacyShield = togglePrivacyShield;
+  window.deleteDirectPin = deleteDirectPin;
+  window.openDirectPaymentsModal = openDirectPaymentsModal;
+  window.confirmDirectPayment = confirmDirectPayment;
+  window.openDirectFilesModal = openDirectFilesModal;
+  window.setDirectFilesCategory = setDirectFilesCategory;
+  window.filterDirectFilesList = filterDirectFilesList;
+  window.deleteDirectFile = deleteDirectFile;
+  window.openForwardFileModal = openForwardFileModal;
+  window.filterForwardDestinations = filterForwardDestinations;
+  window.confirmForwardToFile = confirmForwardToFile;
+
+  // ---------------- CONVERSATION CONTEXT MENU (Pin, Archive, Clear) ----------------
+  let currentContextConv = null;
+
+  window.openConversationMenu = function (type, id, title, event) {
+    currentContextConv = { type, id, title };
+    const menu = document.getElementById('conversation-context-menu');
+    if (!menu) return;
+
+    const isPinned = Boolean(state.pinned && state.pinned.has(String(id)));
+    const isArchived = Boolean(state.archived && state.archived.has(String(id)));
+
+    const pinLabel = document.getElementById('ctx-label-pin');
+    if (pinLabel) pinLabel.textContent = isPinned ? 'Désépingler' : 'Épingler en haut';
+
+    const archiveLabel = document.getElementById('ctx-label-archive');
+    if (archiveLabel) archiveLabel.textContent = isArchived ? 'Désarchiver' : 'Archiver la discussion';
+
+    const clickX = event.clientX || (event.touches && event.touches[0] ? event.touches[0].clientX : window.innerWidth / 2);
+    const clickY = event.clientY || (event.touches && event.touches[0] ? event.touches[0].clientY : window.innerHeight / 2);
+
+    // Position menu without overflowing viewport
+    const menuWidth = 205;
+    const menuHeight = 135;
+    let posX = clickX;
+    let posY = clickY;
+
+    if (posX + menuWidth > window.innerWidth - 10) {
+      posX = window.innerWidth - menuWidth - 10;
+    }
+    if (posY + menuHeight > window.innerHeight - 10) {
+      posY = window.innerHeight - menuHeight - 10;
+    }
+
+    menu.style.left = `${Math.max(10, posX)}px`;
+    menu.style.top = `${Math.max(10, posY)}px`;
+    menu.style.display = 'flex';
+  };
+
+  window.closeConversationMenu = function () {
+    const menu = document.getElementById('conversation-context-menu');
+    if (menu) menu.style.display = 'none';
+    currentContextConv = null;
+  };
+
+  document.addEventListener('click', (e) => {
+    const menu = document.getElementById('conversation-context-menu');
+    if (menu && menu.style.display !== 'none' && !menu.contains(e.target) && !e.target.closest('.btn-card-more')) {
+      window.closeConversationMenu();
     }
   });
 
-  return matches;
-}
-
-window.toggleInChatSearch = function () {
-  const bar = document.getElementById('in-chat-search-bar');
-  const input = document.getElementById('in-chat-search-input');
-  if (!bar) return;
-
-  if (inChatSearchState.isOpen) {
-    window.closeInChatSearch();
-  } else {
-    bar.style.display = 'block';
-    inChatSearchState.isOpen = true;
-    if (input) {
-      const selected = window.getSelection ? window.getSelection().toString().trim() : '';
-      if (selected && selected.length < 50) {
-        input.value = selected;
+  window.togglePinCurrentConversation = function (e) {
+    if (e) e.stopPropagation();
+    if (!currentContextConv) return;
+    const { id } = currentContextConv;
+    const isPinned = state.pinned.has(String(id));
+    if (isPinned) {
+      state.pinned.delete(String(id));
+      showToast('Discussion désépinglée.', 'info');
+    } else {
+      if (state.pinned.size >= 5) {
+        showToast('Limite de 5 discussions épinglées atteinte.', 'warning');
+        window.closeConversationMenu();
+        return;
       }
-      input.focus();
-      input.select();
-      if (input.value.trim()) {
-        performInChatSearch(input.value.trim());
+      state.pinned.add(String(id));
+      showToast('Discussion épinglée en haut 📌', 'success');
+    }
+    savePinnedConversations();
+    window.closeConversationMenu();
+    renderCurrentActiveTabFeed();
+  };
+
+  window.toggleArchiveCurrentConversation = function (e) {
+    if (e) e.stopPropagation();
+    if (!currentContextConv) return;
+    const { id } = currentContextConv;
+    const isArchived = state.archived.has(String(id));
+    if (isArchived) {
+      state.archived.delete(String(id));
+      showToast('Discussion désarchivée.', 'info');
+    } else {
+      state.archived.add(String(id));
+      state.pinned.delete(String(id));
+      savePinnedConversations();
+      showToast('Discussion archivée 🗄️', 'success');
+    }
+    saveArchivedConversations();
+    window.closeConversationMenu();
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
+  };
+
+  window.confirmClearCurrentConversation = async function (e) {
+    if (e) e.stopPropagation();
+    if (!currentContextConv) return;
+    const { type, id, title } = currentContextConv;
+    window.closeConversationMenu();
+
+    const confirmMsg = `Voulez-vous vraiment effacer l'historique de la discussion avec "${title}" ?`;
+    if (!confirm(confirmMsg)) return;
+
+    try {
+      let payload = {};
+      if (type === 'salon') payload = { salonId: id };
+      else if (type === 'support') payload = { supportId: id };
+      else payload = { contactId: id };
+
+      const res = await authFetch('/api/messages/clear-conversation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (type === 'contact') {
+          state.directMessages[id] = [];
+          if (window.digiStore && state.user) {
+            window.digiStore.clearMessagesForChat(state.user.id, id).catch(() => { });
+          }
+          if (state.activeContact && String(state.activeContact.id) === String(id)) {
+            const feed = document.getElementById('messages-feed');
+            if (feed) feed.innerHTML = '';
+            showEmptyFeed(true, 'Discussion effacée. Écrivez un message pour relancer l\'échange.');
+          }
+        } else if (type === 'salon') {
+          state.salonMessages[id] = [];
+          if (window.digiStore) {
+            window.digiStore.clearMessagesForSalon(id).catch(() => { });
+          }
+          if (state.activeSalon && String(state.activeSalon.id) === String(id)) {
+            const feed = document.getElementById('messages-feed');
+            if (feed) feed.innerHTML = '';
+            showEmptyFeed(true, 'Historique du salon effacé.');
+          }
+        } else if (type === 'support') {
+          state.supportMessages[id] = [];
+          state.supportConversations = (state.supportConversations || []).filter(c => String(c.sender_id) !== String(id));
+          if (state.activeSupportSession && String(state.activeSupportSession) === String(id)) {
+            state.activeSupportSession = null;
+            const feed = document.getElementById('messages-feed');
+            if (feed) feed.innerHTML = '';
+            showEmptyFeed(true, 'Ticket SOS effacé.');
+          }
+        }
+        showToast('Discussion effacée avec succès 🗑️', 'success');
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
+      } else {
+        showToast(data.error || 'Erreur lors de la suppression.', 'error');
       }
+    } catch (err) {
+      showToast('Erreur réseau lors de la suppression.', 'error');
     }
-  }
-};
+  };
 
-window.closeInChatSearch = function () {
-  const bar = document.getElementById('in-chat-search-bar');
-  const input = document.getElementById('in-chat-search-input');
-  const counter = document.getElementById('in-chat-search-counter');
-  const serverResults = document.getElementById('in-chat-server-results');
+  /* =======================================================
+     IN-CHAT MESSAGE SEARCH MODULE (Retractable Bar / Ctrl+F)
+     Zero border, sovereign, instant DOM highlighting + Deep history
+     ======================================================= */
 
-  clearSearchHighlights();
+  let inChatSearchState = {
+    isOpen: false,
+    matches: [],
+    currentIndex: -1,
+    query: '',
+    debounceTimer: null
+  };
 
-  if (bar) bar.style.display = 'none';
-  if (serverResults) {
-    serverResults.style.display = 'none';
-    serverResults.innerHTML = '';
-  }
-  if (counter) counter.textContent = '';
-  if (input) input.value = '';
-
-  inChatSearchState.isOpen = false;
-  inChatSearchState.matches = [];
-  inChatSearchState.currentIndex = -1;
-  inChatSearchState.query = '';
-  if (inChatSearchState.debounceTimer) clearTimeout(inChatSearchState.debounceTimer);
-};
-
-window.navigateInChatSearch = function (direction = 1) {
-  const matches = inChatSearchState.matches;
-  if (!matches || matches.length === 0) return;
-
-  if (inChatSearchState.currentIndex >= 0 && matches[inChatSearchState.currentIndex]) {
-    matches[inChatSearchState.currentIndex].classList.remove('current-active');
+  function clearSearchHighlights() {
+    const container = document.getElementById('messages-feed');
+    if (!container) return;
+    const marks = container.querySelectorAll('mark.chat-search-match');
+    marks.forEach(mark => {
+      const parent = mark.parentNode;
+      if (parent) {
+        parent.replaceChild(document.createTextNode(mark.textContent), mark);
+        parent.normalize();
+      }
+    });
   }
 
-  let nextIdx = inChatSearchState.currentIndex + direction;
-  if (nextIdx >= matches.length) nextIdx = 0;
-  if (nextIdx < 0) nextIdx = matches.length - 1;
-
-  inChatSearchState.currentIndex = nextIdx;
-  const currentMatch = matches[nextIdx];
-  if (currentMatch) {
-    currentMatch.classList.add('current-active');
-    const feed = document.getElementById('messages-feed');
-    if (feed) {
-      const row = currentMatch.closest('.message-row') || currentMatch;
-      const targetTop = row.offsetTop - (feed.clientHeight / 2) + (row.clientHeight / 2);
-      feed.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-    }
-    currentMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-
-  const counter = document.getElementById('in-chat-search-counter');
-  if (counter) {
-    counter.textContent = `${nextIdx + 1}/${matches.length}`;
-  }
-};
-
-function performInChatSearch(query) {
-  inChatSearchState.query = query;
-  const counter = document.getElementById('in-chat-search-counter');
-
-  if (!query || query.trim().length === 0) {
+  function highlightSearchMatches(query) {
     clearSearchHighlights();
+    if (!query || !query.trim()) return [];
+
+    const container = document.getElementById('messages-feed');
+    if (!container) return [];
+
+    const textNodes = [];
+    const bubbles = container.querySelectorAll('.msg-bubble');
+
+    bubbles.forEach(bubble => {
+      const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest('.msg-meta') ||
+            parent.closest('.msg-actions') ||
+            parent.closest('.media-download-overlay') ||
+            parent.closest('.voice-main-content') ||
+            parent.closest('.msg-deleted-badge')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      }, false);
+
+      let n;
+      while ((n = walker.nextNode())) {
+        textNodes.push(n);
+      }
+    });
+
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(${escaped})`, 'gi');
+    const matches = [];
+
+    textNodes.forEach(node => {
+      const val = node.nodeValue;
+      if (regex.test(val)) {
+        const frag = document.createDocumentFragment();
+        let lastIndex = 0;
+        regex.lastIndex = 0;
+        let match;
+        while ((match = regex.exec(val)) !== null) {
+          if (match.index > lastIndex) {
+            frag.appendChild(document.createTextNode(val.substring(lastIndex, match.index)));
+          }
+          const m = document.createElement('mark');
+          m.className = 'chat-search-match';
+          m.textContent = match[0];
+          frag.appendChild(m);
+          matches.push(m);
+          lastIndex = regex.lastIndex;
+        }
+        if (lastIndex < val.length) {
+          frag.appendChild(document.createTextNode(val.substring(lastIndex)));
+        }
+        if (node.parentNode) {
+          node.parentNode.replaceChild(frag, node);
+        }
+      }
+    });
+
+    return matches;
+  }
+
+  window.toggleInChatSearch = function () {
+    const bar = document.getElementById('in-chat-search-bar');
+    const input = document.getElementById('in-chat-search-input');
+    if (!bar) return;
+
+    if (inChatSearchState.isOpen) {
+      window.closeInChatSearch();
+    } else {
+      bar.style.display = 'block';
+      inChatSearchState.isOpen = true;
+      if (input) {
+        const selected = window.getSelection ? window.getSelection().toString().trim() : '';
+        if (selected && selected.length < 50) {
+          input.value = selected;
+        }
+        input.focus();
+        input.select();
+        if (input.value.trim()) {
+          performInChatSearch(input.value.trim());
+        }
+      }
+    }
+  };
+
+  window.closeInChatSearch = function () {
+    const bar = document.getElementById('in-chat-search-bar');
+    const input = document.getElementById('in-chat-search-input');
+    const counter = document.getElementById('in-chat-search-counter');
+    const serverResults = document.getElementById('in-chat-server-results');
+
+    clearSearchHighlights();
+
+    if (bar) bar.style.display = 'none';
+    if (serverResults) {
+      serverResults.style.display = 'none';
+      serverResults.innerHTML = '';
+    }
+    if (counter) counter.textContent = '';
+    if (input) input.value = '';
+
+    inChatSearchState.isOpen = false;
     inChatSearchState.matches = [];
     inChatSearchState.currentIndex = -1;
-    if (counter) counter.textContent = '';
-    const serverResults = document.getElementById('in-chat-server-results');
-    if (serverResults) {
-      serverResults.style.display = 'none';
-      serverResults.innerHTML = '';
+    inChatSearchState.query = '';
+    if (inChatSearchState.debounceTimer) clearTimeout(inChatSearchState.debounceTimer);
+  };
+
+  window.navigateInChatSearch = function (direction = 1) {
+    const matches = inChatSearchState.matches;
+    if (!matches || matches.length === 0) return;
+
+    if (inChatSearchState.currentIndex >= 0 && matches[inChatSearchState.currentIndex]) {
+      matches[inChatSearchState.currentIndex].classList.remove('current-active');
     }
-    return;
-  }
 
-  // 1. Instant local DOM highlight
-  const matches = highlightSearchMatches(query);
-  inChatSearchState.matches = matches;
+    let nextIdx = inChatSearchState.currentIndex + direction;
+    if (nextIdx >= matches.length) nextIdx = 0;
+    if (nextIdx < 0) nextIdx = matches.length - 1;
 
-  if (matches.length > 0) {
-    inChatSearchState.currentIndex = 0;
-    matches[0].classList.add('current-active');
-    const feed = document.getElementById('messages-feed');
-    if (feed) {
-      const row = matches[0].closest('.message-row') || matches[0];
-      const targetTop = row.offsetTop - (feed.clientHeight / 2) + (row.clientHeight / 2);
-      feed.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    inChatSearchState.currentIndex = nextIdx;
+    const currentMatch = matches[nextIdx];
+    if (currentMatch) {
+      currentMatch.classList.add('current-active');
+      const feed = document.getElementById('messages-feed');
+      if (feed) {
+        const row = currentMatch.closest('.message-row') || currentMatch;
+        const targetTop = row.offsetTop - (feed.clientHeight / 2) + (row.clientHeight / 2);
+        feed.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      }
+      currentMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    matches[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-    if (counter) counter.textContent = `1/${matches.length}`;
-  } else {
-    inChatSearchState.currentIndex = -1;
-    if (counter) counter.textContent = '0/0';
-  }
 
-  // 2. Query deep server history if search string >= 2 chars
-  if (query.trim().length >= 2) {
-    triggerDeepServerSearch(query.trim());
-  } else {
-    const serverResults = document.getElementById('in-chat-server-results');
-    if (serverResults) {
-      serverResults.style.display = 'none';
-      serverResults.innerHTML = '';
+    const counter = document.getElementById('in-chat-search-counter');
+    if (counter) {
+      counter.textContent = `${nextIdx + 1}/${matches.length}`;
     }
-  }
-}
+  };
 
-async function triggerDeepServerSearch(query) {
-  let contactId = null;
-  let salonId = null;
+  function performInChatSearch(query) {
+    inChatSearchState.query = query;
+    const counter = document.getElementById('in-chat-search-counter');
 
-  if (state.activeSalon) {
-    salonId = state.activeSalon.id;
-  } else if (state.activeContact) {
-    contactId = state.activeContact.id;
-  } else {
-    return;
-  }
-
-  const serverResults = document.getElementById('in-chat-server-results');
-  if (!serverResults) return;
-
-  try {
-    const params = new URLSearchParams({ q: query });
-    if (salonId) params.append('salonId', salonId);
-    else if (contactId) params.append('contactId', contactId);
-
-    const res = await authFetch(`/api/messages/search?${params.toString()}`);
-    if (!res.ok) return;
-
-    const data = await res.json();
-    const serverMsgs = data.messages || [];
-
-    if (serverMsgs.length === 0) {
-      if (inChatSearchState.matches.length === 0) {
-        serverResults.innerHTML = '<div style="padding: 6px 10px; font-size: 0.75rem; color: #64748b; text-align: center;">Aucun message trouvé dans l’historique</div>';
-        serverResults.style.display = 'flex';
-      } else {
+    if (!query || query.trim().length === 0) {
+      clearSearchHighlights();
+      inChatSearchState.matches = [];
+      inChatSearchState.currentIndex = -1;
+      if (counter) counter.textContent = '';
+      const serverResults = document.getElementById('in-chat-server-results');
+      if (serverResults) {
         serverResults.style.display = 'none';
+        serverResults.innerHTML = '';
       }
       return;
     }
 
-    serverResults.innerHTML = `
+    // 1. Instant local DOM highlight
+    const matches = highlightSearchMatches(query);
+    inChatSearchState.matches = matches;
+
+    if (matches.length > 0) {
+      inChatSearchState.currentIndex = 0;
+      matches[0].classList.add('current-active');
+      const feed = document.getElementById('messages-feed');
+      if (feed) {
+        const row = matches[0].closest('.message-row') || matches[0];
+        const targetTop = row.offsetTop - (feed.clientHeight / 2) + (row.clientHeight / 2);
+        feed.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      }
+      matches[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (counter) counter.textContent = `1/${matches.length}`;
+    } else {
+      inChatSearchState.currentIndex = -1;
+      if (counter) counter.textContent = '0/0';
+    }
+
+    // 2. Query deep server history if search string >= 2 chars
+    if (query.trim().length >= 2) {
+      triggerDeepServerSearch(query.trim());
+    } else {
+      const serverResults = document.getElementById('in-chat-server-results');
+      if (serverResults) {
+        serverResults.style.display = 'none';
+        serverResults.innerHTML = '';
+      }
+    }
+  }
+
+  async function triggerDeepServerSearch(query) {
+    let contactId = null;
+    let salonId = null;
+
+    if (state.activeSalon) {
+      salonId = state.activeSalon.id;
+    } else if (state.activeContact) {
+      contactId = state.activeContact.id;
+    } else {
+      return;
+    }
+
+    const serverResults = document.getElementById('in-chat-server-results');
+    if (!serverResults) return;
+
+    try {
+      const params = new URLSearchParams({ q: query });
+      if (salonId) params.append('salonId', salonId);
+      else if (contactId) params.append('contactId', contactId);
+
+      const res = await authFetch(`/api/messages/search?${params.toString()}`);
+      if (!res.ok) return;
+
+      const data = await res.json();
+      const serverMsgs = data.messages || [];
+
+      if (serverMsgs.length === 0) {
+        if (inChatSearchState.matches.length === 0) {
+          serverResults.innerHTML = '<div style="padding: 6px 10px; font-size: 0.75rem; color: #64748b; text-align: center;">Aucun message trouvé dans l’historique</div>';
+          serverResults.style.display = 'flex';
+        } else {
+          serverResults.style.display = 'none';
+        }
+        return;
+      }
+
+      serverResults.innerHTML = `
       <div style="font-size: 0.7rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; padding: 2px 6px;">
         ${serverMsgs.length} résultat${serverMsgs.length > 1 ? 's' : ''} dans l'historique :
       </div>
       ${serverMsgs.map(msg => {
-      let snippet = msg.content || '';
-      try {
-        const parsed = JSON.parse(snippet);
-        if (parsed && parsed.text) snippet = parsed.text;
-        else if (parsed && parsed.type === 'sticker') snippet = parsed.name ? `[Sticker · ${parsed.name}]` : '[Sticker]';
-        else if (parsed && parsed.type) snippet = `[${parsed.type}]`;
-      } catch (e) { }
+        let snippet = msg.content || '';
+        try {
+          const parsed = JSON.parse(snippet);
+          if (parsed && parsed.text) snippet = parsed.text;
+          else if (parsed && parsed.type === 'sticker') snippet = parsed.name ? `[Sticker · ${parsed.name}]` : '[Sticker]';
+          else if (parsed && parsed.type) snippet = `[${parsed.type}]`;
+        } catch (e) { }
 
-      const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-      const sender = msg.sender_name || (String(msg.sender_id) === String(state.user ? state.user.id : '') ? 'Vous' : 'Membre');
+        const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        const sender = msg.sender_name || (String(msg.sender_id) === String(state.user ? state.user.id : '') ? 'Vous' : 'Membre');
 
-      return `
+        return `
           <div class="in-chat-server-item" onclick="window.jumpToOlderSearchResult('${msg.id}')" title="Aller à ce message">
             <div class="in-chat-server-item-header">
               <span style="font-weight: 600; color: #cbd5e1;">${escapeHtml(sender)}</span>
@@ -16961,1388 +17293,1395 @@ async function triggerDeepServerSearch(query) {
             <div class="in-chat-server-item-text">${escapeHtml(snippet)}</div>
           </div>
         `;
-    }).join('')}
+      }).join('')}
     `;
-    serverResults.style.display = 'flex';
+      serverResults.style.display = 'flex';
 
-  } catch (err) {
-    console.error('[-] Error fetching server in-chat search:', err);
-  }
-}
-
-window.jumpToOlderSearchResult = async function (messageId) {
-  const serverResults = document.getElementById('in-chat-server-results');
-  if (serverResults) serverResults.style.display = 'none';
-
-  if (typeof window.jumpToPinnedMessage === 'function') {
-    await window.jumpToPinnedMessage(messageId);
-    if (inChatSearchState.query) {
-      setTimeout(() => {
-        inChatSearchState.matches = highlightSearchMatches(inChatSearchState.query);
-        const counter = document.getElementById('in-chat-search-counter');
-        if (counter && inChatSearchState.matches.length > 0) {
-          counter.textContent = `${inChatSearchState.currentIndex + 1 || 1}/${inChatSearchState.matches.length}`;
-        }
-      }, 300);
+    } catch (err) {
+      console.error('[-] Error fetching server in-chat search:', err);
     }
   }
-};
 
-function initInChatSearchEvents() {
-  const input = document.getElementById('in-chat-search-input');
-  if (input) {
-    input.addEventListener('input', (e) => {
-      const q = e.target.value;
-      if (inChatSearchState.debounceTimer) clearTimeout(inChatSearchState.debounceTimer);
-      inChatSearchState.debounceTimer = setTimeout(() => {
-        performInChatSearch(q);
-      }, 180);
-    });
+  window.jumpToOlderSearchResult = async function (messageId) {
+    const serverResults = document.getElementById('in-chat-server-results');
+    if (serverResults) serverResults.style.display = 'none';
 
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          window.navigateInChatSearch(-1);
-        } else {
-          window.navigateInChatSearch(1);
-        }
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        window.closeInChatSearch();
-      }
-    });
-  }
-
-  window.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
-      const isChatActive = Boolean(state.activeContact || state.activeSalon);
-      if (isChatActive) {
-        e.preventDefault();
-        window.toggleInChatSearch();
+    if (typeof window.jumpToPinnedMessage === 'function') {
+      await window.jumpToPinnedMessage(messageId);
+      if (inChatSearchState.query) {
+        setTimeout(() => {
+          inChatSearchState.matches = highlightSearchMatches(inChatSearchState.query);
+          const counter = document.getElementById('in-chat-search-counter');
+          if (counter && inChatSearchState.matches.length > 0) {
+            counter.textContent = `${inChatSearchState.currentIndex + 1 || 1}/${inChatSearchState.matches.length}`;
+          }
+        }, 300);
       }
     }
-  });
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initInChatSearchEvents);
-} else {
-  initInChatSearchEvents();
-}
-
-// ====================================================
-// User Profile & Avatar Management (WhatsApp Style)
-// ====================================================
-window._pendingAvatarBlob = null;
-
-window.openUserProfileModal = function () {
-  if (!state.user) return;
-  if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-
-  const modal = document.getElementById('modal-user-profile');
-  if (!modal) return;
-
-  const displayName = state.user.displayName || state.user.username || '';
-  const username = state.user.username || '';
-  const role = state.user.role === 'admin' ? 'Administrateur' : 'Membre';
-  const initial = (displayName || username || '?').charAt(0).toUpperCase();
-  const avatarUrl = state.user.avatarUrl || state.user.avatar_url;
-
-  const nameInput = document.getElementById('input-profile-displayname');
-  if (nameInput) nameInput.value = displayName;
-
-  const privacySelect = document.getElementById('select-profile-privacy-last-seen');
-  if (privacySelect) {
-    privacySelect.value = state.user.privacyLastSeen || state.user.privacy_last_seen || 'contacts';
-  }
-
-  const usernameEl = document.getElementById('profile-display-username');
-  if (usernameEl) usernameEl.textContent = `@${username}`;
-
-  const roleEl = document.getElementById('profile-display-role');
-  if (roleEl) roleEl.textContent = role;
-
-  const letterEl = document.getElementById('profile-avatar-letter');
-  const imgEl = document.getElementById('profile-avatar-img');
-  const removeBtn = document.getElementById('btn-profile-remove-photo');
-
-  if (letterEl) letterEl.textContent = initial;
-  window._pendingAvatarBlob = null;
-
-  if (avatarUrl) {
-    if (imgEl) {
-      imgEl.src = avatarUrl;
-      imgEl.style.display = 'block';
-    }
-    if (letterEl) letterEl.style.display = 'none';
-    if (removeBtn) removeBtn.style.display = 'inline-flex';
-  } else {
-    if (imgEl) {
-      imgEl.src = '';
-      imgEl.style.display = 'none';
-    }
-    if (letterEl) letterEl.style.display = 'block';
-    if (removeBtn) removeBtn.style.display = 'none';
-  }
-
-  const debugBtn = document.getElementById('btn-toggle-debug-profile');
-  if (debugBtn) {
-    const isDebugActive = localStorage.getItem('digicom_debug') === 'true';
-    debugBtn.textContent = isDebugActive ? '❌ Désactiver la console diagnostic' : '🛠️ Activer la console de diagnostic';
-    debugBtn.style.color = isDebugActive ? '#ef4444' : '#64748b';
-  }
-
-  modal.style.display = 'flex';
-};
-
-let _profileHeaderClicks = 0;
-let _profileHeaderTimer = null;
-window.handleProfileHeaderClick = function () {
-  _profileHeaderClicks++;
-  clearTimeout(_profileHeaderTimer);
-  _profileHeaderTimer = setTimeout(() => { _profileHeaderClicks = 0; }, 1500);
-  if (_profileHeaderClicks >= 5) {
-    _profileHeaderClicks = 0;
-    window.toggleDebugMode();
-  }
-};
-
-window.closeUserProfileModal = function () {
-  const modal = document.getElementById('modal-user-profile');
-  if (modal) modal.style.display = 'none';
-  window._pendingAvatarBlob = null;
-  const fileInput = document.getElementById('input-profile-avatar-file');
-  if (fileInput) fileInput.value = '';
-};
-
-window.openAboutModal = function () {
-  const modal = document.getElementById('modal-about-digicom');
-  if (modal) modal.style.display = 'flex';
-};
-
-window.closeAboutModal = function () {
-  const modal = document.getElementById('modal-about-digicom');
-  if (modal) modal.style.display = 'none';
-};
-
-window.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape') {
-    const aboutModal = document.getElementById('modal-about-digicom');
-    if (aboutModal && aboutModal.style.display === 'flex') {
-      window.closeAboutModal();
-    }
-  }
-});
-
-// Client-side lightweight image crop & compression for mobile efficiency
-window.handleProfileAvatarSelect = function (file) {
-  if (!file) return;
-  if (!file.type.startsWith('image/')) {
-    alert('Veuillez sélectionner un fichier image valide (JPG, PNG ou WebP).');
-    return;
-  }
-
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    const img = new Image();
-    img.onload = function () {
-      const maxDim = 320;
-      let w = img.width;
-      let h = img.height;
-      const minSide = Math.min(w, h);
-      const sx = (w - minSide) / 2;
-      const sy = (h - minSide) / 2;
-
-      const canvas = document.createElement('canvas');
-      canvas.width = maxDim;
-      canvas.height = maxDim;
-      const ctx = canvas.getContext('2d');
-      // Circular clipping for circular avatar badge
-      ctx.beginPath();
-      ctx.arc(maxDim / 2, maxDim / 2, maxDim / 2, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, maxDim, maxDim);
-
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        window._pendingAvatarBlob = blob;
-        const previewUrl = URL.createObjectURL(blob);
-        const imgEl = document.getElementById('profile-avatar-img');
-        const letterEl = document.getElementById('profile-avatar-letter');
-        const removeBtn = document.getElementById('btn-profile-remove-photo');
-        if (imgEl) {
-          imgEl.src = previewUrl;
-          imgEl.style.display = 'block';
-        }
-        if (letterEl) letterEl.style.display = 'none';
-        if (removeBtn) removeBtn.style.display = 'inline-flex';
-      }, 'image/webp', 0.85);
-    };
-    img.src = e.target.result;
   };
-  reader.readAsDataURL(file);
-};
 
-window.saveUserProfile = async function () {
-  if (!state.user) return;
-  const saveBtn = document.getElementById('btn-save-profile');
-  const nameInput = document.getElementById('input-profile-displayname');
-  const newName = nameInput ? nameInput.value.trim() : '';
-
-  if (!newName) {
-    alert('Le nom d\'affichage ne peut pas être vide.');
-    return;
-  }
-
-  if (saveBtn) {
-    saveBtn.disabled = true;
-    saveBtn.innerHTML = '<span>Enregistrement...</span>';
-  }
-
-  try {
-    let updatedAvatarUrl = state.user.avatarUrl || state.user.avatar_url;
-
-    // 1. Upload avatar if pending
-    if (window._pendingAvatarBlob) {
-      const formData = new FormData();
-      formData.append('avatar', window._pendingAvatarBlob, 'avatar.webp');
-      const avRes = await authFetch('/api/user/avatar', {
-        method: 'POST',
-        body: formData
+  function initInChatSearchEvents() {
+    const input = document.getElementById('in-chat-search-input');
+    if (input) {
+      input.addEventListener('input', (e) => {
+        const q = e.target.value;
+        if (inChatSearchState.debounceTimer) clearTimeout(inChatSearchState.debounceTimer);
+        inChatSearchState.debounceTimer = setTimeout(() => {
+          performInChatSearch(q);
+        }, 180);
       });
-      if (avRes.ok) {
-        const avData = await avRes.json();
-        if (avData && avData.avatarUrl) {
-          updatedAvatarUrl = avData.avatarUrl;
+
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (e.shiftKey) {
+            window.navigateInChatSearch(-1);
+          } else {
+            window.navigateInChatSearch(1);
+          }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          window.closeInChatSearch();
         }
-      } else {
-        const err = await avRes.json().catch(() => ({}));
-        alert(err.error || 'Erreur lors du téléversement de la photo.');
-      }
+      });
     }
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        const isChatActive = Boolean(state.activeContact || state.activeSalon);
+        if (isChatActive) {
+          e.preventDefault();
+          window.toggleInChatSearch();
+        }
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initInChatSearchEvents);
+  } else {
+    initInChatSearchEvents();
+  }
+
+  // ====================================================
+  // User Profile & Avatar Management (WhatsApp Style)
+  // ====================================================
+  window._pendingAvatarBlob = null;
+
+  window.openUserProfileModal = function () {
+    if (!state.user) return;
+    if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+
+    const modal = document.getElementById('modal-user-profile');
+    if (!modal) return;
+
+    const displayName = state.user.displayName || state.user.username || '';
+    const username = state.user.username || '';
+    const role = state.user.role === 'admin' ? 'Administrateur' : 'Membre';
+    const initial = (displayName || username || '?').charAt(0).toUpperCase();
+    const avatarUrl = state.user.avatarUrl || state.user.avatar_url;
+
+    const nameInput = document.getElementById('input-profile-displayname');
+    if (nameInput) nameInput.value = displayName;
 
     const privacySelect = document.getElementById('select-profile-privacy-last-seen');
-    const newPrivacy = privacySelect ? privacySelect.value : 'contacts';
+    if (privacySelect) {
+      privacySelect.value = state.user.privacyLastSeen || state.user.privacy_last_seen || 'contacts';
+    }
 
-    // 2. Update display name or privacy if changed
-    if (newName !== (state.user.displayName || state.user.username) || newPrivacy !== (state.user.privacyLastSeen || state.user.privacy_last_seen || 'contacts')) {
-      const profRes = await authFetch('/api/user/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: newName, privacyLastSeen: newPrivacy })
-      });
-      if (!profRes.ok) {
-        const err = await profRes.json().catch(() => ({}));
-        alert(err.error || 'Erreur lors de la mise à jour du profil.');
+    const usernameEl = document.getElementById('profile-display-username');
+    if (usernameEl) usernameEl.textContent = `@${username}`;
+
+    const roleEl = document.getElementById('profile-display-role');
+    if (roleEl) roleEl.textContent = role;
+
+    const letterEl = document.getElementById('profile-avatar-letter');
+    const imgEl = document.getElementById('profile-avatar-img');
+    const removeBtn = document.getElementById('btn-profile-remove-photo');
+
+    if (letterEl) letterEl.textContent = initial;
+    window._pendingAvatarBlob = null;
+
+    if (avatarUrl) {
+      if (imgEl) {
+        imgEl.src = avatarUrl;
+        imgEl.style.display = 'block';
       }
-    }
-
-    // 3. Update local state
-    state.user.displayName = newName;
-    state.user.privacyLastSeen = newPrivacy;
-    state.user.privacy_last_seen = newPrivacy;
-    state.user.avatarUrl = updatedAvatarUrl;
-    state.user.avatar_url = updatedAvatarUrl;
-    localStorage.setItem('digicom_user', JSON.stringify(state.user));
-
-    updateCurrentUserUI();
-    window.closeUserProfileModal();
-    if (typeof showToast === 'function') {
-      showToast('Profil mis à jour avec succès');
-    }
-  } catch (err) {
-    console.error('[-] Error saving user profile:', err);
-    alert('Erreur lors de l\'enregistrement : ' + err.message);
-  } finally {
-    if (saveBtn) {
-      saveBtn.disabled = false;
-      saveBtn.innerHTML = '<span>Enregistrer</span>';
-    }
-  }
-};
-
-window.removeUserAvatar = async function () {
-  if (!confirm('Voulez-vous supprimer votre photo de profil ?')) return;
-  try {
-    const res = await authFetch('/api/user/avatar', { method: 'DELETE' });
-    if (res.ok) {
-      state.user.avatarUrl = null;
-      state.user.avatar_url = null;
-      localStorage.setItem('digicom_user', JSON.stringify(state.user));
-      window._pendingAvatarBlob = null;
-
-      const imgEl = document.getElementById('profile-avatar-img');
-      const letterEl = document.getElementById('profile-avatar-letter');
-      const removeBtn = document.getElementById('btn-profile-remove-photo');
-      const initial = (state.user.displayName || state.user.username || '?').charAt(0).toUpperCase();
-
+      if (letterEl) letterEl.style.display = 'none';
+      if (removeBtn) removeBtn.style.display = 'inline-flex';
+    } else {
       if (imgEl) {
         imgEl.src = '';
         imgEl.style.display = 'none';
       }
-      if (letterEl) {
-        letterEl.textContent = initial;
-        letterEl.style.display = 'block';
-      }
+      if (letterEl) letterEl.style.display = 'block';
       if (removeBtn) removeBtn.style.display = 'none';
-
-      updateCurrentUserUI();
-      if (typeof showToast === 'function') {
-        showToast('Photo de profil supprimée');
-      }
-    } else {
-      alert('Erreur lors de la suppression de la photo.');
     }
-  } catch (err) {
-    console.error('[-] Error deleting avatar:', err);
-  }
-};
 
-// Hook file input listener
-document.addEventListener('DOMContentLoaded', () => {
-  const inputAvatarFile = document.getElementById('input-profile-avatar-file');
-  if (inputAvatarFile) {
-    inputAvatarFile.addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (file) window.handleProfileAvatarSelect(file);
-    });
-  }
-});
-if (document.readyState !== 'loading') {
-  const inputAvatarFile = document.getElementById('input-profile-avatar-file');
-  if (inputAvatarFile) {
-    inputAvatarFile.addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (file) window.handleProfileAvatarSelect(file);
-    });
-  }
-}
-
-// ---------------- MOBILE DEVTOOLS & DIAGNOSTIC CONSOLE (ERUDA) ----------------
-function loadErudaDebugger(autoOpen = false) {
-  if (window.eruda) {
-    if (autoOpen && typeof window.eruda.show === 'function') {
-      window.eruda.show();
-    }
-    return;
-  }
-  const script = document.createElement('script');
-  script.src = '/js/eruda.min.js';
-  script.onload = () => {
-    if (window.eruda && typeof window.eruda.init === 'function') {
-      window.eruda.init({
-        tool: ['console', 'elements', 'network', 'resources', 'info'],
-        defaults: {
-          theme: 'Dark'
-        }
-      });
-      console.log('%c[*] DigiCom Console de Diagnostic Active', 'color: #10b981; font-weight: bold; font-size: 13px;');
-      console.log('App: DigiCom (Mode Diagnostic)');
-      console.log('User-Agent:', navigator.userAgent);
-      console.log('Résolution Viewport:', window.innerWidth + 'x' + window.innerHeight, '| Ratio Pixels:', window.devicePixelRatio);
-      console.log('Réseau en ligne:', navigator.onLine);
-      console.log('Statut WebSocket:', Boolean(state.socket && state.socket.connected));
-      console.log('Utilisateur Actif:', state.user ? (state.user.username + ' (ID: ' + state.user.id + ')') : 'Non connecté');
-
-      const debugBtn = document.getElementById('btn-toggle-debug-profile');
-      if (debugBtn) {
-        debugBtn.textContent = '❌ Désactiver la console diagnostic';
-        debugBtn.style.color = '#ef4444';
-      }
-
-      if (autoOpen && typeof window.eruda.show === 'function') {
-        setTimeout(() => window.eruda.show(), 350);
-      }
-    }
-  };
-  script.onerror = () => {
-    console.error('[-] Impossible de charger la console Eruda.');
-  };
-  document.head.appendChild(script);
-}
-
-function toggleDebugMode() {
-  const isDebugActive = localStorage.getItem('digicom_debug') === 'true';
-  if (isDebugActive) {
-    localStorage.removeItem('digicom_debug');
-    if (window.eruda && typeof window.eruda.destroy === 'function') {
-      window.eruda.destroy();
-      window.eruda = null;
-    }
     const debugBtn = document.getElementById('btn-toggle-debug-profile');
     if (debugBtn) {
-      debugBtn.textContent = '🛠️ Activer la console de diagnostic';
-      debugBtn.style.color = '#64748b';
+      const isDebugActive = localStorage.getItem('digicom_debug') === 'true';
+      debugBtn.textContent = isDebugActive ? '❌ Désactiver la console diagnostic' : '🛠️ Activer la console de diagnostic';
+      debugBtn.style.color = isDebugActive ? '#ef4444' : '#64748b';
     }
-    alert('Mode Diagnostic désactivé.');
-  } else {
-    localStorage.setItem('digicom_debug', 'true');
-    loadErudaDebugger(true);
-    alert('Console de diagnostic activée !\n\nTouchez la bulle d\'outils flottante en bas à droite pour ouvrir la console et inspecter les erreurs.');
-  }
-}
-window.toggleDebugMode = toggleDebugMode;
-window.loadErudaDebugger = loadErudaDebugger;
 
-// Auto-check at startup for ?debug=true or persistent debug flag
-(function checkDebugParam() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const debug = params.get('debug');
-    if (debug === 'false' || debug === '0' || debug === 'off') {
-      localStorage.removeItem('digicom_debug');
+    modal.style.display = 'flex';
+  };
+
+  let _profileHeaderClicks = 0;
+  let _profileHeaderTimer = null;
+  window.handleProfileHeaderClick = function () {
+    _profileHeaderClicks++;
+    clearTimeout(_profileHeaderTimer);
+    _profileHeaderTimer = setTimeout(() => { _profileHeaderClicks = 0; }, 1500);
+    if (_profileHeaderClicks >= 5) {
+      _profileHeaderClicks = 0;
+      window.toggleDebugMode();
+    }
+  };
+
+  window.closeUserProfileModal = function () {
+    const modal = document.getElementById('modal-user-profile');
+    if (modal) modal.style.display = 'none';
+    window._pendingAvatarBlob = null;
+    const fileInput = document.getElementById('input-profile-avatar-file');
+    if (fileInput) fileInput.value = '';
+  };
+
+  window.openAboutModal = function () {
+    const modal = document.getElementById('modal-about-digicom');
+    if (modal) modal.style.display = 'flex';
+  };
+
+  window.closeAboutModal = function () {
+    const modal = document.getElementById('modal-about-digicom');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      const aboutModal = document.getElementById('modal-about-digicom');
+      if (aboutModal && aboutModal.style.display === 'flex') {
+        window.closeAboutModal();
+      }
+    }
+  });
+
+  // Client-side lightweight image crop & compression for mobile efficiency
+  window.handleProfileAvatarSelect = function (file) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Veuillez sélectionner un fichier image valide (JPG, PNG ou WebP).');
       return;
     }
-    if (debug === 'true' || debug === '1' || debug === 'on' || localStorage.getItem('digicom_debug') === 'true') {
-      localStorage.setItem('digicom_debug', 'true');
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => loadErudaDebugger(false));
-      } else {
-        loadErudaDebugger(false);
-      }
-    }
-  } catch (e) { }
-})();
 
-// ====================================================
-// Custom Wallpaper & Background Customization System
-// ====================================================
-
-window.openWallpaperModal = function () {
-  if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-  const modal = document.getElementById('chat-wallpaper-modal');
-  if (!modal) return;
-
-  const currentPreset = localStorage.getItem('digicom_wallpaper_preset') || 'doodle-default';
-  const customImg = localStorage.getItem('digicom_wallpaper_custom_img');
-  const opacityVal = localStorage.getItem('digicom_wallpaper_opacity') || '82';
-
-  // Highlight active preset
-  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
-  presetItems.forEach(item => {
-    if (item.dataset.preset === currentPreset) item.classList.add('active');
-    else item.classList.remove('active');
-  });
-
-  // Custom preview row
-  const previewRow = document.getElementById('wallpaper-custom-preview-row');
-  const previewImg = document.getElementById('wallpaper-custom-preview-img');
-  if (customImg && previewRow && previewImg) {
-    previewImg.src = customImg;
-    previewRow.style.display = 'flex';
-  } else if (previewRow) {
-    previewRow.style.display = 'none';
-  }
-
-  // Slider val
-  const slider = document.getElementById('wallpaper-dim-slider');
-  const opacityValEl = document.getElementById('wallpaper-opacity-val');
-  if (slider) slider.value = opacityVal;
-  if (opacityValEl) opacityValEl.textContent = opacityVal + '%';
-
-  if (typeof showModal === 'function') showModal('chat-wallpaper-modal');
-  else modal.style.display = 'flex';
-};
-
-window.selectWallpaperPreset = function (presetKey) {
-  localStorage.setItem('digicom_wallpaper_preset', presetKey);
-  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
-  presetItems.forEach(item => {
-    if (item.dataset.preset === presetKey) item.classList.add('active');
-    else item.classList.remove('active');
-  });
-  window.applyWallpaperSettings();
-};
-
-window.handleCustomWallpaperUpload = function (event) {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
-
-  if (!file.type.startsWith('image/')) {
-    if (typeof showToast === 'function') showToast('Veuillez sélectionner un fichier image valide.', 'error');
-    return;
-  }
-
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    const img = new Image();
-    img.onload = function () {
-      // Ultra-light compression using Canvas for fast load and minimal localStorage footprint (~100 KB)
-      const compressCanvas = (maxDim, quality) => {
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      const img = new Image();
+      img.onload = function () {
+        const maxDim = 320;
         let w = img.width;
         let h = img.height;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) {
-            h = Math.round((h * maxDim) / w);
-            w = maxDim;
-          } else {
-            w = Math.round((w * maxDim) / h);
-            h = maxDim;
-          }
-        }
+        const minSide = Math.min(w, h);
+        const sx = (w - minSide) / 2;
+        const sy = (h - minSide) / 2;
+
         const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
+        canvas.width = maxDim;
+        canvas.height = maxDim;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        try {
-          return canvas.toDataURL('image/webp', quality);
-        } catch (err) {
-          return canvas.toDataURL('image/jpeg', quality);
-        }
+        // Circular clipping for circular avatar badge
+        ctx.beginPath();
+        ctx.arc(maxDim / 2, maxDim / 2, maxDim / 2, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, maxDim, maxDim);
+
+        canvas.toBlob((blob) => {
+          if (!blob) return;
+          window._pendingAvatarBlob = blob;
+          const previewUrl = URL.createObjectURL(blob);
+          const imgEl = document.getElementById('profile-avatar-img');
+          const letterEl = document.getElementById('profile-avatar-letter');
+          const removeBtn = document.getElementById('btn-profile-remove-photo');
+          if (imgEl) {
+            imgEl.src = previewUrl;
+            imgEl.style.display = 'block';
+          }
+          if (letterEl) letterEl.style.display = 'none';
+          if (removeBtn) removeBtn.style.display = 'inline-flex';
+        }, 'image/webp', 0.85);
       };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
 
-      let compressedDataUrl = compressCanvas(1080, 0.65);
+  window.saveUserProfile = async function () {
+    if (!state.user) return;
+    const saveBtn = document.getElementById('btn-save-profile');
+    const nameInput = document.getElementById('input-profile-displayname');
+    const newName = nameInput ? nameInput.value.trim() : '';
 
-      try {
-        localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
-        localStorage.setItem('digicom_wallpaper_preset', 'custom');
-      } catch (err) {
-        console.warn('[-] Premier essai de stockage echoue, tentative secours ultra-compressee...', err);
-        try {
-          // Secours ultra-léger (~50 KB)
-          compressedDataUrl = compressCanvas(720, 0.45);
-          localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
-          localStorage.setItem('digicom_wallpaper_preset', 'custom');
-        } catch (err2) {
-          console.error('[-] Storage quota exceeded even after heavy compression:', err2);
-          if (typeof showToast === 'function') showToast('Stockage navigateur plein. Supprimez des données pour libérer de l\'espace.', 'error');
-          return;
+    if (!newName) {
+      alert('Le nom d\'affichage ne peut pas être vide.');
+      return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<span>Enregistrement...</span>';
+    }
+
+    try {
+      let updatedAvatarUrl = state.user.avatarUrl || state.user.avatar_url;
+
+      // 1. Upload avatar if pending
+      if (window._pendingAvatarBlob) {
+        const formData = new FormData();
+        formData.append('avatar', window._pendingAvatarBlob, 'avatar.webp');
+        const avRes = await authFetch('/api/user/avatar', {
+          method: 'POST',
+          body: formData
+        });
+        if (avRes.ok) {
+          const avData = await avRes.json();
+          if (avData && avData.avatarUrl) {
+            updatedAvatarUrl = avData.avatarUrl;
+          }
+        } else {
+          const err = await avRes.json().catch(() => ({}));
+          alert(err.error || 'Erreur lors du téléversement de la photo.');
         }
       }
 
-      const previewRow = document.getElementById('wallpaper-custom-preview-row');
-      const previewImg = document.getElementById('wallpaper-custom-preview-img');
-      if (previewRow && previewImg) {
-        previewImg.src = compressedDataUrl;
-        previewRow.style.display = 'flex';
+      const privacySelect = document.getElementById('select-profile-privacy-last-seen');
+      const newPrivacy = privacySelect ? privacySelect.value : 'contacts';
+
+      // 2. Update display name or privacy if changed
+      if (newName !== (state.user.displayName || state.user.username) || newPrivacy !== (state.user.privacyLastSeen || state.user.privacy_last_seen || 'contacts')) {
+        const profRes = await authFetch('/api/user/profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ displayName: newName, privacyLastSeen: newPrivacy })
+        });
+        if (!profRes.ok) {
+          const err = await profRes.json().catch(() => ({}));
+          alert(err.error || 'Erreur lors de la mise à jour du profil.');
+        }
       }
 
-      const presetItems = document.querySelectorAll('.wallpaper-preset-item');
-      presetItems.forEach(item => item.classList.remove('active'));
+      // 3. Update local state
+      state.user.displayName = newName;
+      state.user.privacyLastSeen = newPrivacy;
+      state.user.privacy_last_seen = newPrivacy;
+      state.user.avatarUrl = updatedAvatarUrl;
+      state.user.avatar_url = updatedAvatarUrl;
+      localStorage.setItem('digicom_user', JSON.stringify(state.user));
 
-      window.applyWallpaperSettings();
-      if (typeof showToast === 'function') showToast('Fond d\'écran personnalisé appliqué avec succès !', 'success');
-    };
-    img.src = e.target.result;
+      updateCurrentUserUI();
+      window.closeUserProfileModal();
+      if (typeof showToast === 'function') {
+        showToast('Profil mis à jour avec succès');
+      }
+    } catch (err) {
+      console.error('[-] Error saving user profile:', err);
+      alert('Erreur lors de l\'enregistrement : ' + err.message);
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<span>Enregistrer</span>';
+      }
+    }
   };
-  reader.readAsDataURL(file);
-};
 
-window.removeCustomWallpaper = function () {
-  localStorage.removeItem('digicom_wallpaper_custom_img');
-  localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
-  const previewRow = document.getElementById('wallpaper-custom-preview-row');
-  if (previewRow) previewRow.style.display = 'none';
+  window.removeUserAvatar = async function () {
+    const isConfirmed = await window.showConfirmDialog({
+      title: 'Supprimer la photo ?',
+      message: 'Voulez-vous supprimer votre photo de profil ?',
+      confirmText: 'Supprimer',
+      cancelText: 'Annuler',
+      danger: true
+    });
+    if (!isConfirmed) return;
+    try {
+      const res = await authFetch('/api/user/avatar', { method: 'DELETE' });
+      if (res.ok) {
+        state.user.avatarUrl = null;
+        state.user.avatar_url = null;
+        localStorage.setItem('digicom_user', JSON.stringify(state.user));
+        window._pendingAvatarBlob = null;
 
-  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
-  presetItems.forEach(item => {
-    if (item.dataset.preset === 'doodle-default') item.classList.add('active');
-    else item.classList.remove('active');
-  });
+        const imgEl = document.getElementById('profile-avatar-img');
+        const letterEl = document.getElementById('profile-avatar-letter');
+        const removeBtn = document.getElementById('btn-profile-remove-photo');
+        const initial = (state.user.displayName || state.user.username || '?').charAt(0).toUpperCase();
 
-  window.applyWallpaperSettings();
-  if (typeof showToast === 'function') showToast('Image personnalisée supprimée.', 'info');
-};
+        if (imgEl) {
+          imgEl.src = '';
+          imgEl.style.display = 'none';
+        }
+        if (letterEl) {
+          letterEl.textContent = initial;
+          letterEl.style.display = 'block';
+        }
+        if (removeBtn) removeBtn.style.display = 'none';
 
-window.updateWallpaperDimOpacity = function (val) {
-  localStorage.setItem('digicom_wallpaper_opacity', val);
-  const opacityValEl = document.getElementById('wallpaper-opacity-val');
-  if (opacityValEl) opacityValEl.textContent = val + '%';
-  window.applyWallpaperSettings();
-};
-
-window.resetWallpaperToDefault = function () {
-  localStorage.removeItem('digicom_wallpaper_custom_img');
-  localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
-  localStorage.setItem('digicom_wallpaper_opacity', '82');
-
-  const previewRow = document.getElementById('wallpaper-custom-preview-row');
-  if (previewRow) previewRow.style.display = 'none';
-
-  const slider = document.getElementById('wallpaper-dim-slider');
-  const opacityValEl = document.getElementById('wallpaper-opacity-val');
-  if (slider) slider.value = 82;
-  if (opacityValEl) opacityValEl.textContent = '82%';
-
-  const presetItems = document.querySelectorAll('.wallpaper-preset-item');
-  presetItems.forEach(item => {
-    if (item.dataset.preset === 'doodle-default') item.classList.add('active');
-    else item.classList.remove('active');
-  });
-
-  window.applyWallpaperSettings();
-  if (typeof showToast === 'function') showToast('Fond d\'écran réinitialisé.', 'info');
-};
-
-window.applyWallpaperSettings = function () {
-  const bentoChat = document.querySelector('.bento-chat');
-  if (!bentoChat) return;
-
-  const preset = localStorage.getItem('digicom_wallpaper_preset') || 'doodle-default';
-  const customImg = localStorage.getItem('digicom_wallpaper_custom_img');
-  const dimVal = parseInt(localStorage.getItem('digicom_wallpaper_opacity') || '82', 10);
-  const opacityRatio = (dimVal / 100).toFixed(2);
-  const secondaryRatio = Math.min(1, (dimVal / 100 + 0.08)).toFixed(2);
-
-  if (preset === 'custom' && customImg) {
-    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(11, 20, 26, ${opacityRatio}) 0%, rgba(11, 20, 26, ${secondaryRatio}) 100%), url("${customImg}")`;
-    bentoChat.style.backgroundRepeat = 'no-repeat';
-    bentoChat.style.backgroundSize = 'cover';
-    bentoChat.style.backgroundColor = '#0b141a';
-  } else if (preset === 'dark-pure') {
-    bentoChat.style.backgroundImage = 'none';
-    bentoChat.style.backgroundColor = '#0b141a';
-  } else if (preset === 'night-gradient') {
-    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(15, 23, 42, ${opacityRatio}) 0%, rgba(2, 6, 23, ${secondaryRatio}) 100%)`;
-    bentoChat.style.backgroundColor = '#020617';
-  } else if (preset === 'emerald-doodle') {
-    bentoChat.style.backgroundColor = '#022c22';
-    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(2, 44, 34, ${opacityRatio}) 0%, rgba(2, 44, 34, ${secondaryRatio}) 100%), url('/img/bubble.webp')`;
-    bentoChat.style.backgroundRepeat = 'repeat';
-    bentoChat.style.backgroundSize = (window.innerWidth <= 768) ? '380px' : '400px';
-  } else {
-    // Default: Doodle Officiel
-    bentoChat.style.backgroundColor = '#0b141a';
-    bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(11, 20, 26, ${opacityRatio}) 0%, rgba(11, 20, 26, ${secondaryRatio}) 100%), url('/img/bubble.webp')`;
-    bentoChat.style.backgroundRepeat = 'repeat';
-    bentoChat.style.backgroundSize = (window.innerWidth <= 768) ? '380px' : '400px';
-  }
-};
-
-// Auto-apply saved wallpaper on load
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(window.applyWallpaperSettings, 100);
-  });
-} else {
-  setTimeout(window.applyWallpaperSettings, 100);
-}
-
-/* ==========================================================================
-   SALON FLOATING MEETING CONTROLLER (APPROCHE B - IN-DOM OVERLAY & DOCUMENT PIP)
-   ========================================================================== */
-
-const salonMeetingState = {
-  api: null,
-  activeSalonId: null,
-  roomName: null,
-  isMinimized: false,
-  isExpanded: false,
-  docPipWindow: null,
-  isStarting: false
-};
-
-let jitsiScriptLoadingPromise = null;
-function loadJitsiScript() {
-  if (window.JitsiMeetExternalAPI) return Promise.resolve();
-  if (jitsiScriptLoadingPromise) return jitsiScriptLoadingPromise;
-
-  jitsiScriptLoadingPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[src*="meet.digiroys.com/external_api.js"]');
-    if (existing) {
-      if (window.JitsiMeetExternalAPI) {
-        resolve();
+        updateCurrentUserUI();
+        if (typeof showToast === 'function') {
+          showToast('Photo de profil supprimée');
+        }
       } else {
-        existing.addEventListener('load', () => resolve(), { once: true });
-        existing.addEventListener('error', (e) => reject(new Error('Erreur de chargement Jitsi API')), { once: true });
+        alert('Erreur lors de la suppression de la photo.');
+      }
+    } catch (err) {
+      console.error('[-] Error deleting avatar:', err);
+    }
+  };
+
+  // Hook file input listener
+  document.addEventListener('DOMContentLoaded', () => {
+    const inputAvatarFile = document.getElementById('input-profile-avatar-file');
+    if (inputAvatarFile) {
+      inputAvatarFile.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) window.handleProfileAvatarSelect(file);
+      });
+    }
+  });
+  if (document.readyState !== 'loading') {
+    const inputAvatarFile = document.getElementById('input-profile-avatar-file');
+    if (inputAvatarFile) {
+      inputAvatarFile.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) window.handleProfileAvatarSelect(file);
+      });
+    }
+  }
+
+  // ---------------- MOBILE DEVTOOLS & DIAGNOSTIC CONSOLE (ERUDA) ----------------
+  function loadErudaDebugger(autoOpen = false) {
+    if (window.eruda) {
+      if (autoOpen && typeof window.eruda.show === 'function') {
+        window.eruda.show();
       }
       return;
     }
     const script = document.createElement('script');
-    script.src = 'https://meet.digiroys.com/external_api.js';
-    script.async = true;
+    script.src = '/js/eruda.min.js';
     script.onload = () => {
-      console.log('[+] Jitsi external API loaded successfully.');
-      resolve();
+      if (window.eruda && typeof window.eruda.init === 'function') {
+        window.eruda.init({
+          tool: ['console', 'elements', 'network', 'resources', 'info'],
+          defaults: {
+            theme: 'Dark'
+          }
+        });
+        console.log('%c[*] DigiCom Console de Diagnostic Active', 'color: #10b981; font-weight: bold; font-size: 13px;');
+        console.log('App: DigiCom (Mode Diagnostic)');
+        console.log('User-Agent:', navigator.userAgent);
+        console.log('Résolution Viewport:', window.innerWidth + 'x' + window.innerHeight, '| Ratio Pixels:', window.devicePixelRatio);
+        console.log('Réseau en ligne:', navigator.onLine);
+        console.log('Statut WebSocket:', Boolean(state.socket && state.socket.connected));
+        console.log('Utilisateur Actif:', state.user ? (state.user.username + ' (ID: ' + state.user.id + ')') : 'Non connecté');
+
+        const debugBtn = document.getElementById('btn-toggle-debug-profile');
+        if (debugBtn) {
+          debugBtn.textContent = '❌ Désactiver la console diagnostic';
+          debugBtn.style.color = '#ef4444';
+        }
+
+        if (autoOpen && typeof window.eruda.show === 'function') {
+          setTimeout(() => window.eruda.show(), 350);
+        }
+      }
     };
-    script.onerror = (err) => {
-      console.error('[-] Failed to load Jitsi external API from meet.digiroys.com', err);
-      jitsiScriptLoadingPromise = null;
-      reject(new Error('Impossible de joindre le serveur de réunion (meet.digiroys.com).'));
+    script.onerror = () => {
+      console.error('[-] Impossible de charger la console Eruda.');
     };
     document.head.appendChild(script);
-  });
-  return jitsiScriptLoadingPromise;
-}
-
-async function startOrToggleSalonMeeting() {
-  if (!state.activeSalon) {
-    if (typeof showToast === 'function') showToast('Veuillez d\'abord ouvrir un salon.');
-    return;
-  }
-  const salon = state.activeSalon;
-
-  // Si une réunion est déjà active pour ce salon, restaurer ou basculer
-  if (salonMeetingState.api && salonMeetingState.activeSalonId === salon.id) {
-    if (salonMeetingState.isMinimized) {
-      restoreSalonMeeting();
-    } else {
-      minimizeSalonMeeting();
-    }
-    return;
   }
 
-  if (salonMeetingState.isStarting) return;
-  salonMeetingState.isStarting = true;
-
-  try {
-    if (typeof showToast === 'function') showToast('Démarrage de la réunion...');
-    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
-    const res = await fetch(`/api/salons/${salon.id}/meeting/start`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+  function toggleDebugMode() {
+    const isDebugActive = localStorage.getItem('digicom_debug') === 'true';
+    if (isDebugActive) {
+      localStorage.removeItem('digicom_debug');
+      if (window.eruda && typeof window.eruda.destroy === 'function') {
+        window.eruda.destroy();
+        window.eruda = null;
       }
+      const debugBtn = document.getElementById('btn-toggle-debug-profile');
+      if (debugBtn) {
+        debugBtn.textContent = '🛠️ Activer la console de diagnostic';
+        debugBtn.style.color = '#64748b';
+      }
+      alert('Mode Diagnostic désactivé.');
+    } else {
+      localStorage.setItem('digicom_debug', 'true');
+      loadErudaDebugger(true);
+      alert('Console de diagnostic activée !\n\nTouchez la bulle d\'outils flottante en bas à droite pour ouvrir la console et inspecter les erreurs.');
+    }
+  }
+  window.toggleDebugMode = toggleDebugMode;
+  window.loadErudaDebugger = loadErudaDebugger;
+
+  // Auto-check at startup for ?debug=true or persistent debug flag
+  (function checkDebugParam() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const debug = params.get('debug');
+      if (debug === 'false' || debug === '0' || debug === 'off') {
+        localStorage.removeItem('digicom_debug');
+        return;
+      }
+      if (debug === 'true' || debug === '1' || debug === 'on' || localStorage.getItem('digicom_debug') === 'true') {
+        localStorage.setItem('digicom_debug', 'true');
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', () => loadErudaDebugger(false));
+        } else {
+          loadErudaDebugger(false);
+        }
+      }
+    } catch (e) { }
+  })();
+
+  // ====================================================
+  // Custom Wallpaper & Background Customization System
+  // ====================================================
+
+  window.openWallpaperModal = function () {
+    if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
+    const modal = document.getElementById('chat-wallpaper-modal');
+    if (!modal) return;
+
+    const currentPreset = localStorage.getItem('digicom_wallpaper_preset') || 'doodle-default';
+    const customImg = localStorage.getItem('digicom_wallpaper_custom_img');
+    const opacityVal = localStorage.getItem('digicom_wallpaper_opacity') || '82';
+
+    // Highlight active preset
+    const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+    presetItems.forEach(item => {
+      if (item.dataset.preset === currentPreset) item.classList.add('active');
+      else item.classList.remove('active');
     });
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || 'Erreur lors du démarrage de la réunion');
+    // Custom preview row
+    const previewRow = document.getElementById('wallpaper-custom-preview-row');
+    const previewImg = document.getElementById('wallpaper-custom-preview-img');
+    if (customImg && previewRow && previewImg) {
+      previewImg.src = customImg;
+      previewRow.style.display = 'flex';
+    } else if (previewRow) {
+      previewRow.style.display = 'none';
     }
 
-    const data = await res.json();
-    salonMeetingState.isHost = true;
-    salonMeetingState.isHostSalonId = salon.id;
-    await openSalonMeetingWindow(data.roomName, data.salonName || salon.name, salon.id);
-  } catch (err) {
-    console.error('[-] startOrToggleSalonMeeting error:', err);
-    if (typeof showToast === 'function') showToast(err.message || 'Erreur réunion');
-  } finally {
-    salonMeetingState.isStarting = false;
-  }
-}
+    // Slider val
+    const slider = document.getElementById('wallpaper-dim-slider');
+    const opacityValEl = document.getElementById('wallpaper-opacity-val');
+    if (slider) slider.value = opacityVal;
+    if (opacityValEl) opacityValEl.textContent = opacityVal + '%';
 
-async function joinSalonMeeting(roomName, salonId) {
-  if (!roomName) return;
+    if (typeof showModal === 'function') showModal('chat-wallpaper-modal');
+    else modal.style.display = 'flex';
+  };
 
-  // Si on n'est pas dans ce salon, changer de vue pour ouvrir le salon
-  if (salonId && (!state.activeSalon || String(state.activeSalon.id) !== String(salonId))) {
-    const targetSalon = Array.isArray(state.salons) && state.salons.find(s => String(s.id) === String(salonId));
-    if (targetSalon && typeof selectSalon === 'function') {
-      selectSalon(targetSalon);
-    }
-  }
-
-  const salonTitle = (state.activeSalon && String(state.activeSalon.id) === String(salonId))
-    ? state.activeSalon.name
-    : 'Salon';
-
-  await openSalonMeetingWindow(roomName, salonTitle, salonId || (state.activeSalon ? state.activeSalon.id : null));
-}
-
-function isCurrentUserMeetingHost(salonId) {
-  if (salonMeetingState.isHost && salonMeetingState.activeSalonId === salonId) return true;
-  if (salonMeetingState.isHostSalonId && String(salonMeetingState.isHostSalonId) === String(salonId)) return true;
-  const currentUserId = state.user && state.user.id;
-  if (!currentUserId) return false;
-  if (state.salonMessages && state.salonMessages[salonId]) {
-    const activeMeeting = [...state.salonMessages[salonId]].reverse().find(m => {
-      try {
-        const d = typeof m.content === 'object' ? m.content : JSON.parse(m.content);
-        return d && d.type === 'meeting' && d.status !== 'ended';
-      } catch (e) { return false; }
+  window.selectWallpaperPreset = function (presetKey) {
+    localStorage.setItem('digicom_wallpaper_preset', presetKey);
+    const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+    presetItems.forEach(item => {
+      if (item.dataset.preset === presetKey) item.classList.add('active');
+      else item.classList.remove('active');
     });
-    if (activeMeeting) {
-      const parsed = typeof activeMeeting.content === 'object' ? activeMeeting.content : JSON.parse(activeMeeting.content);
-      if (parsed.startedById && String(parsed.startedById) === String(currentUserId)) return true;
-      if (activeMeeting.senderId && String(activeMeeting.senderId) === String(currentUserId)) return true;
-      if (activeMeeting.sender_id && String(activeMeeting.sender_id) === String(currentUserId)) return true;
-    }
-  }
-  return false;
-}
+    window.applyWallpaperSettings();
+  };
 
-async function openSalonMeetingWindow(roomName, salonTitle, salonId) {
-  try {
-    // Si déjà dans cette salle et ouvert, simplement restaurer
-    if (salonMeetingState.api && salonMeetingState.roomName === roomName) {
-      restoreSalonMeeting();
+  window.handleCustomWallpaperUpload = function (event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      if (typeof showToast === 'function') showToast('Veuillez sélectionner un fichier image valide.', 'error');
       return;
     }
 
-    // Si une autre réunion était en cours, fermer l'ancienne
-    if (salonMeetingState.api) {
-      closeSalonMeeting();
-    }
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      const img = new Image();
+      img.onload = function () {
+        // Ultra-light compression using Canvas for fast load and minimal localStorage footprint (~100 KB)
+        const compressCanvas = (maxDim, quality) => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            return canvas.toDataURL('image/webp', quality);
+          } catch (err) {
+            return canvas.toDataURL('image/jpeg', quality);
+          }
+        };
 
-    const floatingEl = document.getElementById('salon-floating-meeting');
-    const pillEl = document.getElementById('salon-meeting-pill');
-    const container = document.getElementById('jitsi-meet-container');
-    const titleText = document.getElementById('salon-meeting-title-text');
-    const pillText = document.getElementById('salon-meeting-pill-text');
-    const btnDocPip = document.getElementById('btn-meeting-doc-pip');
+        let compressedDataUrl = compressCanvas(1080, 0.65);
 
-    if (!floatingEl || !container) return;
+        try {
+          localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
+          localStorage.setItem('digicom_wallpaper_preset', 'custom');
+        } catch (err) {
+          console.warn('[-] Premier essai de stockage echoue, tentative secours ultra-compressee...', err);
+          try {
+            // Secours ultra-léger (~50 KB)
+            compressedDataUrl = compressCanvas(720, 0.45);
+            localStorage.setItem('digicom_wallpaper_custom_img', compressedDataUrl);
+            localStorage.setItem('digicom_wallpaper_preset', 'custom');
+          } catch (err2) {
+            console.error('[-] Storage quota exceeded even after heavy compression:', err2);
+            if (typeof showToast === 'function') showToast('Stockage navigateur plein. Supprimez des données pour libérer de l\'espace.', 'error');
+            return;
+          }
+        }
 
-    if (titleText) titleText.textContent = `Réunion • ${salonTitle || 'Salon'}`;
-    if (pillText) pillText.textContent = `Réunion • ${salonTitle || 'Salon'}`;
+        const previewRow = document.getElementById('wallpaper-custom-preview-row');
+        const previewImg = document.getElementById('wallpaper-custom-preview-img');
+        if (previewRow && previewImg) {
+          previewImg.src = compressedDataUrl;
+          previewRow.style.display = 'flex';
+        }
 
-    // Document Picture-in-Picture check
-    if (btnDocPip) {
-      if ('documentPictureInPicture' in window) {
-        btnDocPip.style.display = 'inline-flex';
-      } else {
-        btnDocPip.style.display = 'none';
-      }
-    }
+        const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+        presetItems.forEach(item => item.classList.remove('active'));
 
-    // Charger l'API Jitsi
-    await loadJitsiScript();
-
-    container.replaceChildren(); // Safe DOM clear
-    floatingEl.style.display = 'flex';
-    floatingEl.classList.remove('expanded');
-    if (pillEl) pillEl.style.display = 'none';
-
-    salonMeetingState.isMinimized = false;
-    salonMeetingState.isExpanded = false;
-    salonMeetingState.activeSalonId = salonId;
-    salonMeetingState.roomName = roomName;
-
-    const myDisplayName = (state.user && (state.user.displayName || state.user.username)) || 'Membre';
-
-    const isHost = isCurrentUserMeetingHost(salonId);
-    salonMeetingState.isHost = isHost;
-
-    const toolbarButtons = [
-      'microphone', 'camera', 'desktop', 'fullscreen',
-      'chat', 'raisehand', 'tileview'
-    ];
-    // Seul l'hôte dispose du bouton rouge raccrocher dans Jitsi !
-    if (isHost) {
-      toolbarButtons.push('hangup');
-    }
-
-    const domain = 'meet.digiroys.com';
-    const options = {
-      roomName: roomName,
-      width: '100%',
-      height: '100%',
-      parentNode: container,
-      userInfo: {
-        displayName: myDisplayName
-      },
-      configOverwrite: {
-        prejoinPageEnabled: false,
-        startWithAudioMuted: true,
-        startWithVideoMuted: true,
-        disableDeepLinking: true,
-        enableWelcomePage: false
-      },
-      interfaceConfigOverwrite: {
-        SHOW_JITSI_WATERMARK: false,
-        SHOW_WATERMARK_FOR_GUESTS: false,
-        DEFAULT_BACKGROUND: '#020617',
-        TOOLBAR_BUTTONS: toolbarButtons
-      }
+        window.applyWallpaperSettings();
+        if (typeof showToast === 'function') showToast('Fond d\'écran personnalisé appliqué avec succès !', 'success');
+      };
+      img.src = e.target.result;
     };
+    reader.readAsDataURL(file);
+  };
 
-    // Personnaliser le bouton croix de la fenêtre selon le rôle
-    const btnLeave = document.getElementById('btn-meeting-leave');
-    if (btnLeave) {
+  window.removeCustomWallpaper = function () {
+    localStorage.removeItem('digicom_wallpaper_custom_img');
+    localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
+    const previewRow = document.getElementById('wallpaper-custom-preview-row');
+    if (previewRow) previewRow.style.display = 'none';
+
+    const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+    presetItems.forEach(item => {
+      if (item.dataset.preset === 'doodle-default') item.classList.add('active');
+      else item.classList.remove('active');
+    });
+
+    window.applyWallpaperSettings();
+    if (typeof showToast === 'function') showToast('Image personnalisée supprimée.', 'info');
+  };
+
+  window.updateWallpaperDimOpacity = function (val) {
+    localStorage.setItem('digicom_wallpaper_opacity', val);
+    const opacityValEl = document.getElementById('wallpaper-opacity-val');
+    if (opacityValEl) opacityValEl.textContent = val + '%';
+    window.applyWallpaperSettings();
+  };
+
+  window.resetWallpaperToDefault = function () {
+    localStorage.removeItem('digicom_wallpaper_custom_img');
+    localStorage.setItem('digicom_wallpaper_preset', 'doodle-default');
+    localStorage.setItem('digicom_wallpaper_opacity', '82');
+
+    const previewRow = document.getElementById('wallpaper-custom-preview-row');
+    if (previewRow) previewRow.style.display = 'none';
+
+    const slider = document.getElementById('wallpaper-dim-slider');
+    const opacityValEl = document.getElementById('wallpaper-opacity-val');
+    if (slider) slider.value = 82;
+    if (opacityValEl) opacityValEl.textContent = '82%';
+
+    const presetItems = document.querySelectorAll('.wallpaper-preset-item');
+    presetItems.forEach(item => {
+      if (item.dataset.preset === 'doodle-default') item.classList.add('active');
+      else item.classList.remove('active');
+    });
+
+    window.applyWallpaperSettings();
+    if (typeof showToast === 'function') showToast('Fond d\'écran réinitialisé.', 'info');
+  };
+
+  window.applyWallpaperSettings = function () {
+    const bentoChat = document.querySelector('.bento-chat');
+    if (!bentoChat) return;
+
+    const preset = localStorage.getItem('digicom_wallpaper_preset') || 'doodle-default';
+    const customImg = localStorage.getItem('digicom_wallpaper_custom_img');
+    const dimVal = parseInt(localStorage.getItem('digicom_wallpaper_opacity') || '82', 10);
+    const opacityRatio = (dimVal / 100).toFixed(2);
+    const secondaryRatio = Math.min(1, (dimVal / 100 + 0.08)).toFixed(2);
+
+    if (preset === 'custom' && customImg) {
+      bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(11, 20, 26, ${opacityRatio}) 0%, rgba(11, 20, 26, ${secondaryRatio}) 100%), url("${customImg}")`;
+      bentoChat.style.backgroundRepeat = 'no-repeat';
+      bentoChat.style.backgroundSize = 'cover';
+      bentoChat.style.backgroundColor = '#0b141a';
+    } else if (preset === 'dark-pure') {
+      bentoChat.style.backgroundImage = 'none';
+      bentoChat.style.backgroundColor = '#0b141a';
+    } else if (preset === 'night-gradient') {
+      bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(15, 23, 42, ${opacityRatio}) 0%, rgba(2, 6, 23, ${secondaryRatio}) 100%)`;
+      bentoChat.style.backgroundColor = '#020617';
+    } else if (preset === 'emerald-doodle') {
+      bentoChat.style.backgroundColor = '#022c22';
+      bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(2, 44, 34, ${opacityRatio}) 0%, rgba(2, 44, 34, ${secondaryRatio}) 100%), url('/img/bubble.webp')`;
+      bentoChat.style.backgroundRepeat = 'repeat';
+      bentoChat.style.backgroundSize = (window.innerWidth <= 768) ? '380px' : '400px';
+    } else {
+      // Default: Doodle Officiel
+      bentoChat.style.backgroundColor = '#0b141a';
+      bentoChat.style.backgroundImage = `radial-gradient(circle at 50% 50%, rgba(11, 20, 26, ${opacityRatio}) 0%, rgba(11, 20, 26, ${secondaryRatio}) 100%), url('/img/bubble.webp')`;
+      bentoChat.style.backgroundRepeat = 'repeat';
+      bentoChat.style.backgroundSize = (window.innerWidth <= 768) ? '380px' : '400px';
+    }
+  };
+
+  // Auto-apply saved wallpaper on load
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      setTimeout(window.applyWallpaperSettings, 100);
+    });
+  } else {
+    setTimeout(window.applyWallpaperSettings, 100);
+  }
+
+  /* ==========================================================================
+     SALON FLOATING MEETING CONTROLLER (APPROCHE B - IN-DOM OVERLAY & DOCUMENT PIP)
+     ========================================================================== */
+
+  const salonMeetingState = {
+    api: null,
+    activeSalonId: null,
+    roomName: null,
+    isMinimized: false,
+    isExpanded: false,
+    docPipWindow: null,
+    isStarting: false
+  };
+
+  let jitsiScriptLoadingPromise = null;
+  function loadJitsiScript() {
+    if (window.JitsiMeetExternalAPI) return Promise.resolve();
+    if (jitsiScriptLoadingPromise) return jitsiScriptLoadingPromise;
+
+    jitsiScriptLoadingPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[src*="meet.digiroys.com/external_api.js"]');
+      if (existing) {
+        if (window.JitsiMeetExternalAPI) {
+          resolve();
+        } else {
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', (e) => reject(new Error('Erreur de chargement Jitsi API')), { once: true });
+        }
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://meet.digiroys.com/external_api.js';
+      script.async = true;
+      script.onload = () => {
+        console.log('[+] Jitsi external API loaded successfully.');
+        resolve();
+      };
+      script.onerror = (err) => {
+        console.error('[-] Failed to load Jitsi external API from meet.digiroys.com', err);
+        jitsiScriptLoadingPromise = null;
+        reject(new Error('Impossible de joindre le serveur de réunion (meet.digiroys.com).'));
+      };
+      document.head.appendChild(script);
+    });
+    return jitsiScriptLoadingPromise;
+  }
+
+  async function startOrToggleSalonMeeting() {
+    if (!state.activeSalon) {
+      if (typeof showToast === 'function') showToast('Veuillez d\'abord ouvrir un salon.');
+      return;
+    }
+    const salon = state.activeSalon;
+
+    // Si une réunion est déjà active pour ce salon, restaurer ou basculer
+    if (salonMeetingState.api && salonMeetingState.activeSalonId === salon.id) {
+      if (salonMeetingState.isMinimized) {
+        restoreSalonMeeting();
+      } else {
+        minimizeSalonMeeting();
+      }
+      return;
+    }
+
+    if (salonMeetingState.isStarting) return;
+    salonMeetingState.isStarting = true;
+
+    try {
+      if (typeof showToast === 'function') showToast('Démarrage de la réunion...');
+      const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+      const res = await fetch(`/api/salons/${salon.id}/meeting/start`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Erreur lors du démarrage de la réunion');
+      }
+
+      const data = await res.json();
+      salonMeetingState.isHost = true;
+      salonMeetingState.isHostSalonId = salon.id;
+      await openSalonMeetingWindow(data.roomName, data.salonName || salon.name, salon.id);
+    } catch (err) {
+      console.error('[-] startOrToggleSalonMeeting error:', err);
+      if (typeof showToast === 'function') showToast(err.message || 'Erreur réunion');
+    } finally {
+      salonMeetingState.isStarting = false;
+    }
+  }
+
+  async function joinSalonMeeting(roomName, salonId) {
+    if (!roomName) return;
+
+    // Si on n'est pas dans ce salon, changer de vue pour ouvrir le salon
+    if (salonId && (!state.activeSalon || String(state.activeSalon.id) !== String(salonId))) {
+      const targetSalon = Array.isArray(state.salons) && state.salons.find(s => String(s.id) === String(salonId));
+      if (targetSalon && typeof selectSalon === 'function') {
+        selectSalon(targetSalon);
+      }
+    }
+
+    const salonTitle = (state.activeSalon && String(state.activeSalon.id) === String(salonId))
+      ? state.activeSalon.name
+      : 'Salon';
+
+    await openSalonMeetingWindow(roomName, salonTitle, salonId || (state.activeSalon ? state.activeSalon.id : null));
+  }
+
+  function isCurrentUserMeetingHost(salonId) {
+    if (salonMeetingState.isHost && salonMeetingState.activeSalonId === salonId) return true;
+    if (salonMeetingState.isHostSalonId && String(salonMeetingState.isHostSalonId) === String(salonId)) return true;
+    const currentUserId = state.user && state.user.id;
+    if (!currentUserId) return false;
+    if (state.salonMessages && state.salonMessages[salonId]) {
+      const activeMeeting = [...state.salonMessages[salonId]].reverse().find(m => {
+        try {
+          const d = typeof m.content === 'object' ? m.content : JSON.parse(m.content);
+          return d && d.type === 'meeting' && d.status !== 'ended';
+        } catch (e) { return false; }
+      });
+      if (activeMeeting) {
+        const parsed = typeof activeMeeting.content === 'object' ? activeMeeting.content : JSON.parse(activeMeeting.content);
+        if (parsed.startedById && String(parsed.startedById) === String(currentUserId)) return true;
+        if (activeMeeting.senderId && String(activeMeeting.senderId) === String(currentUserId)) return true;
+        if (activeMeeting.sender_id && String(activeMeeting.sender_id) === String(currentUserId)) return true;
+      }
+    }
+    return false;
+  }
+
+  async function openSalonMeetingWindow(roomName, salonTitle, salonId) {
+    try {
+      // Si déjà dans cette salle et ouvert, simplement restaurer
+      if (salonMeetingState.api && salonMeetingState.roomName === roomName) {
+        restoreSalonMeeting();
+        return;
+      }
+
+      // Si une autre réunion était en cours, fermer l'ancienne
+      if (salonMeetingState.api) {
+        closeSalonMeeting();
+      }
+
+      const floatingEl = document.getElementById('salon-floating-meeting');
+      const pillEl = document.getElementById('salon-meeting-pill');
+      const container = document.getElementById('jitsi-meet-container');
+      const titleText = document.getElementById('salon-meeting-title-text');
+      const pillText = document.getElementById('salon-meeting-pill-text');
+      const btnDocPip = document.getElementById('btn-meeting-doc-pip');
+
+      if (!floatingEl || !container) return;
+
+      if (titleText) titleText.textContent = `Réunion • ${salonTitle || 'Salon'}`;
+      if (pillText) pillText.textContent = `Réunion • ${salonTitle || 'Salon'}`;
+
+      // Document Picture-in-Picture check
+      if (btnDocPip) {
+        if ('documentPictureInPicture' in window) {
+          btnDocPip.style.display = 'inline-flex';
+        } else {
+          btnDocPip.style.display = 'none';
+        }
+      }
+
+      // Charger l'API Jitsi
+      await loadJitsiScript();
+
+      container.replaceChildren(); // Safe DOM clear
+      floatingEl.style.display = 'flex';
+      floatingEl.classList.remove('expanded');
+      if (pillEl) pillEl.style.display = 'none';
+
+      salonMeetingState.isMinimized = false;
+      salonMeetingState.isExpanded = false;
+      salonMeetingState.activeSalonId = salonId;
+      salonMeetingState.roomName = roomName;
+
+      const myDisplayName = (state.user && (state.user.displayName || state.user.username)) || 'Membre';
+
+      const isHost = isCurrentUserMeetingHost(salonId);
+      salonMeetingState.isHost = isHost;
+
+      const toolbarButtons = [
+        'microphone', 'camera', 'desktop', 'fullscreen',
+        'chat', 'raisehand', 'tileview'
+      ];
+      // Seul l'hôte dispose du bouton rouge raccrocher dans Jitsi !
       if (isHost) {
-        btnLeave.setAttribute('title', 'Mettre fin à la réunion (fermer pour tous)');
-        btnLeave.setAttribute('aria-label', 'Terminer la réunion');
-        btnLeave.className = 'meeting-ctrl-btn danger host-end-btn';
-        btnLeave.innerHTML = `
+        toolbarButtons.push('hangup');
+      }
+
+      const domain = 'meet.digiroys.com';
+      const options = {
+        roomName: roomName,
+        width: '100%',
+        height: '100%',
+        parentNode: container,
+        userInfo: {
+          displayName: myDisplayName
+        },
+        configOverwrite: {
+          prejoinPageEnabled: false,
+          startWithAudioMuted: true,
+          startWithVideoMuted: true,
+          disableDeepLinking: true,
+          enableWelcomePage: false
+        },
+        interfaceConfigOverwrite: {
+          SHOW_JITSI_WATERMARK: false,
+          SHOW_WATERMARK_FOR_GUESTS: false,
+          DEFAULT_BACKGROUND: '#020617',
+          TOOLBAR_BUTTONS: toolbarButtons
+        }
+      };
+
+      // Personnaliser le bouton croix de la fenêtre selon le rôle
+      const btnLeave = document.getElementById('btn-meeting-leave');
+      if (btnLeave) {
+        if (isHost) {
+          btnLeave.setAttribute('title', 'Mettre fin à la réunion (fermer pour tous)');
+          btnLeave.setAttribute('aria-label', 'Terminer la réunion');
+          btnLeave.className = 'meeting-ctrl-btn danger host-end-btn';
+          btnLeave.innerHTML = `
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
           </svg>
         `;
-      } else {
-        btnLeave.setAttribute('title', 'Quitter la réunion (fermer ma fenêtre)');
-        btnLeave.setAttribute('aria-label', 'Quitter la réunion');
-        btnLeave.className = 'meeting-ctrl-btn participant-leave-btn';
-        btnLeave.innerHTML = `
+        } else {
+          btnLeave.setAttribute('title', 'Quitter la réunion (fermer ma fenêtre)');
+          btnLeave.setAttribute('aria-label', 'Quitter la réunion');
+          btnLeave.className = 'meeting-ctrl-btn participant-leave-btn';
+          btnLeave.innerHTML = `
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
             <polyline points="16 17 21 12 16 7"></polyline>
             <line x1="21" y1="12" x2="9" y2="12"></line>
           </svg>
         `;
+        }
       }
-    }
 
-    const api = new window.JitsiMeetExternalAPI(domain, options);
-    salonMeetingState.api = api;
+      const api = new window.JitsiMeetExternalAPI(domain, options);
+      salonMeetingState.api = api;
 
-    // Configurer les permissions iframe WebRTC
-    setTimeout(() => {
-      const iframe = container.querySelector('iframe');
-      if (iframe) {
-        iframe.setAttribute('allow', 'camera *; microphone *; display-capture *; autoplay *; clipboard-write *; fullscreen *');
-      }
-    }, 250);
+      // Configurer les permissions iframe WebRTC
+      setTimeout(() => {
+        const iframe = container.querySelector('iframe');
+        if (iframe) {
+          iframe.setAttribute('allow', 'camera *; microphone *; display-capture *; autoplay *; clipboard-write *; fullscreen *');
+        }
+      }, 250);
 
-    salonMeetingState.participantCount = 1;
-    api.addEventListener('participantJoined', () => {
-      try {
-        if (typeof api.getNumberOfParticipants === 'function') {
-          salonMeetingState.participantCount = api.getNumberOfParticipants();
-        } else {
+      salonMeetingState.participantCount = 1;
+      api.addEventListener('participantJoined', () => {
+        try {
+          if (typeof api.getNumberOfParticipants === 'function') {
+            salonMeetingState.participantCount = api.getNumberOfParticipants();
+          } else {
+            salonMeetingState.participantCount = (salonMeetingState.participantCount || 1) + 1;
+          }
+        } catch (e) {
           salonMeetingState.participantCount = (salonMeetingState.participantCount || 1) + 1;
         }
-      } catch (e) {
-        salonMeetingState.participantCount = (salonMeetingState.participantCount || 1) + 1;
-      }
-    });
+      });
 
-    api.addEventListener('participantLeft', () => {
-      try {
-        if (typeof api.getNumberOfParticipants === 'function') {
-          salonMeetingState.participantCount = api.getNumberOfParticipants();
-        } else if (salonMeetingState.participantCount > 1) {
-          salonMeetingState.participantCount--;
+      api.addEventListener('participantLeft', () => {
+        try {
+          if (typeof api.getNumberOfParticipants === 'function') {
+            salonMeetingState.participantCount = api.getNumberOfParticipants();
+          } else if (salonMeetingState.participantCount > 1) {
+            salonMeetingState.participantCount--;
+          }
+        } catch (e) {
+          if (salonMeetingState.participantCount > 1) salonMeetingState.participantCount--;
         }
-      } catch (e) {
-        if (salonMeetingState.participantCount > 1) salonMeetingState.participantCount--;
-      }
-    });
+      });
 
-    api.addEventListener('videoConferenceLeft', () => {
-      // Si l'hôte raccroche, il met fin à la session. Si un invité quitte, il ne fait que fermer sa fenêtre locale.
-      closeSalonMeeting(isHost);
-    });
+      api.addEventListener('videoConferenceLeft', () => {
+        // Si l'hôte raccroche, il met fin à la session. Si un invité quitte, il ne fait que fermer sa fenêtre locale.
+        closeSalonMeeting(isHost);
+      });
 
-    api.addEventListener('videoConferenceJoined', () => {
-      try {
-        if (typeof api.isAudioMuted === 'function') {
-          Promise.resolve(api.isAudioMuted()).then(muted => {
-            if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleAudio');
-          }).catch(() => { });
-        }
-        if (typeof api.isVideoMuted === 'function') {
-          Promise.resolve(api.isVideoMuted()).then(muted => {
-            if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleVideo');
-          }).catch(() => { });
-        }
-      } catch (e) { }
-    });
+      api.addEventListener('videoConferenceJoined', () => {
+        try {
+          if (typeof api.isAudioMuted === 'function') {
+            Promise.resolve(api.isAudioMuted()).then(muted => {
+              if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleAudio');
+            }).catch(() => { });
+          }
+          if (typeof api.isVideoMuted === 'function') {
+            Promise.resolve(api.isVideoMuted()).then(muted => {
+              if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleVideo');
+            }).catch(() => { });
+          }
+        } catch (e) { }
+      });
 
-    api.addEventListener('readyToClose', () => {
-      closeSalonMeeting(isHost);
-    });
+      api.addEventListener('readyToClose', () => {
+        closeSalonMeeting(isHost);
+      });
 
-    // Initialiser le déplacement par glisser (drag) si pas encore fait
-    initSalonMeetingDrag();
+      // Initialiser le déplacement par glisser (drag) si pas encore fait
+      initSalonMeetingDrag();
 
-  } catch (err) {
-    console.error('[-] openSalonMeetingWindow error:', err);
-    if (typeof showToast === 'function') showToast(err.message || 'Impossible d\'ouvrir la réunion');
-    closeSalonMeeting();
-  }
-}
-
-function minimizeSalonMeeting() {
-  const floatingEl = document.getElementById('salon-floating-meeting');
-  const pillEl = document.getElementById('salon-meeting-pill');
-  if (floatingEl) floatingEl.style.display = 'none';
-  if (pillEl) pillEl.style.display = 'flex';
-  salonMeetingState.isMinimized = true;
-}
-
-function restoreSalonMeeting() {
-  const floatingEl = document.getElementById('salon-floating-meeting');
-  const pillEl = document.getElementById('salon-meeting-pill');
-  if (pillEl) pillEl.style.display = 'none';
-  if (floatingEl) floatingEl.style.display = 'flex';
-  salonMeetingState.isMinimized = false;
-}
-
-function toggleExpandSalonMeeting() {
-  const floatingEl = document.getElementById('salon-floating-meeting');
-  if (!floatingEl) return;
-  floatingEl.classList.toggle('expanded');
-  salonMeetingState.isExpanded = floatingEl.classList.contains('expanded');
-}
-
-function closeSalonMeeting(forceEndServer = null) {
-  const endingSalonId = salonMeetingState.activeSalonId;
-  const wasHost = Boolean(salonMeetingState.isHost || isCurrentUserMeetingHost(endingSalonId));
-
-  // RÈGLE ABSOLUE : Seul l'hôte qui a démarré la réunion peut y mettre fin pour tout le monde.
-  // Les autres participants ne font que QUITTER pour eux-mêmes (fenêtre fermée, réunion toujours en cours dans le salon).
-  const shouldNotifyEnd = wasHost && (forceEndServer === true || forceEndServer !== false);
-
-  // Fermer la fenêtre Document PiP si active
-  if (salonMeetingState.docPipWindow) {
-    try {
-      salonMeetingState.docPipWindow.close();
-    } catch (e) { }
-    salonMeetingState.docPipWindow = null;
+    } catch (err) {
+      console.error('[-] openSalonMeetingWindow error:', err);
+      if (typeof showToast === 'function') showToast(err.message || 'Impossible d\'ouvrir la réunion');
+      closeSalonMeeting();
+    }
   }
 
-  // Quitter proprement Jitsi
-  if (salonMeetingState.api) {
-    try {
-      salonMeetingState.api.dispose();
-    } catch (e) { }
-    salonMeetingState.api = null;
-  }
-
-  const container = document.getElementById('jitsi-meet-container');
-  if (container) container.replaceChildren();
-
-  const floatingEl = document.getElementById('salon-floating-meeting');
-  if (floatingEl) {
-    floatingEl.style.display = 'none';
-    floatingEl.classList.remove('expanded');
-  }
-
-  const pillEl = document.getElementById('salon-meeting-pill');
-  if (pillEl) pillEl.style.display = 'none';
-
-  salonMeetingState.activeSalonId = null;
-  salonMeetingState.roomName = null;
-  salonMeetingState.isMinimized = false;
-  salonMeetingState.isExpanded = false;
-  salonMeetingState.participantCount = 0;
-
-  // Notifier le serveur UNIQUEMENT si la réunion est terminée (salle vide)
-  if (shouldNotifyEnd && endingSalonId) {
-    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
-    fetch(`/api/salons/${endingSalonId}/meeting/end`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      }
-    }).catch(err => console.warn('[-] Error notifying meeting end:', err));
-  }
-}
-
-async function toggleDocumentPiP() {
-  if (!('documentPictureInPicture' in window)) {
-    if (typeof showToast === 'function') showToast('Picture-in-Picture non supporté par ce navigateur.');
-    return;
-  }
-
-  const container = document.getElementById('jitsi-meet-container');
-  const floatingEl = document.getElementById('salon-floating-meeting');
-  if (!container) return;
-
-  // Si déjà en PiP, refermer pour réintégrer dans la page
-  if (salonMeetingState.docPipWindow) {
-    try {
-      salonMeetingState.docPipWindow.close();
-    } catch (e) { }
-    return;
-  }
-
-  try {
-    const pipWin = await window.documentPictureInPicture.requestWindow({
-      width: 440,
-      height: 330
-    });
-    salonMeetingState.docPipWindow = pipWin;
-
-    // Copier les feuilles de style dans la sous-fenêtre PiP
-    document.querySelectorAll('link[rel="stylesheet"], style').forEach(el => {
-      pipWin.document.head.appendChild(el.cloneNode(true));
-    });
-
-    // Configuration de la sous-fenêtre
-    pipWin.document.body.style.margin = '0';
-    pipWin.document.body.style.padding = '0';
-    pipWin.document.body.style.overflow = 'hidden';
-    pipWin.document.body.style.background = '#020617';
-    pipWin.document.body.appendChild(container);
-
+  function minimizeSalonMeeting() {
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    const pillEl = document.getElementById('salon-meeting-pill');
     if (floatingEl) floatingEl.style.display = 'none';
+    if (pillEl) pillEl.style.display = 'flex';
+    salonMeetingState.isMinimized = true;
+  }
 
-    // Restauration automatique quand la fenêtre PiP est fermée
-    pipWin.addEventListener('pagehide', () => {
-      if (floatingEl) {
-        floatingEl.appendChild(container);
-        if (!salonMeetingState.isMinimized && salonMeetingState.api) {
-          floatingEl.style.display = 'flex';
+  function restoreSalonMeeting() {
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    const pillEl = document.getElementById('salon-meeting-pill');
+    if (pillEl) pillEl.style.display = 'none';
+    if (floatingEl) floatingEl.style.display = 'flex';
+    salonMeetingState.isMinimized = false;
+  }
+
+  function toggleExpandSalonMeeting() {
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    if (!floatingEl) return;
+    floatingEl.classList.toggle('expanded');
+    salonMeetingState.isExpanded = floatingEl.classList.contains('expanded');
+  }
+
+  function closeSalonMeeting(forceEndServer = null) {
+    const endingSalonId = salonMeetingState.activeSalonId;
+    const wasHost = Boolean(salonMeetingState.isHost || isCurrentUserMeetingHost(endingSalonId));
+
+    // RÈGLE ABSOLUE : Seul l'hôte qui a démarré la réunion peut y mettre fin pour tout le monde.
+    // Les autres participants ne font que QUITTER pour eux-mêmes (fenêtre fermée, réunion toujours en cours dans le salon).
+    const shouldNotifyEnd = wasHost && (forceEndServer === true || forceEndServer !== false);
+
+    // Fermer la fenêtre Document PiP si active
+    if (salonMeetingState.docPipWindow) {
+      try {
+        salonMeetingState.docPipWindow.close();
+      } catch (e) { }
+      salonMeetingState.docPipWindow = null;
+    }
+
+    // Quitter proprement Jitsi
+    if (salonMeetingState.api) {
+      try {
+        salonMeetingState.api.dispose();
+      } catch (e) { }
+      salonMeetingState.api = null;
+    }
+
+    const container = document.getElementById('jitsi-meet-container');
+    if (container) container.replaceChildren();
+
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    if (floatingEl) {
+      floatingEl.style.display = 'none';
+      floatingEl.classList.remove('expanded');
+    }
+
+    const pillEl = document.getElementById('salon-meeting-pill');
+    if (pillEl) pillEl.style.display = 'none';
+
+    salonMeetingState.activeSalonId = null;
+    salonMeetingState.roomName = null;
+    salonMeetingState.isMinimized = false;
+    salonMeetingState.isExpanded = false;
+    salonMeetingState.participantCount = 0;
+
+    // Notifier le serveur UNIQUEMENT si la réunion est terminée (salle vide)
+    if (shouldNotifyEnd && endingSalonId) {
+      const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+      fetch(`/api/salons/${endingSalonId}/meeting/end`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      }).catch(err => console.warn('[-] Error notifying meeting end:', err));
+    }
+  }
+
+  async function toggleDocumentPiP() {
+    if (!('documentPictureInPicture' in window)) {
+      if (typeof showToast === 'function') showToast('Picture-in-Picture non supporté par ce navigateur.');
+      return;
+    }
+
+    const container = document.getElementById('jitsi-meet-container');
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    if (!container) return;
+
+    // Si déjà en PiP, refermer pour réintégrer dans la page
+    if (salonMeetingState.docPipWindow) {
+      try {
+        salonMeetingState.docPipWindow.close();
+      } catch (e) { }
+      return;
+    }
+
+    try {
+      const pipWin = await window.documentPictureInPicture.requestWindow({
+        width: 440,
+        height: 330
+      });
+      salonMeetingState.docPipWindow = pipWin;
+
+      // Copier les feuilles de style dans la sous-fenêtre PiP
+      document.querySelectorAll('link[rel="stylesheet"], style').forEach(el => {
+        pipWin.document.head.appendChild(el.cloneNode(true));
+      });
+
+      // Configuration de la sous-fenêtre
+      pipWin.document.body.style.margin = '0';
+      pipWin.document.body.style.padding = '0';
+      pipWin.document.body.style.overflow = 'hidden';
+      pipWin.document.body.style.background = '#020617';
+      pipWin.document.body.appendChild(container);
+
+      if (floatingEl) floatingEl.style.display = 'none';
+
+      // Restauration automatique quand la fenêtre PiP est fermée
+      pipWin.addEventListener('pagehide', () => {
+        if (floatingEl) {
+          floatingEl.appendChild(container);
+          if (!salonMeetingState.isMinimized && salonMeetingState.api) {
+            floatingEl.style.display = 'flex';
+          }
+        }
+        salonMeetingState.docPipWindow = null;
+      });
+
+    } catch (err) {
+      console.error('[-] Document PiP error:', err);
+      if (typeof showToast === 'function') showToast('Impossible d\'ouvrir la fenêtre PiP');
+    }
+  }
+
+  // Déplacement fluide (Drag & Drop) de la fenêtre flottante
+  let dragInitialized = false;
+  function initSalonMeetingDrag() {
+    if (dragInitialized) return;
+    const handle = document.getElementById('salon-meeting-drag-handle');
+    const floatingEl = document.getElementById('salon-floating-meeting');
+    if (!handle || !floatingEl) return;
+    dragInitialized = true;
+
+    let isDragging = false;
+    let startX, startY, origLeft, origTop;
+
+    function onPointerDown(e) {
+      if (e.target.closest('.salon-meeting-controls')) return; // Ne pas glisser sur les clics de boutons
+      if (floatingEl.classList.contains('expanded')) return; // Ne pas glisser en plein écran
+
+      isDragging = true;
+      startX = e.clientX || (e.touches && e.touches[0].clientX);
+      startY = e.clientY || (e.touches && e.touches[0].clientY);
+
+      const rect = floatingEl.getBoundingClientRect();
+      origLeft = rect.left;
+      origTop = rect.top;
+
+      floatingEl.style.right = 'auto';
+      floatingEl.style.bottom = 'auto';
+      floatingEl.style.left = `${origLeft}px`;
+      floatingEl.style.top = `${origTop}px`;
+      floatingEl.style.transition = 'none';
+
+      document.addEventListener('pointermove', onPointerMove);
+      document.addEventListener('pointerup', onPointerUp);
+    }
+
+    function onPointerMove(e) {
+      if (!isDragging) return;
+      const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+      const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+
+      const deltaX = clientX - startX;
+      const deltaY = clientY - startY;
+
+      let newLeft = origLeft + deltaX;
+      let newTop = origTop + deltaY;
+
+      // Contraindre dans la fenêtre
+      const maxLeft = window.innerWidth - floatingEl.offsetWidth - 10;
+      const maxTop = window.innerHeight - floatingEl.offsetHeight - 10;
+
+      newLeft = Math.max(10, Math.min(maxLeft, newLeft));
+      newTop = Math.max(10, Math.min(maxTop, newTop));
+
+      floatingEl.style.left = `${newLeft}px`;
+      floatingEl.style.top = `${newTop}px`;
+    }
+
+    function onPointerUp() {
+      if (!isDragging) return;
+      isDragging = false;
+      floatingEl.style.transition = '';
+      document.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('pointerup', onPointerUp);
+    }
+
+    handle.addEventListener('pointerdown', onPointerDown);
+  }
+
+  // Auto-join meeting from push notification or direct link
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      checkUrlForMeetingAutoJoin();
+    });
+  } else {
+    checkUrlForMeetingAutoJoin();
+  }
+
+  function checkUrlForMeetingAutoJoin() {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('openSalonMeeting') === 'true') {
+        const salonId = urlParams.get('salonId');
+        const roomName = urlParams.get('roomName');
+        if (roomName) {
+          setTimeout(() => {
+            joinSalonMeeting(roomName, salonId);
+          }, 800);
         }
       }
-      salonMeetingState.docPipWindow = null;
-    });
-
-  } catch (err) {
-    console.error('[-] Document PiP error:', err);
-    if (typeof showToast === 'function') showToast('Impossible d\'ouvrir la fenêtre PiP');
-  }
-}
-
-// Déplacement fluide (Drag & Drop) de la fenêtre flottante
-let dragInitialized = false;
-function initSalonMeetingDrag() {
-  if (dragInitialized) return;
-  const handle = document.getElementById('salon-meeting-drag-handle');
-  const floatingEl = document.getElementById('salon-floating-meeting');
-  if (!handle || !floatingEl) return;
-  dragInitialized = true;
-
-  let isDragging = false;
-  let startX, startY, origLeft, origTop;
-
-  function onPointerDown(e) {
-    if (e.target.closest('.salon-meeting-controls')) return; // Ne pas glisser sur les clics de boutons
-    if (floatingEl.classList.contains('expanded')) return; // Ne pas glisser en plein écran
-
-    isDragging = true;
-    startX = e.clientX || (e.touches && e.touches[0].clientX);
-    startY = e.clientY || (e.touches && e.touches[0].clientY);
-
-    const rect = floatingEl.getBoundingClientRect();
-    origLeft = rect.left;
-    origTop = rect.top;
-
-    floatingEl.style.right = 'auto';
-    floatingEl.style.bottom = 'auto';
-    floatingEl.style.left = `${origLeft}px`;
-    floatingEl.style.top = `${origTop}px`;
-    floatingEl.style.transition = 'none';
-
-    document.addEventListener('pointermove', onPointerMove);
-    document.addEventListener('pointerup', onPointerUp);
+    } catch (e) { }
   }
 
-  function onPointerMove(e) {
-    if (!isDragging) return;
-    const clientX = e.clientX || (e.touches && e.touches[0].clientX);
-    const clientY = e.clientY || (e.touches && e.touches[0].clientY);
-
-    const deltaX = clientX - startX;
-    const deltaY = clientY - startY;
-
-    let newLeft = origLeft + deltaX;
-    let newTop = origTop + deltaY;
-
-    // Contraindre dans la fenêtre
-    const maxLeft = window.innerWidth - floatingEl.offsetWidth - 10;
-    const maxTop = window.innerHeight - floatingEl.offsetHeight - 10;
-
-    newLeft = Math.max(10, Math.min(maxLeft, newLeft));
-    newTop = Math.max(10, Math.min(maxTop, newTop));
-
-    floatingEl.style.left = `${newLeft}px`;
-    floatingEl.style.top = `${newTop}px`;
+  function toggleSalonMeetingMenu(e) {
+    if (e) e.stopPropagation();
+    const menu = document.getElementById('salon-meeting-dropdown-menu');
+    if (!menu) return;
+    const isShown = menu.style.display !== 'none';
+    if (isShown) {
+      menu.style.display = 'none';
+    } else {
+      menu.style.display = 'flex';
+      const handleOutsideClick = (evt) => {
+        if (!menu.contains(evt.target) && evt.target.id !== 'btn-salon-meeting' && !evt.target.closest('#btn-salon-meeting')) {
+          menu.style.display = 'none';
+          document.removeEventListener('click', handleOutsideClick);
+        }
+      };
+      setTimeout(() => {
+        document.addEventListener('click', handleOutsideClick);
+      }, 10);
+    }
   }
 
-  function onPointerUp() {
-    if (!isDragging) return;
-    isDragging = false;
-    floatingEl.style.transition = '';
-    document.removeEventListener('pointermove', onPointerMove);
-    document.removeEventListener('pointerup', onPointerUp);
+  function closeSalonMeetingMenu() {
+    const menu = document.getElementById('salon-meeting-dropdown-menu');
+    if (menu) menu.style.display = 'none';
   }
 
-  handle.addEventListener('pointerdown', onPointerDown);
-}
+  function startInstantSalonMeeting() {
+    return startOrToggleSalonMeeting();
+  }
 
-// Auto-join meeting from push notification or direct link
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => {
-    checkUrlForMeetingAutoJoin();
-  });
-} else {
-  checkUrlForMeetingAutoJoin();
-}
+  function openScheduleMeetingModal() {
+    if (!state.activeSalon) {
+      if (typeof showToast === 'function') showToast('Veuillez d\'abord ouvrir un salon.');
+      return;
+    }
+    const modal = document.getElementById('schedule-meeting-modal');
+    if (!modal) return;
 
-function checkUrlForMeetingAutoJoin() {
-  try {
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('openSalonMeeting') === 'true') {
-      const salonId = urlParams.get('salonId');
-      const roomName = urlParams.get('roomName');
-      if (roomName) {
-        setTimeout(() => {
-          joinSalonMeeting(roomName, salonId);
-        }, 800);
+    const titleInput = document.getElementById('schedule-meeting-title');
+    const dateInput = document.getElementById('schedule-meeting-datetime');
+    const descInput = document.getElementById('schedule-meeting-desc');
+    const errorEl = document.getElementById('schedule-meeting-error');
+
+    if (titleInput) {
+      titleInput.value = `Réunion - ${state.activeSalon.name || 'Salon'}`;
+    }
+    if (descInput) descInput.value = '';
+    if (errorEl) errorEl.style.display = 'none';
+
+    // Pré-remplir avec l'heure actuelle + 15 min
+    if (dateInput) {
+      const now = new Date();
+      const plus15 = new Date(now.getTime() + 15 * 60 * 1000);
+      plus15.setSeconds(0, 0);
+      const year = plus15.getFullYear();
+      const month = String(plus15.getMonth() + 1).padStart(2, '0');
+      const day = String(plus15.getDate()).padStart(2, '0');
+      const hours = String(plus15.getHours()).padStart(2, '0');
+      const minutes = String(plus15.getMinutes()).padStart(2, '0');
+      dateInput.value = `${year}-${month}-${day}T${hours}:${minutes}`;
+      dateInput.min = `${year}-${month}-${day}T${hours}:${minutes}`;
+    }
+
+    modal.style.display = 'flex';
+  }
+
+  function closeScheduleMeetingModal() {
+    const modal = document.getElementById('schedule-meeting-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async function submitScheduleMeetingForm(e) {
+    if (e) e.preventDefault();
+    if (!state.activeSalon) return;
+
+    const titleInput = document.getElementById('schedule-meeting-title');
+    const dateInput = document.getElementById('schedule-meeting-datetime');
+    const descInput = document.getElementById('schedule-meeting-desc');
+    const errorEl = document.getElementById('schedule-meeting-error');
+    const submitBtn = document.getElementById('btn-submit-schedule-meeting');
+
+    const title = (titleInput && titleInput.value || '').trim();
+    const scheduledAt = dateInput && dateInput.value;
+    const description = (descInput && descInput.value || '').trim();
+
+    if (!title) {
+      if (errorEl) { errorEl.textContent = 'Veuillez saisir un titre de réunion.'; errorEl.style.display = 'block'; }
+      return;
+    }
+    if (!scheduledAt) {
+      if (errorEl) { errorEl.textContent = 'Veuillez sélectionner la date et l\'heure.'; errorEl.style.display = 'block'; }
+      return;
+    }
+
+    try {
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Programmation en cours...';
+      }
+      const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+      const res = await fetch(`/api/salons/${state.activeSalon.id}/meeting/schedule`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          title,
+          scheduledAt: new Date(scheduledAt).toISOString(),
+          description
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Erreur lors de la programmation de la réunion');
+      }
+
+      closeScheduleMeetingModal();
+      if (typeof showToast === 'function') {
+        showToast('📅 Réunion programmée avec succès ! Les membres ont reçu une invitation.');
+      }
+    } catch (err) {
+      console.error('[-] submitScheduleMeetingForm error:', err);
+      if (errorEl) {
+        errorEl.textContent = err.message || 'Erreur lors de la programmation';
+        errorEl.style.display = 'block';
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Programmer la réunion';
       }
     }
-  } catch (e) { }
-}
+  }
 
-function toggleSalonMeetingMenu(e) {
-  if (e) e.stopPropagation();
-  const menu = document.getElementById('salon-meeting-dropdown-menu');
-  if (!menu) return;
-  const isShown = menu.style.display !== 'none';
-  if (isShown) {
-    menu.style.display = 'none';
-  } else {
-    menu.style.display = 'flex';
-    const handleOutsideClick = (evt) => {
-      if (!menu.contains(evt.target) && evt.target.id !== 'btn-salon-meeting' && !evt.target.closest('#btn-salon-meeting')) {
-        menu.style.display = 'none';
-        document.removeEventListener('click', handleOutsideClick);
+  async function startScheduledSalonMeeting(messageId, roomName, salonId) {
+    if (!messageId || !salonId) return;
+
+    try {
+      if (typeof showToast === 'function') showToast('Démarrage de la réunion programmée...');
+      const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
+      const res = await fetch(`/api/salons/${salonId}/meeting/start-scheduled`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ messageId })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Erreur lors du démarrage');
       }
-    };
-    setTimeout(() => {
-      document.addEventListener('click', handleOutsideClick);
-    }, 10);
-  }
-}
 
-function closeSalonMeetingMenu() {
-  const menu = document.getElementById('salon-meeting-dropdown-menu');
-  if (menu) menu.style.display = 'none';
-}
+      const data = await res.json();
+      salonMeetingState.isHost = true;
+      salonMeetingState.isHostSalonId = salonId;
 
-function startInstantSalonMeeting() {
-  return startOrToggleSalonMeeting();
-}
-
-function openScheduleMeetingModal() {
-  if (!state.activeSalon) {
-    if (typeof showToast === 'function') showToast('Veuillez d\'abord ouvrir un salon.');
-    return;
-  }
-  const modal = document.getElementById('schedule-meeting-modal');
-  if (!modal) return;
-
-  const titleInput = document.getElementById('schedule-meeting-title');
-  const dateInput = document.getElementById('schedule-meeting-datetime');
-  const descInput = document.getElementById('schedule-meeting-desc');
-  const errorEl = document.getElementById('schedule-meeting-error');
-
-  if (titleInput) {
-    titleInput.value = `Réunion - ${state.activeSalon.name || 'Salon'}`;
-  }
-  if (descInput) descInput.value = '';
-  if (errorEl) errorEl.style.display = 'none';
-
-  // Pré-remplir avec l'heure actuelle + 15 min
-  if (dateInput) {
-    const now = new Date();
-    const plus15 = new Date(now.getTime() + 15 * 60 * 1000);
-    plus15.setSeconds(0, 0);
-    const year = plus15.getFullYear();
-    const month = String(plus15.getMonth() + 1).padStart(2, '0');
-    const day = String(plus15.getDate()).padStart(2, '0');
-    const hours = String(plus15.getHours()).padStart(2, '0');
-    const minutes = String(plus15.getMinutes()).padStart(2, '0');
-    dateInput.value = `${year}-${month}-${day}T${hours}:${minutes}`;
-    dateInput.min = `${year}-${month}-${day}T${hours}:${minutes}`;
-  }
-
-  modal.style.display = 'flex';
-}
-
-function closeScheduleMeetingModal() {
-  const modal = document.getElementById('schedule-meeting-modal');
-  if (modal) modal.style.display = 'none';
-}
-
-async function submitScheduleMeetingForm(e) {
-  if (e) e.preventDefault();
-  if (!state.activeSalon) return;
-
-  const titleInput = document.getElementById('schedule-meeting-title');
-  const dateInput = document.getElementById('schedule-meeting-datetime');
-  const descInput = document.getElementById('schedule-meeting-desc');
-  const errorEl = document.getElementById('schedule-meeting-error');
-  const submitBtn = document.getElementById('btn-submit-schedule-meeting');
-
-  const title = (titleInput && titleInput.value || '').trim();
-  const scheduledAt = dateInput && dateInput.value;
-  const description = (descInput && descInput.value || '').trim();
-
-  if (!title) {
-    if (errorEl) { errorEl.textContent = 'Veuillez saisir un titre de réunion.'; errorEl.style.display = 'block'; }
-    return;
-  }
-  if (!scheduledAt) {
-    if (errorEl) { errorEl.textContent = 'Veuillez sélectionner la date et l\'heure.'; errorEl.style.display = 'block'; }
-    return;
-  }
-
-  try {
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Programmation en cours...';
-    }
-    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
-    const res = await fetch(`/api/salons/${state.activeSalon.id}/meeting/schedule`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify({
-        title,
-        scheduledAt: new Date(scheduledAt).toISOString(),
-        description
-      })
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Erreur lors de la programmation de la réunion');
-    }
-
-    closeScheduleMeetingModal();
-    if (typeof showToast === 'function') {
-      showToast('📅 Réunion programmée avec succès ! Les membres ont reçu une invitation.');
-    }
-  } catch (err) {
-    console.error('[-] submitScheduleMeetingForm error:', err);
-    if (errorEl) {
-      errorEl.textContent = err.message || 'Erreur lors de la programmation';
-      errorEl.style.display = 'block';
-    }
-  } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Programmer la réunion';
+      await openSalonMeetingWindow(data.roomName || roomName, data.salonName || (state.activeSalon ? state.activeSalon.name : 'Salon'), salonId);
+    } catch (err) {
+      console.error('[-] startScheduledSalonMeeting error:', err);
+      if (typeof showToast === 'function') showToast(err.message || 'Erreur');
     }
   }
-}
 
-async function startScheduledSalonMeeting(messageId, roomName, salonId) {
-  if (!messageId || !salonId) return;
-
-  try {
-    if (typeof showToast === 'function') showToast('Démarrage de la réunion programmée...');
-    const token = state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null) || (typeof getCookie === 'function' ? getCookie('digicom_token') : null);
-    const res = await fetch(`/api/salons/${salonId}/meeting/start-scheduled`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify({ messageId })
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Erreur lors du démarrage');
-    }
-
-    const data = await res.json();
-    salonMeetingState.isHost = true;
-    salonMeetingState.isHostSalonId = salonId;
-
-    await openSalonMeetingWindow(data.roomName || roomName, data.salonName || (state.activeSalon ? state.activeSalon.name : 'Salon'), salonId);
-  } catch (err) {
-    console.error('[-] startScheduledSalonMeeting error:', err);
-    if (typeof showToast === 'function') showToast(err.message || 'Erreur');
-  }
-}
-
-// Exposer sur l'objet window pour les handlers HTML inline
-window.startOrToggleSalonMeeting = startOrToggleSalonMeeting;
-window.startInstantSalonMeeting = startInstantSalonMeeting;
-window.toggleSalonMeetingMenu = toggleSalonMeetingMenu;
-window.closeSalonMeetingMenu = closeSalonMeetingMenu;
-window.openScheduleMeetingModal = openScheduleMeetingModal;
-window.closeScheduleMeetingModal = closeScheduleMeetingModal;
-window.submitScheduleMeetingForm = submitScheduleMeetingForm;
-window.startScheduledSalonMeeting = startScheduledSalonMeeting;
-window.joinSalonMeeting = joinSalonMeeting;
-window.minimizeSalonMeeting = minimizeSalonMeeting;
-window.restoreSalonMeeting = restoreSalonMeeting;
-window.toggleExpandSalonMeeting = toggleExpandSalonMeeting;
-window.closeSalonMeeting = closeSalonMeeting;
-window.toggleDocumentPiP = toggleDocumentPiP;
-window.salonMeetingState = salonMeetingState;
+  // Exposer sur l'objet window pour les handlers HTML inline
+  window.startOrToggleSalonMeeting = startOrToggleSalonMeeting;
+  window.startInstantSalonMeeting = startInstantSalonMeeting;
+  window.toggleSalonMeetingMenu = toggleSalonMeetingMenu;
+  window.closeSalonMeetingMenu = closeSalonMeetingMenu;
+  window.openScheduleMeetingModal = openScheduleMeetingModal;
+  window.closeScheduleMeetingModal = closeScheduleMeetingModal;
+  window.submitScheduleMeetingForm = submitScheduleMeetingForm;
+  window.startScheduledSalonMeeting = startScheduledSalonMeeting;
+  window.joinSalonMeeting = joinSalonMeeting;
+  window.minimizeSalonMeeting = minimizeSalonMeeting;
+  window.restoreSalonMeeting = restoreSalonMeeting;
+  window.toggleExpandSalonMeeting = toggleExpandSalonMeeting;
+  window.closeSalonMeeting = closeSalonMeeting;
+  window.toggleDocumentPiP = toggleDocumentPiP;
+  window.salonMeetingState = salonMeetingState;

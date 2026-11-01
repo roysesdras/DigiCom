@@ -36,6 +36,39 @@
     window.RebOnlyConfig || window.DigiComWidgetConfig || {}
   );
 
+  try {
+    if (!config.widgetToken) {
+      config.widgetToken = localStorage.getItem('rebonly_widget_token') || null;
+    }
+  } catch (e) {}
+
+  let tokenPromise = null;
+  function ensureWidgetToken() {
+    if (config.widgetToken) {
+      return Promise.resolve(config.widgetToken);
+    }
+    if (tokenPromise) return tokenPromise;
+
+    tokenPromise = fetch(config.serverUrl + '/api/support/guest-token?guestId=' + encodeURIComponent(config.trainerId) + '&guestName=' + encodeURIComponent(config.trainerName))
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.success && data.token) {
+          config.widgetToken = data.token;
+          try {
+            localStorage.setItem('rebonly_widget_token', data.token);
+          } catch (e) {}
+          return data.token;
+        }
+        return null;
+      })
+      .catch(err => {
+        console.warn('[RebOnly Widget] Token fetch failed:', err);
+        return null;
+      });
+
+    return tokenPromise;
+  }
+
   if (config.courseTitle && typeof config.courseTitle === 'string') {
     config.courseTitle = config.courseTitle.replace(/Campus/gi, 'Academy');
   }
@@ -743,6 +776,7 @@
     let unreadWidgetCount = 0;
 
     function openChatWindow() {
+      ensureSocketConnected();
       win.style.display = 'flex';
       btn.classList.remove('rebonly-pulse');
       const badge = document.getElementById('rebonly-floating-badge');
@@ -1119,9 +1153,10 @@
       formData.append('file', file);
 
       try {
+        const token = await ensureWidgetToken();
         const uploadHeaders = {};
-        if (config.widgetToken) {
-          uploadHeaders['Authorization'] = 'Bearer ' + config.widgetToken;
+        if (token || config.widgetToken) {
+          uploadHeaders['Authorization'] = 'Bearer ' + (token || config.widgetToken);
         }
         const res = await fetch(config.serverUrl + '/api/upload', {
           method: 'POST',
@@ -1235,9 +1270,10 @@
         formData.append('file', audioBlob, `voice_${Date.now()}.webm`);
 
         try {
+          const token = await ensureWidgetToken();
           const uploadHeaders = {};
-          if (config.widgetToken) {
-            uploadHeaders['Authorization'] = 'Bearer ' + config.widgetToken;
+          if (token || config.widgetToken) {
+            uploadHeaders['Authorization'] = 'Bearer ' + (token || config.widgetToken);
           }
           const res = await fetch(config.serverUrl + '/api/upload', {
             method: 'POST',
@@ -1274,47 +1310,64 @@
       submitCurrentText();
       return false;
     });
+
+    // Eagerly connect socket and authenticate guest token in background
+    ensureWidgetToken();
+    ensureSocketConnected();
   }
+
+  const pendingQueue = [];
 
   function ensureSocketConnected() {
     if (socket) return;
 
     function connect() {
+      if (socket) return;
       socket = window.io(config.serverUrl, {
         reconnection: true,
+        reconnectionAttempts: 15,
+        reconnectionDelay: 1000,
         query: { userId: config.trainerId }
       });
 
       socket.on('connect', () => {
-        socket.emit('authenticate', {
-          token: config.widgetToken || null,
-          id: config.trainerId,
-          username: config.trainerName,
-          role: 'guest_support'
-        });
-        socket.emit('join_support', { senderId: config.trainerId });
+        ensureWidgetToken().then(token => {
+          socket.emit('authenticate', {
+            token: token || config.widgetToken || null,
+            id: config.trainerId,
+            username: config.trainerName,
+            role: 'guest_support'
+          });
+          socket.emit('join_support', { senderId: config.trainerId });
 
-        // Load widget chat history for persistent student ID
-        const histHeaders = {};
-        if (config.widgetToken) {
-          histHeaders['Authorization'] = 'Bearer ' + config.widgetToken;
-        }
-        fetch(config.serverUrl + '/api/history/support?senderId=' + encodeURIComponent(config.trainerId), {
-          headers: histHeaders
-        })
-          .then(res => res.json())
-          .then(data => {
-            if (data.messages && data.messages.length > 0) {
-              const feed = document.getElementById('rebonly-feed');
-              if (feed) {
-                feed.innerHTML = ''; // Clear default greeting
-                data.messages.forEach(m => {
-                  const isMe = m.senderId === config.trainerId || m.sender_id === config.trainerId;
-                  appendMessage(m.content, isMe ? 'me' : 'other', m.is_read || m.isRead, m.id);
-                });
+          // Deliver all pending messages queued before socket was ready
+          while (pendingQueue.length > 0) {
+            const queued = pendingQueue.shift();
+            socket.emit('trainer_message', queued);
+          }
+
+          // Load widget chat history for persistent student ID
+          const histHeaders = {};
+          if (token || config.widgetToken) {
+            histHeaders['Authorization'] = 'Bearer ' + (token || config.widgetToken);
+          }
+          fetch(config.serverUrl + '/api/history/support?senderId=' + encodeURIComponent(config.trainerId), {
+            headers: histHeaders
+          })
+            .then(res => res.json())
+            .then(data => {
+              if (data.messages && data.messages.length > 0) {
+                const feed = document.getElementById('rebonly-feed');
+                if (feed) {
+                  feed.innerHTML = ''; // Clear default greeting
+                  data.messages.forEach(m => {
+                    const isMe = m.senderId === config.trainerId || m.sender_id === config.trainerId;
+                    appendMessage(m.content, isMe ? 'me' : 'other', m.is_read || m.isRead, m.id);
+                  });
+                }
               }
-            }
-          }).catch(err => { });
+            }).catch(err => { });
+        });
       });
 
       socket.on('support_message', (msg) => {
@@ -1407,8 +1460,6 @@
   }
 
   function sendSOS(text) {
-    ensureSocketConnected();
-
     const msgId = 'sos_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
     const payload = {
       id: msgId,
@@ -1423,8 +1474,30 @@
       }
     };
 
-    if (socket) {
+    if (socket && socket.connected) {
       socket.emit('trainer_message', payload);
+    } else {
+      pendingQueue.push(payload);
+      ensureSocketConnected();
+
+      // Reliable HTTP fallback after 3.5s if socket didn't connect
+      setTimeout(() => {
+        const idx = pendingQueue.findIndex(p => p.id === msgId);
+        if (idx !== -1) {
+          pendingQueue.splice(idx, 1);
+          fetch(config.serverUrl + '/api/support/guest-message', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              senderId: config.trainerId,
+              name: config.trainerName,
+              message: typeof text === 'string' ? text : JSON.stringify(text),
+              courseTitle: config.courseTitle,
+              pageUrl: window.location.href
+            })
+          }).catch(e => console.warn('[RebOnly Widget] HTTP Fallback error:', e));
+        }
+      }, 3500);
     }
 
     appendMessage(text, 'me', 0, msgId);

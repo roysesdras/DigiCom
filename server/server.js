@@ -329,11 +329,15 @@ app.use(express.json());
 app.use(cookieParser());
 
 function setStaticCacheHeaders(res, filePath) {
-  // 1. Dynamic Entry Points (Always fresh)
-  if (filePath.endsWith('.html') || filePath.includes('sw.js')) {
+  // 1. Dynamic Entry Points: sw.js must always be fresh
+  if (filePath.includes('sw.js')) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+  } else if (filePath.endsWith('.html')) {
+    // Decoupled caching for index.html: enables instant disk cache restore + background revalidation
+    res.setHeader('Cache-Control', 'no-cache, stale-while-revalidate=86400');
+    res.setHeader('Pragma', 'no-cache');
   }
   // 2. Immutable Fonts
   else if (filePath.match(/\.(woff2?|ttf|eot|otf)$/i)) {
@@ -2037,7 +2041,7 @@ app.post('/api/salons/:id/tasks', authenticateToken, requireSalonMember, async (
       };
 
       await db.saveMessage(annRecord);
-      io.to(`salon_${id}`).emit('salon_message', annRecord);
+      io.to(`salon_${id}`).emit('new_salon_message', annRecord);
 
       // Web Push notification to all members of the salon
       const members = await db.getSalonMembers(id);
@@ -2070,6 +2074,17 @@ app.put('/api/salons/:id/tasks/:taskId', authenticateToken, requireSalonMember, 
   try {
     const { id, taskId } = req.params;
     const { status } = req.body;
+    const existingTasks = await db.getSalonTasks(id);
+    const existingTask = existingTasks.find(t => t.id === taskId);
+    if (!existingTask) {
+      return res.status(404).json({ error: 'Tâche introuvable.' });
+    }
+    const isAdmin = await db.isSalonAdmin(id, req.user.id);
+    const isCreator = String(existingTask.created_by) === String(req.user.id);
+    const isAssigned = !existingTask.assigned_to || String(existingTask.assigned_to) === String(req.user.id);
+    if (!isAdmin && !isCreator && !isAssigned) {
+      return res.status(403).json({ error: 'Seul le membre assigné ou un administrateur peut modifier le statut de cette tâche.' });
+    }
     await db.updateSalonTaskStatus(taskId, status);
 
     const tasks = await db.getSalonTasks(id);
@@ -2103,7 +2118,7 @@ app.put('/api/salons/:id/tasks/:taskId', authenticateToken, requireSalonMember, 
         timestamp: new Date().toISOString()
       };
       await db.saveMessage(annRecord);
-      io.to(`salon_${id}`).emit('salon_message', annRecord);
+      io.to(`salon_${id}`).emit('new_salon_message', annRecord);
 
       // Push notification for status change
       const members = await db.getSalonMembers(id);
@@ -2131,6 +2146,16 @@ app.put('/api/salons/:id/tasks/:taskId', authenticateToken, requireSalonMember, 
 app.delete('/api/salons/:id/tasks/:taskId', authenticateToken, requireSalonMember, async (req, res) => {
   try {
     const { id, taskId } = req.params;
+    const existingTasks = await db.getSalonTasks(id);
+    const existingTask = existingTasks.find(t => t.id === taskId);
+    if (!existingTask) {
+      return res.status(404).json({ error: 'Tâche introuvable.' });
+    }
+    const isAdmin = await db.isSalonAdmin(id, req.user.id);
+    const isCreator = String(existingTask.created_by) === String(req.user.id);
+    if (!isAdmin && !isCreator) {
+      return res.status(403).json({ error: 'Seul un administrateur du salon ou le créateur de la tâche peut la supprimer.' });
+    }
     await db.deleteSalonTask(taskId);
 
     const tasks = await db.getSalonTasks(id);
@@ -2207,11 +2232,8 @@ app.post('/api/salons/:id/decisions', authenticateToken, async (req, res) => {
     const { title, description, sourceMessageId, responsibleId } = req.body;
     if (!title || !title.trim()) return res.status(400).json({ error: 'Le titre de la décision est requis' });
 
-    // Check salon admin permission
-    const salonObj = await db.getSalonById(id);
-    const members = await db.getSalonMembers(id);
-    const me = members ? members.find(m => m.id === req.user.id) : null;
-    const isSalonAdmin = (salonObj && salonObj.created_by === req.user.id) || (me && me.role === 'admin') || req.user.role === 'admin';
+    // Check salon admin permission (creator, co-admin, or superadmin)
+    const isSalonAdmin = await db.isSalonAdmin(id, req.user.id);
 
     if (!isSalonAdmin) {
       return res.status(403).json({ error: 'Seuls les administrateurs du salon peuvent enregistrer une décision.' });
@@ -2269,7 +2291,7 @@ app.post('/api/salons/:id/decisions', authenticateToken, async (req, res) => {
       };
 
       await db.saveMessage(annRecord);
-      io.to(`salon_${id}`).emit('salon_message', annRecord);
+      io.to(`salon_${id}`).emit('new_salon_message', annRecord);
 
       // Web Push notification to salon members
       const members = await db.getSalonMembers(id);
@@ -2299,11 +2321,8 @@ app.delete('/api/salons/:id/decisions/:decisionId', authenticateToken, async (re
   try {
     const { id, decisionId } = req.params;
 
-    // Check salon admin permission
-    const salonObj = await db.getSalonById(id);
-    const members = await db.getSalonMembers(id);
-    const me = members ? members.find(m => m.id === req.user.id) : null;
-    const isSalonAdmin = (salonObj && salonObj.created_by === req.user.id) || (me && me.role === 'admin') || req.user.role === 'admin';
+    // Check salon admin permission (creator, co-admin, or superadmin)
+    const isSalonAdmin = await db.isSalonAdmin(id, req.user.id);
 
     if (!isSalonAdmin) {
       return res.status(403).json({ error: 'Seuls les administrateurs du salon peuvent supprimer une décision.' });
@@ -2819,7 +2838,7 @@ app.post('/api/direct/payments', authenticateToken, async (req, res) => {
       data: { url: `/?contact=${req.user.id}`, channel: 'direct', contactId: req.user.id }
     }).catch(e => console.error('[-] Push error:', e));
 
-    res.json({ success: true, paymentId, payments });
+    res.json({ success: true, paymentId, payments, paymentRecord: annRecord });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2838,7 +2857,40 @@ app.post('/api/direct/payments/:id/confirm', authenticateToken, async (req, res)
       payments
     });
 
+    const confirmedPayment = payments.find(p => String(p.id) === String(id));
     const confirmerName = req.user.displayName || req.user.username;
+    let confirmRecord = null;
+
+    if (confirmedPayment && contactId) {
+      const annMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+      confirmRecord = {
+        id: annMsgId,
+        channelType: 'private',
+        senderId: req.user.id,
+        senderName: confirmerName,
+        receiverId: contactId,
+        content: JSON.stringify({
+          type: 'direct_payment_card',
+          paymentId: id,
+          amount: parseFloat(confirmedPayment.amount) || 0,
+          currency: confirmedPayment.currency || 'FCFA',
+          paymentMethod: confirmedPayment.payment_method || 'Mobile Money',
+          reference: confirmedPayment.reference || '',
+          note: confirmedPayment.note || '',
+          status: 'confirmed',
+          paidBy: confirmedPayment.paid_by,
+          confirmedBy: confirmerName,
+          senderName: confirmerName,
+          text: `Réception de paiement confirmée par ${confirmerName} (${confirmedPayment.amount} ${confirmedPayment.currency || 'FCFA'})`
+        }),
+        contextData: null,
+        is_read: 0,
+        timestamp: new Date().toISOString()
+      };
+      await db.saveMessage(confirmRecord);
+      io.to(`user_${contactId}`).emit('private_message', confirmRecord);
+    }
+
     pushService.sendNotificationToUser(contactId, {
       title: `Réception de paiement confirmée`,
       body: `${confirmerName} a confirmé la bonne réception des fonds !`,
@@ -2846,7 +2898,7 @@ app.post('/api/direct/payments/:id/confirm', authenticateToken, async (req, res)
       data: { url: `/?contact=${req.user.id}`, channel: 'direct', contactId: req.user.id }
     }).catch(e => console.error('[-] Push error:', e));
 
-    res.json({ success: true, payments });
+    res.json({ success: true, payments, confirmRecord });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -3498,11 +3550,16 @@ app.put('/api/users/:userId', authenticateToken, async (req, res) => {
       passwordHash = await bcrypt.hash(password.trim(), 10);
     }
 
+    let finalRole = role || existingUser.role;
+    if (existingUser.username === 'roys' || existingUser.id === 'admin_1787418791018') {
+      finalRole = 'admin';
+    }
+
     await db.updateUser(userId, {
       username,
       displayName: displayName || username,
       passwordHash,
-      role: role || existingUser.role
+      role: finalRole
     });
 
     res.json({ success: true, message: 'Utilisateur mis à jour avec succès.' });
@@ -4025,9 +4082,13 @@ app.patch('/api/messages/:messageId', authenticateToken, async (req, res) => {
       timestamp: updatedMsg.timestamp
     };
 
-    io.to(`user_${updatedMsg.sender_id}`).emit('message_edited', payload);
-    if (updatedMsg.receiver_id) {
-      io.to(`user_${updatedMsg.receiver_id}`).emit('message_edited', payload);
+    if (updatedMsg.channel_type === 'salon') {
+      io.to(`salon_${updatedMsg.receiver_id}`).emit('message_edited', payload);
+    } else {
+      io.to(`user_${updatedMsg.sender_id}`).emit('message_edited', payload);
+      if (updatedMsg.receiver_id) {
+        io.to(`user_${updatedMsg.receiver_id}`).emit('message_edited', payload);
+      }
     }
 
     return res.json({ success: true, message: updatedMsg });
@@ -4073,7 +4134,7 @@ app.post('/api/messages', authenticateToken, async (req, res) => {
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     try {
       await db.markMessagesAsRead(senderId, receiverId);
-      io.to(`user_${receiverId}`).emit('messages_read', { readerId: senderId });
+      io.to(`user_${receiverId}`).emit('messages_read_by_recipient', { readerId: senderId });
     } catch (e) { }
     return res.json({ success: true, message: result.messageRecord });
   } catch (err) {
@@ -4212,25 +4273,52 @@ app.get('/api/support/conversations', authenticateToken, async (req, res) => {
   }
 });
 
-// 11b. Public Guest Support Message (Direct from Landing Page without account)
+// 11b. Public Guest Support Token (RebOnly & External Site Widgets)
+app.all('/api/support/guest-token', (req, res) => {
+  try {
+    const rawId = (req.body && req.body.guestId) || (req.query && req.query.guestId) || '';
+    const rawName = (req.body && req.body.guestName) || (req.query && req.query.guestName) || '';
+
+    const guestId = rawId ? String(rawId).trim().substring(0, 64) : ('student_' + Math.random().toString(36).substring(2, 8));
+    const guestName = rawName ? String(rawName).trim().substring(0, 64) : 'Visiteur';
+
+    const token = jwt.sign(
+      { sub: guestId, name: guestName, scope: 'guest_support' },
+      SOS_WIDGET_SECRET || JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+
+    res.json({
+      success: true,
+      token,
+      guestId,
+      guestName
+    });
+  } catch (err) {
+    console.error('[-] Error generating guest support token:', err);
+    res.status(500).json({ error: 'Impossible de générer le jeton invité.' });
+  }
+});
+
+// 11c. Public Guest Support Message (Direct from Landing Page without account)
 app.post('/api/support/guest-message', async (req, res) => {
   try {
     const clientIp = getClientIp(req);
-    if (isRateLimited(`guest_support_${clientIp}`, 5, 10 * 60 * 1000)) {
-      return res.status(429).json({ error: 'Trop de messages envoyés. Veuillez patienter 10 minutes.' });
+    if (isRateLimited(`guest_support_${clientIp}`, 15, 10 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de messages envoyés. Veuillez patienter un instant.' });
     }
 
-    const { name, message, contact } = req.body || {};
+    const { name, message, contact, senderId: reqSenderId, courseTitle, pageUrl } = req.body || {};
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: 'Veuillez saisir votre message.' });
     }
 
     const cleanName = (name && String(name).trim()) ? String(name).trim().substring(0, 50) : 'Visiteur';
-    const cleanMessage = String(message).trim().substring(0, 1000);
+    const cleanMessage = String(message).trim().substring(0, 2000);
     const cleanContact = (contact && String(contact).trim()) ? String(contact).trim().substring(0, 100) : '';
 
     const msgId = 'sos_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-    const senderId = 'guest_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+    const senderId = (reqSenderId && String(reqSenderId).trim()) ? String(reqSenderId).trim().substring(0, 64) : ('guest_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
 
     const messageRecord = {
       id: msgId,
@@ -4239,7 +4327,7 @@ app.post('/api/support/guest-message', async (req, res) => {
       senderName: cleanName,
       receiverId: 'admin',
       content: cleanContact ? `${cleanMessage}\n\n[Contact fourni : ${cleanContact}]` : cleanMessage,
-      contextData: { source: 'landing_widget', ip: clientIp, contact: cleanContact },
+      contextData: { source: 'landing_widget', ip: clientIp, contact: cleanContact, courseTitle: courseTitle || '', pageUrl: pageUrl || '' },
       is_read: 0,
       timestamp: new Date().toISOString()
     };
@@ -5098,8 +5186,8 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   if (!isContact) {
     const senderUser = await db.getUserById(senderId);
     const receiverUser = await db.getUserById(receiverId);
-    const isSenderAdmin = senderUser && senderUser.role === 'admin';
-    const isReceiverAdmin = receiverUser && receiverUser.role === 'admin';
+    const isSenderAdmin = senderUser && (senderUser.role === 'admin' || senderUser.role === 'superadmin');
+    const isReceiverAdmin = receiverUser && (receiverUser.role === 'admin' || receiverUser.role === 'superadmin');
 
     if (!isSenderAdmin && !isReceiverAdmin) {
       logger.warn('SECURITY', `[REJECTED] Private message blocked: ${senderId} -> ${receiverId} (not in mutual contacts)`);
@@ -5140,7 +5228,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
     receiverId: receiverId,
     content: typeof contentToSave === 'object' ? JSON.stringify(contentToSave) : contentToSave,
     contextData: null,
-    is_read: 0,
+    is_read: isRecipientActiveInChat ? 1 : 0,
     timestamp: new Date().toISOString()
   };
 
@@ -5149,6 +5237,10 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   // Deliver to target recipient and echo back to sender's devices
   io.to(`user_${receiverId}`).emit('private_message', messageRecord);
   io.to(`user_${senderId}`).emit('private_message', messageRecord);
+
+  if (isRecipientActiveInChat) {
+    io.to(`user_${senderId}`).emit('messages_read_by_recipient', { readerId: receiverId });
+  }
 
   const senderUser = await db.getUserById(senderId);
   let senderAvatar = (senderUser && senderUser.avatar_url) ? senderUser.avatar_url : '/img/logos_notif.png';
@@ -5343,8 +5435,8 @@ io.on('connection', (socket) => {
   let currentUser = null;
 
   socket.on('join_support', (data) => {
-    if (currentUser && data && data.senderId) {
-      if (currentUser.id === data.senderId || currentUser.role === 'admin') {
+    if (data && data.senderId) {
+      if (!currentUser || currentUser.id === data.senderId || currentUser.role === 'admin' || currentUser.role === 'guest_support') {
         socket.join(`support_${data.senderId}`);
       }
     }
@@ -5359,6 +5451,20 @@ io.on('connection', (socket) => {
     }
 
     if (!token) {
+      // Graceful fallback for guest support sessions
+      if (userData && (userData.role === 'guest_support' || userData.role === 'trainer') && userData.id) {
+        const guestUser = {
+          id: String(userData.id),
+          username: userData.username || 'Visiteur',
+          role: 'guest_support',
+          displayName: userData.username || 'Visiteur'
+        };
+        currentUser = guestUser;
+        socket.userId = guestUser.id;
+        socket.join(`user_${guestUser.id}`);
+        socket.join(`support_${guestUser.id}`);
+        return socket.emit('authenticated', { user: guestUser });
+      }
       return socket.emit('auth_error', { error: 'Jeton de session manquant.' });
     }
 
@@ -5641,11 +5747,32 @@ io.on('connection', (socket) => {
       // Echo back to sender for acknowledgment
       socket.emit('support_message', messageRecord);
 
+      // Format text snippet for Push & Telegram
+      let textSnippet = '';
+      if (typeof data.content === 'object' && data.content !== null) {
+        textSnippet = data.content.text || (data.content.url ? `[Fichier: ${data.content.fileName || 'pièce jointe'}]` : '[Message]');
+      } else if (typeof data.content === 'string') {
+        if (data.content.startsWith('{') && data.content.endsWith('}')) {
+          try {
+            const parsed = JSON.parse(data.content);
+            textSnippet = parsed.text || (parsed.url ? `[Fichier: ${parsed.fileName || 'pièce jointe'}]` : data.content);
+          } catch (e) {
+            textSnippet = data.content;
+          }
+        } else {
+          textSnippet = data.content;
+        }
+      } else {
+        textSnippet = String(data.content || '');
+      }
+
       // Trigger high-priority Web Push to Admin device
       const courseTitle = context.courseTitle || context.pageTitle || '';
+      const pushBody = courseTitle ? `[${courseTitle}] : ${textSnippet}` : (textSnippet || 'Demande d\'assistance');
+
       pushService.sendNotificationToAdmin({
         title: `SOS Support - ${senderName}`,
-        body: courseTitle ? `[${courseTitle}] : ${data.content}` : (typeof data.content === 'string' ? data.content : 'Demande d\'assistance'),
+        body: pushBody,
         icon: '/img/logos_notif.png',
         badge: '/img/badge-72.webp',
         tag: `support-${senderId}`,
@@ -5656,6 +5783,29 @@ io.on('connection', (socket) => {
           messageId: msgId
         }
       });
+
+      // Dispatch Real-time Telegram Alert to Admin
+      try {
+        const { sendTelegramAlert } = require('./telegram-notifier');
+        const safeText = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const pageSource = context.courseTitle || context.pageTitle || context.pageUrl || 'Site Web';
+        const pageUrl = context.pageUrl || '';
+
+        const textLines = [
+          '🆘 <b>[DigiCom SOS] Nouveau message d\'assistance en direct</b>',
+          '',
+          `👤 <b>Visiteur :</b> ${safeText(senderName)}`,
+          `🌐 <b>Provenance :</b> ${safeText(pageSource)}`,
+          pageUrl ? `🔗 <b>Page :</b> ${safeText(pageUrl)}` : '',
+          `📝 <b>Message :</b>\n${safeText(textSnippet)}`,
+          '',
+          `⏱️ <i>Reçu à ${new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Porto-Novo' })}</i>`
+        ].filter(Boolean).join('\n');
+
+        sendTelegramAlert(textLines).catch(e => console.warn('[-] Telegram SOS support alert error:', e.message));
+      } catch (telegramErr) {
+        console.warn('[-] Telegram SOS support alert error:', telegramErr.message);
+      }
 
       console.log(`[!] SOS Received from ${senderName} (${senderId})`);
     } catch (err) {
@@ -5786,7 +5936,7 @@ io.on('connection', (socket) => {
 
       const userId = currentUser ? currentUser.id : socket.userId;
       const isSender = String(msg.sender_id) === String(userId);
-      const isAdmin = userRole === 'admin';
+      const isAdmin = (currentUser && currentUser.role === 'admin');
       let isSalonAdminOrCreator = false;
 
       if (msg.channel_type === 'salon' && msg.receiver_id) {
@@ -6100,7 +6250,7 @@ async function checkDailyTaskReminders() {
       };
 
       await db.saveMessage(annRecord);
-      io.to(`salon_${task.salon_id}`).emit('salon_message', annRecord);
+      io.to(`salon_${task.salon_id}`).emit('new_salon_message', annRecord);
 
       // Targeted Web Push Notification specifically to assigned user
       if (task.assigned_to) {

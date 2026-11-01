@@ -41,7 +41,7 @@ def twaManifest = [
     // - icon: Name of the resource in the drawable folder to use as an icon.
     shortcuts: [[name:'Discussions', short_name:'Discussions', url:'https://chat.digiroys.com/', icon:'shortcut_0'],[name:'Salons Collaboratifs', short_name:'Salons', url:'https://chat.digiroys.com/', icon:'shortcut_1']],
     // The duration of fade out animation in milliseconds to be played when removing splash screen.
-    splashScreenFadeOutDuration: 700,
+    splashScreenFadeOutDuration: 1600,
     generatorApp: 'bubblewrap-cli', // Application that generated the Android Project
     // The fallback strategy for when Trusted Web Activity is not available. Possible values are
     // 'customtabs' and 'webview'.
@@ -57,8 +57,8 @@ android {
         applicationId "com.digiroys.digicom"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 10
-        versionName "1.0.0.9"
+        versionCode 14
+        versionName "1.0.1.3"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name

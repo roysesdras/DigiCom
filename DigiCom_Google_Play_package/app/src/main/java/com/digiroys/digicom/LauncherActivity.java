@@ -1,6 +1,7 @@
 package com.digiroys.digicom;
 
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -13,6 +14,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
+import androidx.browser.customtabs.CustomTabsClient;
+import androidx.browser.customtabs.CustomTabsServiceConnection;
+import androidx.browser.customtabs.CustomTabsSession;
 import com.android.installreferrer.api.InstallReferrerClient;
 import com.android.installreferrer.api.InstallReferrerStateListener;
 import com.android.installreferrer.api.ReferrerDetails;
@@ -83,6 +87,18 @@ public class LauncherActivity
 
         super.onCreate(savedInstanceState);
 
+        if (isFinishing()) {
+            return;
+        }
+
+        if (!isTaskRoot()) {
+            Intent intent = getIntent();
+            if (intent != null && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && Intent.ACTION_MAIN.equals(intent.getAction())) {
+                finish();
+                return;
+            }
+        }
+
         if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
         } else {
@@ -93,6 +109,8 @@ public class LauncherActivity
             stageShareAndLaunchAsync(capturedShareFiles, capturedTitle, capturedText);
         } else if (!isReferrerChecked()) {
             fetchPlayInstallReferrerAndLaunch();
+        } else {
+            warmupAndLaunchTwa();
         }
     }
 
@@ -113,10 +131,7 @@ public class LauncherActivity
 
     @Override
     protected boolean shouldLaunchImmediately() {
-        if (mIsProcessingShare) {
-            return false;
-        }
-        return isReferrerChecked();
+        return false;
     }
 
     private boolean isIncomingShareIntent(Intent intent) {
@@ -472,6 +487,58 @@ public class LauncherActivity
         } catch (Exception e) {
             timeoutHandler.removeCallbacks(safetyLaunch);
             prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+            launchTwaOnce();
+        }
+    }
+
+    private void warmupAndLaunchTwa() {
+        final Handler mainHandler = new Handler(Looper.getMainLooper());
+        final Runnable fallbackLaunch = new Runnable() {
+            @Override
+            public void run() {
+                launchTwaOnce();
+            }
+        };
+        // Safety timeout: launch after 800ms max so the app never hangs
+        mainHandler.postDelayed(fallbackLaunch, 800);
+
+        try {
+            String packageName = CustomTabsClient.getPackageName(this, null);
+            if (packageName == null) {
+                mainHandler.removeCallbacks(fallbackLaunch);
+                launchTwaOnce();
+                return;
+            }
+
+            CustomTabsClient.bindCustomTabsService(this, packageName, new CustomTabsServiceConnection() {
+                @Override
+                public void onCustomTabsServiceConnected(ComponentName name, CustomTabsClient client) {
+                    try {
+                        client.warmup(0);
+                        CustomTabsSession session = client.newSession(null);
+                        if (session != null) {
+                            session.mayLaunchUrl(Uri.parse("https://chat.digiroys.com/"), null, null);
+                        }
+                    } catch (Exception ignored) {}
+
+                    // Allow Chrome 350ms to finish warm-up and digital asset link verification in background
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            mainHandler.removeCallbacks(fallbackLaunch);
+                            launchTwaOnce();
+                        }
+                    }, 350);
+                }
+
+                @Override
+                public void onServiceDisconnected(ComponentName name) {
+                    mainHandler.removeCallbacks(fallbackLaunch);
+                    launchTwaOnce();
+                }
+            });
+        } catch (Exception e) {
+            mainHandler.removeCallbacks(fallbackLaunch);
             launchTwaOnce();
         }
     }

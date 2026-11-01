@@ -1382,12 +1382,14 @@ async function getSalonMembers(salonId) {
 
 async function isSalonAdmin(salonId, userId) {
   const user = await getUserById(userId);
-  if (user && user.role === 'admin') return true;
+  if (user && (user.role === 'admin' || user.role === 'superadmin')) return true;
+  const salon = await getSalonById(salonId);
+  if (salon && String(salon.created_by) === String(userId)) return true;
   const member = await get(
     `SELECT role FROM salon_members WHERE salon_id = ? AND user_id = ?`,
     [salonId, userId]
   );
-  return member && (member.role === 'creator' || member.role === 'admin');
+  return Boolean(member && (member.role === 'creator' || member.role === 'admin'));
 }
 
 async function addSalonMember(salonId, userId, role = 'member') {
@@ -1481,7 +1483,7 @@ async function markSalonMessageReadByMembers(salonId, messageId, userIds) {
 }
 
 async function getSalonMessages(salonId, limit = 20, before = null) {
-  const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 20, 100));
+  const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 20, 500));
   const beforeClause = before ? 'AND m.timestamp < ?' : '';
   const params = before ? [salonId, before, safeLimit] : [salonId, safeLimit];
   return await all(
@@ -1618,16 +1620,37 @@ async function getSalonMediaFiles(salonId) {
     }
 
     if (parsed && (parsed.url || parsed.fileUrl)) {
+      if (parsed.type === 'sticker') continue;
+      const url = parsed.url || parsed.fileUrl;
+      const fileName = parsed.fileName || parsed.name || (typeof url === 'string' ? url.split('/').pop() : 'Fichier');
+      let mediaType = parsed.type || 'file';
+      let fileType = parsed.mimeType || parsed.fileType || parsed.type || 'file';
+
+      const checkStr = `${url || ''} ${fileName || ''}`.toLowerCase();
+      if (/\.(jpg|jpeg|png|webp|gif|svg)(\?|$)/i.test(checkStr) || mediaType === 'image') {
+        mediaType = 'image';
+        if (fileType === 'file' || fileType === 'image') fileType = 'image/webp';
+      } else if (/\.(mp4|webm|mov|mkv)(\?|$)/i.test(checkStr) || mediaType === 'video') {
+        mediaType = 'video';
+        if (fileType === 'file' || fileType === 'video') fileType = 'video/mp4';
+      } else if (/\.(mp3|wav|ogg|m4a|weba|aac)(\?|$)/i.test(checkStr) || mediaType === 'audio' || mediaType === 'voice') {
+        mediaType = 'audio';
+        if (fileType === 'file' || fileType === 'audio') fileType = 'audio/webm';
+      } else if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar|7z)(\?|$)/i.test(checkStr) || mediaType === 'file' || mediaType === 'pdf') {
+        mediaType = 'doc';
+        if (fileType === 'file') fileType = 'application/document';
+      }
+
       files.push({
         id: m.id,
         sender_id: m.sender_id,
         sender_name: m.sender_name,
-        content: parsed.text || parsed.fileName || m.content,
-        file_url: parsed.url || parsed.fileUrl,
-        file_name: parsed.fileName || parsed.name || 'Fichier',
+        content: parsed.text || fileName || m.content,
+        file_url: url,
+        file_name: fileName,
         file_size: parsed.fileSize || parsed.size || null,
-        file_type: parsed.fileType || parsed.type || 'file',
-        media_type: parsed.type || 'file',
+        file_type: fileType,
+        media_type: mediaType,
         timestamp: m.timestamp
       });
     }
@@ -1742,7 +1765,11 @@ async function updateTaskReminderDate(taskId, todayDateStr) {
 }
 
 async function getThreadMessages(parentMessageId) {
-  return await all(`SELECT * FROM salon_threads WHERE parent_message_id = ? ORDER BY created_at ASC`, [parentMessageId]);
+  const rows = await all(`SELECT * FROM salon_threads WHERE parent_message_id = ? ORDER BY created_at ASC`, [parentMessageId]);
+  return (rows || []).map(r => ({
+    ...r,
+    content: decryptMessageContent(r.content)
+  }));
 }
 async function addThreadMessage({ id, parentMessageId, salonId, senderId, senderName, content }) {
   const encContent = encryptMessageContent(content);
@@ -1905,14 +1932,13 @@ async function deleteDirectDeadline(id) {
 async function getDirectDeadlinesDueForReminder() {
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
-  const nowStr = now.toISOString().replace('T', ' ').slice(0, 19);
 
   return await all(
     `SELECT * FROM direct_deadlines
      WHERE status != 'completed'
-       AND due_date >= ?
+       AND due_date LIKE ?
        AND (last_reminder_date IS NULL OR last_reminder_date != ?)`,
-    [nowStr, todayStr]
+    [`${todayStr}%`, todayStr]
   );
 }
 
@@ -1920,18 +1946,25 @@ async function updateDirectDeadlineReminderDate(id, dateStr) {
   return await run(`UPDATE direct_deadlines SET last_reminder_date = ? WHERE id = ?`, [dateStr, id]);
 }
 
-// 3. Direct User Pins
+// 3. Direct User Pins (Encrypted at rest with AES-256-GCM)
 async function getUserDirectPins(userId, contactId) {
-  return await all(
+  const rows = await all(
     `SELECT * FROM direct_user_pins WHERE user_id = ? AND contact_id = ? ORDER BY created_at DESC`,
     [userId, contactId]
   );
+  return rows.map(r => ({
+    ...r,
+    title: decryptMessageContent(r.title),
+    content: decryptMessageContent(r.content)
+  }));
 }
 
 async function createUserDirectPin({ id, userId, contactId, title, content, category = 'note' }) {
+  const encryptedTitle = encryptMessageContent(title);
+  const encryptedContent = encryptMessageContent(content);
   return await run(
     `INSERT INTO direct_user_pins (id, user_id, contact_id, title, content, category) VALUES (?, ?, ?, ?, ?, ?)`,
-    [id, userId, contactId, title, content, category]
+    [id, userId, contactId, encryptedTitle, encryptedContent, category]
   );
 }
 
@@ -1964,7 +1997,7 @@ async function confirmDirectPayment(id, confirmedBy) {
   );
 }
 
-// 5. Direct Files (Aggregated media & documents from messages)
+// 5. Direct Files (Aggregated media & documents from messages, excluding stickers)
 async function getDirectFiles(user1Id, user2Id) {
   const msgs = await all(
     `SELECT id, sender_id, sender_name, receiver_id, content, timestamp
@@ -1992,13 +2025,17 @@ async function getDirectFiles(user1Id, user2Id) {
 
     if (parsed && (parsed.url || parsed.fileUrl)) {
       const url = parsed.url || parsed.fileUrl;
+      if (parsed.type === 'sticker' || String(url).includes('/img/stickers/')) continue;
+
       const fileName = parsed.fileName || parsed.name || (typeof url === 'string' ? url.split('/').pop() : 'Fichier');
       let mediaType = parsed.type || 'file';
+      const mime = String(parsed.fileType || parsed.mimeType || '').toLowerCase();
+
       if (typeof url === 'string') {
-        if (url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i)) mediaType = 'image';
-        else if (url.match(/\.(mp4|webm|mov|mkv)$/i)) mediaType = 'video';
-        else if (url.match(/\.(mp3|wav|ogg|m4a|weba)$/i) || mediaType === 'audio') mediaType = 'audio';
-        else if (url.match(/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|zip|rar)$/i)) mediaType = 'file';
+        if (mime.startsWith('image/') || url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i)) mediaType = 'image';
+        else if (mime.startsWith('video/') || url.match(/\.(mp4|webm|mov|mkv)$/i)) mediaType = 'video';
+        else if (mime.startsWith('audio/') || url.match(/\.(mp3|wav|ogg|m4a|weba)$/i) || mediaType === 'audio') mediaType = 'audio';
+        else mediaType = 'file';
       }
 
       files.push({

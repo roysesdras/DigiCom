@@ -2,11 +2,12 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1490';
+const CACHE_NAME = 'digicom-pwa-v1497';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
+  '/socket.io/socket.io.js',
   '/css/style.min.css',
   '/js/qrcode.min.js',
   '/js/idb-store.min.js',
@@ -199,12 +200,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Bypass socket.io WebSocket polling & scripts, API endpoints, uploads and native audio/video media streaming
-  // This allows the browser to natively stream audio/video with HTTP 206 Partial Content and Range headers without SW 503 offline errors
+  // Bypass socket.io WebSocket polling/transports, API endpoints, uploads and native audio/video media streaming
+  // Note: /socket.io/socket.io.js is allowed to be cached for instant 0ms offline launch
   if (
     event.request.method !== 'GET' ||
     url.origin !== self.location.origin ||
-    url.pathname.startsWith('/socket.io/') ||
+    (url.pathname.startsWith('/socket.io/') && !url.pathname.endsWith('socket.io.js')) ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/uploads/') ||
     event.request.destination === 'audio' ||
@@ -218,25 +219,33 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cachedHTML = (await cache.match('/index.html')) || (await cache.match('/'));
+        const cachedHTML = (await cache.match(event.request, { ignoreSearch: true })) ||
+                           (await cache.match('/index.html')) ||
+                           (await cache.match('/'));
 
-        // Always revalidate in background to keep cache up-to-date
-        const bgFetch = fetch(event.request).then(async (networkResponse) => {
+        // Always revalidate in background asynchronously without blocking page render
+        fetch(event.request).then(async (networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const c = await caches.open(CACHE_NAME);
             await c.put('/index.html', networkResponse.clone());
+            await c.put('/', networkResponse.clone());
           }
-          return networkResponse;
         }).catch(() => null);
 
-        // Instant launch if already in cache (< 15ms)
+        // Instant launch from local cache (< 5ms)
         if (cachedHTML) {
           return cachedHTML;
         }
 
         // First launch fallback: wait for network
-        const netRes = await bgFetch;
-        if (netRes) return netRes;
+        try {
+          const netRes = await fetch(event.request);
+          if (netRes && netRes.status === 200) {
+            const c = await caches.open(CACHE_NAME);
+            c.put('/index.html', netRes.clone()).catch(() => {});
+            return netRes;
+          }
+        } catch (e) {}
 
         return new Response('Application hors-ligne', { status: 503, statusText: 'Offline' });
       })()
@@ -244,18 +253,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Version-Exact Stale-While-Revalidate for Static Assets (CSS, JS, Fonts, Images)
+  // 2. Instant Decoupled Stale-While-Revalidate for Static Assets (CSS, JS, Fonts, Images)
   event.respondWith(
     (async () => {
       try {
         const cache = await caches.open(CACHE_NAME);
-        // Exact match respecting version queries (?v=...)
+        // Try exact match first
         let cachedResponse = await cache.match(event.request);
-        if (!cachedResponse && !url.search) {
-          cachedResponse = await cache.match(url.pathname);
+        // Robust fallback: match ignoring search params (?v=1497) or pathname
+        if (!cachedResponse) {
+          cachedResponse = (await cache.match(event.request, { ignoreSearch: true })) ||
+                           (await cache.match(url.pathname));
         }
 
-        // Fetch in parallel to keep cache fresh
+        // Asynchronous background revalidation (never blocks the render thread)
         const fetchPromise = fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
@@ -265,12 +276,12 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => null);
 
-        // If exact version is in cache, return immediately (< 10ms)
+        // Instant response from cache (< 5ms) - kills Chrome's top loading bar
         if (cachedResponse) {
           return cachedResponse;
         }
 
-        // If not in cache (new version deployed), await network fetch
+        // If not in cache (first time download), await network fetch
         const netResponse = await fetchPromise;
         if (netResponse && netResponse.status !== 0) return netResponse;
 
