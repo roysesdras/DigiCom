@@ -220,17 +220,20 @@ function pruneLocalUploadsCache(maxAgeDays = 7) {
   });
 }
 
-// Schedule daily automated encrypted database backup at 03:30 AM every night (node-cron Option 1)
-cron.schedule('30 3 * * *', () => {
-  console.log('[*] Triggering scheduled nightly database backup at 03:30 AM...');
-  performBackup().catch(err => console.error('[-] Scheduled backup error:', err));
-});
+// Schedule daily automated encrypted database backup at 03:30 AM every night (Only on worker 0 or standalone to avoid duplicate backups)
+const isPrimaryWorkerOrStandalone = !process.env.IS_STICKY_WORKER || process.env.WORKER_INDEX === '0';
+if (isPrimaryWorkerOrStandalone) {
+  cron.schedule('30 3 * * *', () => {
+    console.log('[*] Triggering scheduled nightly database backup at 03:30 AM...');
+    performBackup().catch(err => console.error('[-] Scheduled backup error:', err));
+  });
 
-// Schedule nightly 7-day local upload cache pruning at 04:00 AM every night
-cron.schedule('0 4 * * *', () => {
-  console.log('[*] Triggering scheduled nightly 7-day local upload cache pruning at 04:00 AM...');
-  pruneLocalUploadsCache(7);
-});
+  // Schedule nightly 7-day local upload cache pruning at 04:00 AM every night
+  cron.schedule('0 4 * * *', () => {
+    console.log('[*] Triggering scheduled nightly 7-day local upload cache pruning at 04:00 AM...');
+    pruneLocalUploadsCache(7);
+  });
+}
 
 const allowedOrigins = [
   'https://chat.digiroys.com',
@@ -263,6 +266,26 @@ const io = new Server(server, {
     credentials: true
   }
 });
+
+// Setup Redis distributed adapter if REDIS_URL is provided (Multi-server & Cluster ready)
+const REDIS_URL = process.env.REDIS_URL || '';
+if (REDIS_URL) {
+  try {
+    const { createAdapter } = require('@socket.io/redis-adapter');
+    const Redis = require('ioredis');
+    const pubClient = new Redis(REDIS_URL, { maxRetriesPerRequest: null, lazyConnect: true });
+    const subClient = pubClient.duplicate();
+
+    Promise.all([pubClient.connect(), subClient.connect()]).then(() => {
+      io.adapter(createAdapter(pubClient, subClient));
+      logger.info('REDIS', 'Socket.IO Redis Adapter connected & active for distributed real-time scaling.');
+    }).catch((err) => {
+      logger.warn('REDIS', `Could not connect to Redis adapter: ${err.message}. Defaulting to in-memory adapter.`);
+    });
+  } catch (err) {
+    logger.warn('REDIS', `Redis adapter initialization error: ${err.message}`);
+  }
+}
 
 app.use(cors({
   origin: (origin, cb) => {
@@ -6367,16 +6390,24 @@ async function checkScheduledMeetingReminders() {
   }
 }
 
-// Vérification continue des rappels de réunion toutes les 20 secondes
-setTimeout(checkScheduledMeetingReminders, 4000);
-setInterval(checkScheduledMeetingReminders, 20 * 1000);
+// Vérification continue des rappels de réunion toutes les 20 secondes (Worker 0 uniquement)
+if (!process.env.IS_STICKY_WORKER || process.env.WORKER_INDEX === '0') {
+  setTimeout(checkScheduledMeetingReminders, 4000);
+  setInterval(checkScheduledMeetingReminders, 20 * 1000);
+}
 
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`====================================================`);
-  console.log(` 🚀 DigiCom Server is running on port ${PORT}`);
-  console.log(` 🔒 E2EE & VAPID Sovereign Realtime Engine Ready`);
-  console.log(`====================================================`);
-});
+if (process.env.IS_STICKY_WORKER === 'true') {
+  const { setupWorker } = require('./sticky-cluster');
+  setupWorker(io);
+  console.log(`[+] DigiCom Worker PID ${process.pid} (Worker #${process.env.WORKER_INDEX}) active & linked to sticky balancer.`);
+} else {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`====================================================`);
+    console.log(` 🚀 DigiCom Server is running on port ${PORT}`);
+    console.log(` 🔒 E2EE & VAPID Sovereign Realtime Engine Ready`);
+    console.log(`====================================================`);
+  });
+}

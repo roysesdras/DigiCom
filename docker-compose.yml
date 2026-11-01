@@ -1,25 +1,83 @@
 services:
+  digicom_postgres:
+    image: postgres:16-alpine
+    container_name: digicom_postgres
+    restart: always
+    mem_limit: 2048m
+    mem_reservation: 512m
+    command: >
+      postgres
+      -c shared_buffers=512MB
+      -c effective_cache_size=1536MB
+      -c maintenance_work_mem=128MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
+      -c default_statistics_target=100
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+      -c work_mem=16MB
+      -c max_connections=200
+    env_file:
+      - ./server/.env
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-digicom}
+      - POSTGRES_USER=${POSTGRES_USER:-digicom_admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - digicom_postgres_data:/var/lib/postgresql/data
+    networks:
+      - n8n_default
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+        reservations:
+          memory: 512M
+
+  digicom_redis:
+    image: redis:7-alpine
+    container_name: digicom_redis
+    restart: always
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - digicom_redis_data:/data
+    networks:
+      - n8n_default
+
   digicom:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: digicom
     restart: always
-    mem_limit: 512m
-    mem_reservation: 256m
+    depends_on:
+      - digicom_redis
+      - digicom_postgres
+    mem_limit: 2048m
+    mem_reservation: 512m
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 2048M
         reservations:
-          memory: 256M
+          memory: 512M
+    command: ["node", "--max-old-space-size=2048", "server/cluster.js"]
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
     env_file:
       - ./server/.env
     environment:
       - PORT=3000
       - NODE_ENV=production
+      - WEB_CONCURRENCY=2
+      - REDIS_URL=redis://digicom_redis:6379
+      - DEBUG=socket.io-sticky*
     volumes:
       - ./server/data:/app/server/data
+      - ./server/cluster.js:/app/server/cluster.js
+      - ./server/sticky-cluster.js:/app/server/sticky-cluster.js
       - ./server/server.js:/app/server/server.js
       - ./server/database.js:/app/server/database.js
       - ./server/build-minify.js:/app/server/build-minify.js
@@ -39,6 +97,10 @@ services:
       - "traefik.http.routers.digicom.tls=true"
       - "traefik.http.routers.digicom.tls.certresolver=mytlschallenge"
       - "traefik.http.services.digicom.loadbalancer.server.port=3000"
+
+volumes:
+  digicom_redis_data:
+  digicom_postgres_data:
 
 networks:
   n8n_default:

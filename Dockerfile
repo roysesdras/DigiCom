@@ -23,4 +23,4 @@ EXPOSE 3000
 ENV PORT=3000
 ENV NODE_ENV=production
 
-CMD ["node", "--max-old-space-size=512", "server/server.js"]
+CMD ["node", "--max-old-space-size=2048", "server/server.js"]

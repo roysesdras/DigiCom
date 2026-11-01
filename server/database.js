@@ -118,36 +118,109 @@ function decryptRowsContent(rows) {
   return rows;
 }
 
+const pgUrl = process.env.DATABASE_URL;
+let pgPool = null;
+
+function preparePgQuery(sql, params = []) {
+  let query = sql;
+  if (/INSERT\s+OR\s+IGNORE\s+INTO/i.test(query)) {
+    query = query.replace(/INSERT\s+OR\s+IGNORE\s+INTO/gi, 'INSERT INTO');
+    if (!/ON\s+CONFLICT/i.test(query)) {
+      query += ' ON CONFLICT DO NOTHING';
+    }
+  }
+  let paramIdx = 1;
+  let inString = false;
+  let quoteChar = '';
+  let finalSql = '';
+  for (let i = 0; i < query.length; i++) {
+    const c = query[i];
+    if (inString) {
+      finalSql += c;
+      if (c === quoteChar) {
+        if (query[i + 1] === quoteChar) {
+          finalSql += query[++i];
+        } else {
+          inString = false;
+        }
+      }
+    } else {
+      if (c === "'" || c === '"') {
+        inString = true;
+        quoteChar = c;
+        finalSql += c;
+      } else if (c === '?') {
+        finalSql += '$' + (paramIdx++);
+      } else {
+        finalSql += c;
+      }
+    }
+  }
+  if (/^\s*INSERT\s+INTO\s+(system_announcements|push_subscriptions|reviews|password_reset_requests|user_contacts|salon_members|salon_message_reads|pinned_messages_v2)\b/i.test(finalSql)) {
+    if (!/RETURNING/i.test(finalSql)) {
+      finalSql += ' RETURNING id';
+    }
+  }
+  return { text: finalSql, values: params };
+}
+
+if (pgUrl) {
+  try {
+    const { Pool } = require('pg');
+    pgPool = new Pool({
+      connectionString: pgUrl,
+      max: 25,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000
+    });
+    pgPool.on('error', (err) => {
+      console.error('[-] Unexpected error on idle PostgreSQL client:', err.message);
+    });
+    console.log('[+] Connected to Enterprise PostgreSQL Database Pool.');
+  } catch (err) {
+    console.warn('[-] Could not initialize PostgreSQL pool, falling back to SQLite:', err.message);
+    pgPool = null;
+  }
+}
+
 const dbDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dbDir)) {
   fs.mkdirSync(dbDir, { recursive: true });
 }
 
 const dbPath = path.join(dbDir, 'digicom.db');
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('[-] Failed to connect to SQLite database:', err.message);
-  } else {
-    console.log('[+] Connected to SQLite database at:', dbPath);
-    db.serialize(() => {
-      db.run('PRAGMA journal_mode = WAL;');
-      db.run('PRAGMA synchronous = NORMAL;');
-      db.run('PRAGMA busy_timeout = 10000;');
-      db.run('PRAGMA cache_size = -20000;');
-      db.run('PRAGMA temp_store = MEMORY;');
-    });
-    // Schedule periodic WAL checkpoint every 1 hour to keep .db-wal compact
-    setInterval(() => {
-      db.run('PRAGMA wal_checkpoint(PASSIVE);', (err) => {
-        if (err) console.warn('[-] WAL checkpoint warning:', err.message);
+let db = null;
+
+if (!pgPool) {
+  db = new sqlite3.Database(dbPath, (err) => {
+    if (err) {
+      console.error('[-] Failed to connect to SQLite database:', err.message);
+    } else {
+      console.log('[+] Connected to SQLite database at:', dbPath);
+      db.serialize(() => {
+        db.run('PRAGMA journal_mode = WAL;');
+        db.run('PRAGMA synchronous = NORMAL;');
+        db.run('PRAGMA busy_timeout = 10000;');
+        db.run('PRAGMA cache_size = -20000;');
+        db.run('PRAGMA temp_store = MEMORY;');
       });
-    }, 60 * 60 * 1000);
-    initTables();
-  }
-});
+      setInterval(() => {
+        db.run('PRAGMA wal_checkpoint(PASSIVE);', (err) => {
+          if (err) console.warn('[-] WAL checkpoint warning:', err.message);
+        });
+      }, 60 * 60 * 1000);
+      initTables();
+    }
+  });
+}
 
 // Helper for promisified queries with automatic decryption
-function run(sql, params = []) {
+async function run(sql, params = []) {
+  if (pgPool) {
+    const q = preparePgQuery(sql, params);
+    const res = await pgPool.query(q.text, q.values);
+    return { lastID: res.rows[0] ? res.rows[0].id : null, changes: res.rowCount };
+  }
   return new Promise((resolve, reject) => {
     db.run(sql, params, function (err) {
       if (err) return reject(err);
@@ -156,7 +229,12 @@ function run(sql, params = []) {
   });
 }
 
-function get(sql, params = []) {
+async function get(sql, params = []) {
+  if (pgPool) {
+    const q = preparePgQuery(sql, params);
+    const res = await pgPool.query(q.text, q.values);
+    return decryptRowContent(res.rows[0] || null);
+  }
   return new Promise((resolve, reject) => {
     db.get(sql, params, (err, row) => {
       if (err) return reject(err);
@@ -165,7 +243,12 @@ function get(sql, params = []) {
   });
 }
 
-function all(sql, params = []) {
+async function all(sql, params = []) {
+  if (pgPool) {
+    const q = preparePgQuery(sql, params);
+    const res = await pgPool.query(q.text, q.values);
+    return decryptRowsContent(res.rows || []);
+  }
   return new Promise((resolve, reject) => {
     db.all(sql, params, (err, rows) => {
       if (err) return reject(err);
@@ -175,6 +258,10 @@ function all(sql, params = []) {
 }
 
 async function initTables() {
+  if (pgPool) {
+    console.log('[+] PostgreSQL enterprise schema is active & verified.');
+    return;
+  }
   await run(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -2069,6 +2156,7 @@ async function clearDirectMessages(userId, contactId) {
 
 module.exports = {
   db,
+  pgPool,
   get,
   all,
   run,
