@@ -1044,6 +1044,29 @@ async function initAppInterface() {
     if (document.body && document.body.scrollTop !== 0) {
       document.body.scrollTop = 0;
     }
+
+    // Dynamic desktop/responsive window resizing cleanup
+    if (window.innerWidth > 900) {
+      const chatEl = document.querySelector('.bento-chat');
+      const sidebarEl = document.querySelector('.bento-sidebar');
+      if (chatEl) {
+        chatEl.style.transform = '';
+        chatEl.style.transition = '';
+        chatEl.style.opacity = '';
+        chatEl.style.pointerEvents = '';
+      }
+      if (sidebarEl) {
+        sidebarEl.style.transform = '';
+        sidebarEl.style.transition = '';
+        sidebarEl.style.opacity = '';
+        sidebarEl.style.pointerEvents = '';
+      }
+    } else {
+      if (typeof state !== 'undefined' && (state.activeContact || state.activeSalon)) {
+        document.body.classList.add('mobile-chat-open');
+        if (document.documentElement) document.documentElement.classList.add('mobile-chat-open');
+      }
+    }
   }
   window.addEventListener('resize', enforceViewportAlignment, { passive: true });
   window.addEventListener('orientationchange', () => {

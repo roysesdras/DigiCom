@@ -38,7 +38,7 @@ services:
     image: redis:7-alpine
     container_name: digicom_redis
     restart: always
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: redis-server --appendonly yes --maxmemory 2048mb --maxmemory-policy allkeys-lru
     volumes:
       - digicom_redis_data:/data
     networks:
