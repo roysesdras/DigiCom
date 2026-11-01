@@ -4511,8 +4511,8 @@ input[type="search"] {
   }
 
   .bento-sidebar {
-    width: clamp(280px, 30vw, 420px);
-    min-width: 280px;
+    width: clamp(250px, 28vw, 420px);
+    min-width: 250px;
     max-width: 440px;
     height: 100%;
     border-right: 1px solid rgba(255, 255, 255, 0.08);
@@ -4636,9 +4636,9 @@ input[type="search"] {
     position: absolute;
     top: 0;
     left: 0;
-    width: 100%;
-    min-width: 100%;
-    max-width: 100%;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
     height: 100%;
     border-radius: 0;
     border: none;
@@ -7691,6 +7691,49 @@ input[type="search"] {
   .pending-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+  .sidebar-header {
+    padding: 0 0.65rem;
+  }
+  .sidebar-app-title {
+    font-size: 1.15rem;
+  }
+  .sidebar-search-container {
+    padding: 4px 0.65rem 6px;
+  }
+  .sidebar-tabs-container {
+    padding: 4px 0.5rem 6px;
+  }
+  .sidebar-bottom-bar {
+    padding: 0 0.5rem;
+  }
+  .sidebar-bottom-bar .brand-box {
+    max-width: 105px;
+    gap: 0.4rem;
+  }
+  .sidebar-bottom-bar .sidebar-user-avatar {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+  }
+  .sidebar-bottom-bar .brand-name {
+    font-size: 0.85rem;
+  }
+  .sidebar-bottom-bar .header-actions {
+    gap: 0.25rem;
+  }
+  .sidebar-bottom-bar .action-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .sidebar-bottom-bar .action-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+  .contact-card, .salon-card {
+    padding: 7px 8px;
+    margin: 1px 4px;
+    gap: 8px;
   }
 }
 

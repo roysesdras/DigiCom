@@ -1324,24 +1324,29 @@ async function rejectContactRequest(requestId, receiverId) {
 
 async function getContactsForUser(currentUserId, currentUserRole = 'family') {
   const contacts = await all(
-    `SELECT DISTINCT 
-       u.id, u.username, u.display_name, u.avatar_url, u.role, u.created_at, u.last_active_at, COALESCE(u.privacy_last_seen, 'contacts') AS privacy_last_seen,
-       m.content AS last_message,
-       m.timestamp AS last_message_time,
-       m.sender_id AS last_sender_id,
-       m.is_read AS last_is_read
-     FROM users u
-     INNER JOIN user_contacts uc ON uc.contact_id = u.id
-     LEFT JOIN messages m ON m.id = (
-       SELECT id FROM messages
-       WHERE channel_type = 'private'
-         AND ((sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?))
-         AND (deleted_scope IS NULL OR deleted_scope != 'all')
-       ORDER BY timestamp DESC
-       LIMIT 1
-     )
-     WHERE uc.user_id = ? AND u.id != ?
-     ORDER BY COALESCE(m.timestamp, u.created_at) DESC`,
+    `SELECT sub.id, sub.username, sub.display_name, sub.avatar_url, sub.role, sub.created_at, sub.last_active_at, sub.privacy_last_seen,
+            sub.last_message, sub.last_message_time, sub.last_sender_id, sub.last_is_read
+     FROM (
+       SELECT DISTINCT 
+          u.id, u.username, u.display_name, u.avatar_url, u.role, u.created_at, u.last_active_at, COALESCE(u.privacy_last_seen, 'contacts') AS privacy_last_seen,
+          m.content AS last_message,
+          m.timestamp AS last_message_time,
+          m.sender_id AS last_sender_id,
+          m.is_read AS last_is_read,
+          COALESCE(m.timestamp, u.created_at) AS sort_time
+        FROM users u
+        INNER JOIN user_contacts uc ON uc.contact_id = u.id
+        LEFT JOIN messages m ON m.id = (
+          SELECT id FROM messages
+          WHERE channel_type = 'private'
+            AND ((sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?))
+            AND (deleted_scope IS NULL OR deleted_scope != 'all')
+          ORDER BY timestamp DESC
+          LIMIT 1
+        )
+        WHERE uc.user_id = ? AND u.id != ?
+     ) sub
+     ORDER BY sub.sort_time DESC`,
     [currentUserId, currentUserId, currentUserId, currentUserId]
   );
 
@@ -1425,24 +1430,27 @@ async function createSalon({ id, name, description, icon, created_by, memberIds 
 
 async function getSalonsForUser(userId) {
   return await all(
-    `SELECT s.*, sm.role as my_role, sm.last_read_at,
-       (SELECT COUNT(*) FROM salon_members WHERE salon_id = s.id) as member_count,
-       (SELECT timestamp FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_activity,
-       (SELECT content FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_message,
-       (SELECT sender_id FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_sender_id,
-       (SELECT sender_name FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_sender_name,
-       (SELECT is_read FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_is_read,
-       (SELECT COUNT(*) FROM messages 
-         WHERE channel_type = 'salon' 
-           AND receiver_id = s.id 
-           AND sender_id != ? 
-           AND (deleted_scope IS NULL OR deleted_scope != 'all')
-           AND timestamp > COALESCE(sm.last_read_at, sm.joined_at, CURRENT_TIMESTAMP)
-        ) as unread_count
-     FROM salons s
-     JOIN salon_members sm ON s.id = sm.salon_id
-     WHERE sm.user_id = ?
-     ORDER BY COALESCE(last_activity, s.created_at) DESC`,
+    `SELECT sub.*
+     FROM (
+       SELECT s.*, sm.role as my_role, sm.last_read_at,
+          (SELECT COUNT(*) FROM salon_members WHERE salon_id = s.id) as member_count,
+          (SELECT timestamp FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_activity,
+          (SELECT content FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_message,
+          (SELECT sender_id FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_sender_id,
+          (SELECT sender_name FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_sender_name,
+          (SELECT is_read FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_is_read,
+          (SELECT COUNT(*) FROM messages 
+            WHERE channel_type = 'salon' 
+              AND receiver_id = s.id 
+              AND sender_id != ? 
+              AND (deleted_scope IS NULL OR deleted_scope != 'all')
+              AND timestamp > COALESCE(sm.last_read_at, sm.joined_at, CURRENT_TIMESTAMP)
+           ) as unread_count
+        FROM salons s
+        JOIN salon_members sm ON s.id = sm.salon_id
+        WHERE sm.user_id = ?
+     ) sub
+     ORDER BY COALESCE(sub.last_activity, sub.created_at) DESC`,
     [userId, userId]
   );
 }
