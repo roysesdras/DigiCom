@@ -7,6 +7,7 @@ class DigiPushClient {
   constructor() {
     this.swRegistration = null;
     this.isSubscribed = false;
+    this.initPromise = null;
   }
 
   static urlB64ToUint8Array(base64String) {
@@ -25,44 +26,51 @@ class DigiPushClient {
   }
 
   async init() {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      console.warn('[-] Web Push is not supported by this browser.');
-      return false;
-    }
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = (async () => {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        console.warn('[-] Web Push is not supported by this browser.');
+        return false;
+      }
 
-    try {
-      this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1489');
-      console.log('[+] Service Worker registered with scope:', this.swRegistration.scope);
-      try { await this.swRegistration.update(); } catch (e) {}
+      try {
+        this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1489');
+        console.log('[+] Service Worker registered with scope:', this.swRegistration.scope);
+        try { await this.swRegistration.update(); } catch (e) {}
 
-      // Register Periodic Background Sync if supported (keeps Android TWA / Chrome App Standby Bucket active)
-      if (this.swRegistration && 'periodicSync' in this.swRegistration) {
-        try {
-          if (navigator.permissions && navigator.permissions.query) {
-            const status = await navigator.permissions.query({ name: 'periodic-background-sync' });
-            if (status && status.state === 'granted') {
-              await this.swRegistration.periodicSync.register('digicom-push-keepalive', {
-                minInterval: 4 * 60 * 60 * 1000 // 4 hours
-              });
+        if (this.swRegistration && 'periodicSync' in this.swRegistration) {
+          try {
+            if (navigator.permissions && navigator.permissions.query) {
+              const status = await navigator.permissions.query({ name: 'periodic-background-sync' });
+              if (status && status.state === 'granted') {
+                await this.swRegistration.periodicSync.register('digicom-push-keepalive', {
+                  minInterval: 4 * 60 * 60 * 1000
+                });
+              }
             }
-          }
-        } catch (e) {}
-      }
+          } catch (e) {}
+        }
 
-      const existingSubscription = await this.swRegistration.pushManager.getSubscription();
-      this.isSubscribed = !(existingSubscription === null);
+        const existingSubscription = await this.swRegistration.pushManager.getSubscription();
+        this.isSubscribed = !(existingSubscription === null);
 
-      if (this.isSubscribed) {
-        console.log('[+] Existing Push subscription found.');
+        if (this.isSubscribed) {
+          console.log('[+] Existing Push subscription found.');
+        }
+        return true;
+      } catch (err) {
+        console.error('[-] Service Worker registration failed:', err);
+        return false;
       }
-      return true;
-    } catch (err) {
-      console.error('[-] Service Worker registration failed:', err);
-      return false;
-    }
+    })();
+    return this.initPromise;
   }
 
   async subscribeUser(userId = null) {
+    if (!userId && window.state && window.state.user) {
+      userId = window.state.user.id;
+    }
+
     if (!this.swRegistration) {
       const ok = await this.init();
       if (!ok) return false;
@@ -70,10 +78,19 @@ class DigiPushClient {
 
     try {
       // 1. Request notification permission
-      const permission = await Notification.requestPermission();
+      let permission = typeof Notification !== 'undefined' ? Notification.permission : 'default';
+      if (permission !== 'granted') {
+        permission = await Notification.requestPermission();
+      }
+
       if (permission !== 'granted') {
         console.warn('[-] Notification permission was not granted:', permission);
-        alert("Chrome a suspendu ou bloqué les notifications pour ce site.\n\nPour les réactiver facilement :\n1. Cliquez sur le cadenas 🔒 (ou icône de réglages) à côté de l'URL dans Chrome.\n2. Allez dans 'Autorisations' -> 'Notifications'.\n3. Changez sur 'Autoriser' puis rafraîchissez la page.");
+        const isNative = typeof window.Capacitor !== 'undefined' || window.isNativeApp;
+        if (!isNative) {
+          alert("Chrome a suspendu ou bloqué les notifications pour ce site.\n\nPour les réactiver facilement :\n1. Cliquez sur le cadenas 🔒 (ou icône de réglages) à côté de l'URL dans Chrome.\n2. Allez dans 'Autorisations' -> 'Notifications'.\n3. Changez sur 'Autoriser' puis rafraîchissez la page.");
+        } else {
+          console.warn('[-] Permission de notification non accordée dans l\'application native.');
+        }
         return false;
       }
 
@@ -98,7 +115,7 @@ class DigiPushClient {
         applicationServerKey: applicationServerKey
       });
 
-      // 4. Send subscription to server
+      // 5. Send subscription to server
       const syncRes = await fetch('/api/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -110,7 +127,9 @@ class DigiPushClient {
 
       if (syncRes.ok) {
         this.isSubscribed = true;
-        console.log('[+] Web Push subscription successfully activated on server!');
+        console.log('[+] Web Push subscription successfully activated on server for user:', userId);
+        const pushBtn = document.getElementById('btn-push-toggle');
+        if (pushBtn) pushBtn.classList.add('active');
         return true;
       } else {
         throw new Error('Failed to save subscription on server');
@@ -122,9 +141,22 @@ class DigiPushClient {
   }
 
   async autoSync(userId = null) {
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+    if (!userId && window.state && window.state.user) {
+      userId = window.state.user.id;
+    }
+
+    if (typeof Notification === 'undefined') return false;
+
+    // If permission is not granted yet, auto-trigger subscribeUser to ask permission on startup
+    const isNative = typeof window.Capacitor !== 'undefined' || window.isNativeApp;
+    if (Notification.permission !== 'granted') {
+      if (Notification.permission === 'default' || isNative) {
+        console.log('[*] Auto-requesting push notification permission on launch...');
+        return this.subscribeUser(userId);
+      }
       return false;
     }
+
     try {
       if (!this.swRegistration) {
         const ok = await this.init();

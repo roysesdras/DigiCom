@@ -9,6 +9,8 @@
   "dependencies": {
     "@capacitor/android": "^6.2.3",
     "@capacitor/cli": "^6.2.3",
-    "@capacitor/core": "^6.2.3"
+    "@capacitor/core": "^6.2.3",
+    "@capacitor/push-notifications": "^6.0.5",
+    "@capacitor/splash-screen": "^6.0.4"
   }
 }

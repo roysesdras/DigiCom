@@ -914,17 +914,18 @@ async function initAppInterface() {
   updateCurrentUserUI();
   if (typeof updatePWAInstallUI === 'function') updatePWAInstallUI();
 
-  // Auto-activate & Auto-heal push subscription if permission already granted
-  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+  // Auto-activate & Auto-heal push subscription on launch for logged in user
+  if (typeof Notification !== 'undefined') {
     const pushBtn = document.getElementById('btn-push-toggle');
-    if (pushBtn) pushBtn.classList.add('active');
     if (!state.pushClient && typeof DigiPushClient !== 'undefined') {
       state.pushClient = new DigiPushClient();
     }
-    if (state.pushClient && state.user) {
+    if (state.pushClient && state.user && state.user.id) {
       state.pushClient.autoSync(state.user.id).then((ok) => {
         if (ok && pushBtn) pushBtn.classList.add('active');
-      }).catch(() => { });
+      }).catch((err) => {
+        console.warn('[-] Auto-sync push notification error:', err);
+      });
     }
   }
 
