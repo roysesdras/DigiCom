@@ -1,0 +1,16 @@
+{
+  "appId": "com.digiroys.digicom",
+  "appName": "DigiCom",
+  "webDir": "public",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://chat.digiroys.com",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

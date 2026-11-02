@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DigiCom</string>
+    <string name="title_activity_main">DigiCom</string>
+    <string name="package_name">com.digiroys.digicom</string>
+    <string name="custom_url_scheme">com.digiroys.digicom</string>
+</resources>
