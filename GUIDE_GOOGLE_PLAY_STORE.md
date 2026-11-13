@@ -94,7 +94,8 @@ Google impose des dimensions strictes pour les images de présentation :
 ### 2. Coordonnées & Liens obligatoires
 * **Site web officiel :** `https://digicom.digiroys.com`
 * **Email de contact :** `contact@digiroys.com` (ou votre email pro)
-* **Politique de confidentialité (URL) :** `https://digiroys.com/politique-confidentialite`
+* **Conditions d'utilisation (CGU) :** `https://digicom.digiroys.com/conditions-utilisation`
+* **Politique de confidentialité (URL) :** `https://digicom.digiroys.com/politique-confidentialite`
 
 ### 3. Questionnaire relatif au contenu (IARC)
 * Catégorie : **Communication / Messagerie**.

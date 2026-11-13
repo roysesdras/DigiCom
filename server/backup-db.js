@@ -1,8 +1,9 @@
 /**
  * Automated Encrypted Database Backup Script for Digicom
  * 
- * Performs an online snapshot of digicom.db, encrypts it using AES-256-GCM,
- * and transfers the encrypted backup file via secure SSH to the dedicated
+ * Supports both PostgreSQL (primary enterprise mode) and SQLite (legacy fallback).
+ * Performs an online snapshot/dump, encrypts it using AES-256-GCM,
+ * and transfers the encrypted backup file via secure SSH/rsync to the dedicated
  * storage VPS (162.35.166.27) in /root/storage_digicom/backups/.
  */
 
@@ -11,6 +12,25 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { sendTelegramAlert } = require('./telegram-notifier');
+
+// Fallback to load .env if not loaded by parent process
+if (!process.env.DATABASE_URL && !process.env.TELEGRAM_BOT_TOKEN) {
+  const envPath = path.join(__dirname, '.env');
+  if (fs.existsSync(envPath)) {
+    const envContent = fs.readFileSync(envPath, 'utf8');
+    envContent.split('\n').forEach(line => {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+        const idx = trimmed.indexOf('=');
+        const key = trimmed.substring(0, idx).trim();
+        const val = trimmed.substring(idx + 1).trim();
+        if (!process.env[key]) {
+          process.env[key] = val;
+        }
+      }
+    });
+  }
+}
 
 const dbPath = path.join(__dirname, 'data', 'digicom.db');
 const backupDir = path.join(__dirname, 'data', 'backups');
@@ -39,6 +59,31 @@ function runRsync(args) {
       if (err) return reject(new Error(stderr || err.message));
       resolve(stdout.trim());
     });
+  });
+}
+
+function createPostgresDump(targetPath) {
+  return new Promise((resolve, reject) => {
+    try {
+      const u = new URL(process.env.DATABASE_URL);
+      const env = { ...process.env, PGPASSWORD: decodeURIComponent(u.password) };
+      execFile('pg_dump', [
+        '-h', u.hostname,
+        '-p', u.port || '5432',
+        '-U', decodeURIComponent(u.username),
+        '-d', u.pathname.replace(/^\//, ''),
+        '-F', 'c',
+        '-f', targetPath
+      ], { env }, (err, stdout, stderr) => {
+        if (err) return reject(new Error(stderr || err.message));
+        if (!fs.existsSync(targetPath) || fs.statSync(targetPath).size === 0) {
+          return reject(new Error('pg_dump resulted in missing or empty snapshot'));
+        }
+        resolve();
+      });
+    } catch (e) {
+      reject(e);
+    }
   });
 }
 
@@ -91,28 +136,36 @@ async function performBackup() {
   const startTime = Date.now();
   console.log('[+] Starting automated encrypted database backup...');
   
-  if (!fs.existsSync(dbPath)) {
-    console.error('[-] Error: Database file not found at', dbPath);
+  const isPostgres = !!process.env.DATABASE_URL;
+  if (!isPostgres && !fs.existsSync(dbPath)) {
+    console.error('[-] Error: Neither DATABASE_URL configured nor SQLite file found at', dbPath);
     return;
   }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const tempSnapshot = path.join(backupDir, `snapshot_${timestamp}.db`);
+  const tempSnapshot = path.join(backupDir, `snapshot_${timestamp}.${isPostgres ? 'pgdump' : 'db'}`);
   const encryptedBackup = path.join(backupDir, `digicom_backup_${timestamp}.db.enc`);
 
   try {
-    // 1. Create non-blocking atomic database snapshot using VACUUM INTO
-    try {
-      await createDatabaseSnapshot(dbPath, tempSnapshot);
-      console.log('[+] Non-blocking SQLite snapshot created:', tempSnapshot);
-    } catch (vErr) {
-      console.warn('[-] VACUUM INTO failed, falling back to direct copyFileSync:', vErr.message);
-      fs.copyFileSync(dbPath, tempSnapshot);
+    // 1. Create database snapshot
+    if (isPostgres) {
+      console.log('[*] Dumping active PostgreSQL database...');
+      await createPostgresDump(tempSnapshot);
+      console.log('[+] PostgreSQL dump completed successfully:', tempSnapshot);
+    } else {
+      console.log('[*] Creating atomic SQLite snapshot...');
+      try {
+        await createDatabaseSnapshot(dbPath, tempSnapshot);
+        console.log('[+] Non-blocking SQLite snapshot created:', tempSnapshot);
+      } catch (vErr) {
+        console.warn('[-] VACUUM INTO failed, falling back to direct copyFileSync:', vErr.message);
+        fs.copyFileSync(dbPath, tempSnapshot);
+      }
     }
 
     // Validation: Verify that the snapshot actually contains data
     const snapshotStat = fs.existsSync(tempSnapshot) ? fs.statSync(tempSnapshot) : null;
-    if (!snapshotStat || snapshotStat.size < 5000) {
+    if (!snapshotStat || snapshotStat.size < 1000) {
       throw new Error(`Invalid snapshot file size (${snapshotStat ? snapshotStat.size : 0} bytes). Backup aborted.`);
     }
     console.log(`[+] Snapshot verified: ${Math.round(snapshotStat.size / 1024)} KB.`);
@@ -181,7 +234,7 @@ async function performBackup() {
         '',
         '✅ <b>Statut :</b> Succès opérationnel',
         `⏱️ <b>Date & Heure :</b> ${nowStr}`,
-        '📦 <b>Base :</b> SQLite (<code>digicom.db</code>)',
+        `📦 <b>Base :</b> ${isPostgres ? 'PostgreSQL (<code>digicom_postgres</code>)' : 'SQLite (<code>digicom.db</code>)'}`,
         '🔒 <b>Chiffrement :</b> AES-256-GCM',
         `📊 <b>Taille Snapshot :</b> ${fileSizeMB} Mo (${fileSizeKB} Ko)`,
         `📁 <b>Fichier distant :</b> <code>${backupFileName}</code>`,

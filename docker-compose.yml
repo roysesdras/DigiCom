@@ -2,106 +2,57 @@ services:
   digicom_postgres:
     image: postgres:16-alpine
     container_name: digicom_postgres
-    restart: always
-    mem_limit: 2048m
-    mem_reservation: 512m
-    command: >
-      postgres
-      -c shared_buffers=512MB
-      -c effective_cache_size=1536MB
-      -c maintenance_work_mem=128MB
-      -c checkpoint_completion_target=0.9
-      -c wal_buffers=16MB
-      -c default_statistics_target=100
-      -c random_page_cost=1.1
-      -c effective_io_concurrency=200
-      -c work_mem=16MB
-      -c max_connections=200
-    env_file:
-      - ./server/.env
+    restart: unless-stopped
     environment:
-      - POSTGRES_DB=${POSTGRES_DB:-digicom}
-      - POSTGRES_USER=${POSTGRES_USER:-digicom_admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      POSTGRES_DB: digicom
+      POSTGRES_USER: digicom_admin
+      POSTGRES_PASSWORD: DigiComPassSecure2026!
     volumes:
+      - ./server/postgres-schema.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - digicom_postgres_data:/var/lib/postgresql/data
     networks:
-      - n8n_default
-    deploy:
-      resources:
-        limits:
-          memory: 2048M
-        reservations:
-          memory: 512M
+      - digicom_internal
 
   digicom_redis:
     image: redis:7-alpine
     container_name: digicom_redis
-    restart: always
-    command: redis-server --appendonly yes --maxmemory 2048mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 1024mb --maxmemory-policy allkeys-lru
     volumes:
       - digicom_redis_data:/data
     networks:
-      - n8n_default
+      - digicom_internal
 
   digicom:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: digicom
-    restart: always
+    restart: unless-stopped
     depends_on:
       - digicom_redis
       - digicom_postgres
-    mem_limit: 2048m
-    mem_reservation: 512m
-    deploy:
-      resources:
-        limits:
-          memory: 2048M
-        reservations:
-          memory: 512M
-    command: ["node", "--max-old-space-size=2048", "server/cluster.js"]
-    ulimits:
-      nofile:
-        soft: 65535
-        hard: 65535
     env_file:
       - ./server/.env
-    environment:
-      - PORT=3000
-      - NODE_ENV=production
-      - WEB_CONCURRENCY=2
-      - REDIS_URL=redis://digicom_redis:6379
-      - DEBUG=socket.io-sticky*
     volumes:
-      - ./server/data:/app/server/data
-      - ./server/cluster.js:/app/server/cluster.js
-      - ./server/sticky-cluster.js:/app/server/sticky-cluster.js
       - ./server/server.js:/app/server/server.js
-      - ./server/database.js:/app/server/database.js
-      - ./server/build-minify.js:/app/server/build-minify.js
-      - ./server/push-service.js:/app/server/push-service.js
       - ./server/push-hygiene-cron.js:/app/server/push-hygiene-cron.js
-      - ./server/backup-db.js:/app/server/backup-db.js
       - ./server/telegram-notifier.js:/app/server/telegram-notifier.js
+      - ./server/backup-db.js:/app/server/backup-db.js
+      - /root/.ssh/id_ed25519_digicom:/root/.ssh/id_ed25519_digicom:ro
+      - ./server/.env:/app/server/.env
+      - ./server/data:/app/server/data
       - ./public:/app/public
       - ./widget:/app/widget
-      - /root/.ssh/id_ed25519_digicom:/root/.ssh/id_ed25519_digicom:ro
     networks:
-      - n8n_default
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.digicom.rule=Host(`chat.digiroys.com`) || Host(`digicom.digiroys.com`)"
-      - "traefik.http.routers.digicom.entrypoints=websecure"
-      - "traefik.http.routers.digicom.tls=true"
-      - "traefik.http.routers.digicom.tls.certresolver=mytlschallenge"
-      - "traefik.http.services.digicom.loadbalancer.server.port=3000"
+      - digicom_internal
+      - web-net
 
 volumes:
   digicom_redis_data:
   digicom_postgres_data:
 
 networks:
-  n8n_default:
+  digicom_internal:
+  web-net:
     external: true

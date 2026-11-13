@@ -96,13 +96,24 @@ async function runPushHygiene() {
 
     await sendTelegramAlert(telegramHtml);
     console.log('[+] Rapport Telegram transmis avec succès.');
-    process.exit(0);
+    if (require.main === module) {
+      process.exit(0);
+    }
+    return { success: true, remainingCount, orphansDeleted, duplicatesPruned, invalidDeleted, durationMs };
   } catch (err) {
     console.error('[-] Erreur critique lors du job d\'hygiène Push :', err);
     logger.error('PUSH_HYGIENE', `Échec du nettoyage nocturne: ${err.message}`);
-    process.exit(1);
+    if (require.main === module) {
+      process.exit(1);
+    }
+    throw err;
   }
 }
 
-runPushHygiene();
+if (require.main === module) {
+  runPushHygiene();
+}
+
+module.exports = { runPushHygiene };
+
 

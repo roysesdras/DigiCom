@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <title>Conditions Générales d'Utilisation (CGU) | DigiCom (DigiRoys)</title>
+    <meta name="description"
+      content="Conditions Générales d'Utilisation officielles de l'application de messagerie souveraine DigiCom, éditée par Digiroys Tech Studio. Charte d'usage, modération UGC et protection des utilisateurs.">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://digicom.digiroys.com/conditions-utilisation">
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://digicom.digiroys.com/conditions-utilisation">
+    <meta property="og:title" content="Conditions Générales d'Utilisation | DigiCom">
+    <meta property="og:description"
+      content="Conditions Générales d'Utilisation (CGU) officielles de l'application DigiCom pour le Google Play Store et l'accès Web.">
+    <meta property="og:image" content="https://digicom.digiroys.com/img/logos_notif.png">
+
+    <!-- Favicon & Styles -->
+    <link rel="icon" type="image/png" href="/img/favicon.png">
+    <meta name="theme-color" content="#070b0e">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet">
+
+    <style>
+      :root {
+        --bg-main: #070b0e;
+        --bg-card: rgba(13, 22, 28, 0.85);
+        --bg-card-hover: rgba(18, 30, 38, 0.95);
+        --border-glass: rgba(255, 255, 255, 0.08);
+        --border-emerald: rgba(6, 148, 106, 0.3);
+        --emerald-accent: #06946a;
+        --emerald-light: #10b981;
+        --text-primary: #f1f5f9;
+        --text-muted: #94a3b8;
+        --text-dim: #64748b;
+        --warning: #f59e0b;
+        --warning-bg: rgba(245, 158, 11, 0.1);
+        --danger: #ef4444;
+        --danger-bg: rgba(239, 68, 68, 0.1);
+        --radius-lg: 16px;
+        --radius-md: 10px;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        background-color: var(--bg-main);
+        color: var(--text-primary);
+        line-height: 1.65;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      header {
+        border-bottom: 1px solid var(--border-glass);
+        background: rgba(7, 11, 14, 0.85);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        position: sticky;
+        top: 0;
+        z-index: 50;
+      }
+
+      .nav-container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 1rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        text-decoration: none;
+        color: #fff;
+      }
+
+      .brand img {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        object-fit: contain;
+      }
+
+      .brand-title {
+        font-family: 'Outfit', sans-serif;
+        font-weight: 800;
+        font-size: 1.25rem;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-title span {
+        color: var(--emerald-accent);
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 1.25rem;
+      }
+
+      .nav-link {
+        color: var(--text-muted);
+        text-decoration: none;
+        font-size: 0.88rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        transition: color 0.2s;
+      }
+
+      .nav-link:hover {
+        color: #fff;
+      }
+
+      main {
+        flex: 1;
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 3rem 1.5rem 4rem;
+        width: 100%;
+      }
+
+      .badge-doc {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        background: rgba(6, 148, 106, 0.12);
+        border: 1px solid var(--border-emerald);
+        color: var(--emerald-light);
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        padding: 0.35rem 0.8rem;
+        border-radius: 999px;
+        margin-bottom: 1.25rem;
+      }
+
+      h1 {
+        font-family: 'Outfit', sans-serif;
+        font-size: 2.25rem;
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+        margin-bottom: 0.75rem;
+        background: linear-gradient(135deg, #ffffff 60%, var(--emerald-light));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .lead {
+        font-size: 1.05rem;
+        color: var(--text-muted);
+        margin-bottom: 2rem;
+      }
+
+      .meta-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        padding: 1rem 1.25rem;
+        background: var(--bg-card);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
+        margin-bottom: 2.5rem;
+        font-size: 0.85rem;
+        color: var(--text-dim);
+      }
+
+      .meta-item strong {
+        color: var(--text-primary);
+      }
+
+      .section-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-lg);
+        padding: 2rem;
+        margin-bottom: 2rem;
+        transition: border-color 0.2s;
+      }
+
+      .section-card:hover {
+        border-color: rgba(255, 255, 255, 0.15);
+      }
+
+      .section-title {
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: #fff;
+        margin-bottom: 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+      }
+
+      .section-number {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        background: rgba(6, 148, 106, 0.18);
+        border: 1px solid var(--border-emerald);
+        color: var(--emerald-light);
+        font-size: 0.85rem;
+        font-weight: 800;
+        border-radius: 8px;
+      }
+
+      p {
+        color: var(--text-muted);
+        margin-bottom: 1rem;
+        font-size: 0.95rem;
+      }
+
+      p strong, li strong {
+        color: var(--text-primary);
+      }
+
+      ul, ol {
+        margin-left: 1.3rem;
+        margin-bottom: 1rem;
+        color: var(--text-muted);
+        font-size: 0.95rem;
+      }
+
+      li {
+        margin-bottom: 0.45rem;
+      }
+
+      .callout {
+        padding: 1.15rem 1.35rem;
+        border-radius: var(--radius-md);
+        margin: 1.25rem 0;
+        font-size: 0.92rem;
+      }
+
+      .callout-emerald {
+        background: rgba(6, 148, 106, 0.08);
+        border: 1px solid var(--border-emerald);
+        color: #a7f3d0;
+      }
+
+      .callout-warning {
+        background: var(--warning-bg);
+        border: 1px solid rgba(245, 158, 11, 0.3);
+        color: #fde68a;
+      }
+
+      .callout-danger {
+        background: var(--danger-bg);
+        border: 1px solid rgba(239, 68, 68, 0.3);
+        color: #fca5a5;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 1.25rem;
+        margin: 1.25rem 0;
+      }
+
+      .mini-box {
+        background: rgba(255, 255, 255, 0.02);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
+        padding: 1.2rem;
+      }
+
+      .mini-box h4 {
+        color: #fff;
+        font-size: 1rem;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+
+      footer {
+        border-top: 1px solid var(--border-glass);
+        background: #050d0d;
+        padding: 2.5rem 1.5rem;
+        text-align: center;
+        color: var(--text-dim);
+        font-size: 0.85rem;
+      }
+
+      footer a {
+        color: var(--emerald-light);
+        text-decoration: none;
+      }
+
+      footer a:hover {
+        text-decoration: underline;
+      }
+
+      .footer-links {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+        margin-top: 0.75rem;
+      }
+
+      @media (max-width: 640px) {
+        h1 {
+          font-size: 1.85rem;
+        }
+        .section-card {
+          padding: 1.35rem;
+        }
+        .nav-links {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+
+    <!-- Header Navigation -->
+    <header>
+      <div class="nav-container">
+        <a href="https://digicom.digiroys.com/" class="brand">
+          <img src="/img/digicom.png" alt="DigiCom Logo">
+          <div class="brand-title">Digi<span>Com</span></div>
+        </a>
+        <nav class="nav-links">
+          <a href="https://digicom.digiroys.com/" class="nav-link">
+            <span>Accueil Vitrine</span>
+          </a>
+          <a href="/suppression-compte" class="nav-link">
+            <span>Suppression de Compte</span>
+          </a>
+          <a href="https://chat.digiroys.com/" class="nav-link" style="color: var(--emerald-light);">
+            <span>Ouvrir l'App</span>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main>
+      <div class="badge-doc">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+        </svg>
+        <span>Document Officiel &bull; Google Play Store &bull; Web PWA</span>
+      </div>
+
+      <h1>Conditions Générales d'Utilisation</h1>
+      <p class="lead">
+        Les présentes Conditions Générales d'Utilisation (ci-après « <strong>CGU</strong> ») régissent l'accès et l'utilisation de la plateforme de communication et messagerie <strong>DigiCom</strong> (accessible via l'application mobile Android et le service web <a href="https://chat.digiroys.com" style="color: var(--emerald-light);">chat.digiroys.com</a>).
+      </p>
+
+      <div class="meta-bar">
+        <div class="meta-item"><strong>Éditeur :</strong> Digiroys Tech Studio</div>
+        <div class="meta-item"><strong>Dernière mise à jour :</strong> Novembre 2026</div>
+        <div class="meta-item"><strong>Application :</strong> DigiCom (<code>com.digiroys.digicom</code>)</div>
+        <div class="meta-item"><strong>Contact :</strong> <a href="mailto:contact@digiroys.com" style="color: var(--emerald-light);">contact@digiroys.com</a></div>
+      </div>
+
+      <!-- Section 1 : Objet & Présentation du Service -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">1</span>
+          <span>Objet et Description de DigiCom</span>
+        </h2>
+        <p>
+          <strong>DigiCom</strong> est une plateforme souveraine de communication privée et collaborative développée par <strong>Digiroys Tech Studio</strong>. Le service est proposé sous forme d'application mobile pour appareils Android (disponible sur le Google Play Store via technologie Trusted Web Activity) ainsi que sous forme d'application web progressive (PWA).
+        </p>
+        <p>DigiCom fournit notamment les services suivants :</p>
+        <ul>
+          <li><strong>Messagerie instantanée 1-à-1 :</strong> Envoi de messages texte, notes vocales compressées, images et documents en temps réel.</li>
+          <li><strong>Salons collaboratifs thématiques :</strong> Espaces d'échange de groupe intégrant gestion de tâches partagées, tableau d'annonces officielles, registre des décisions, caisse de groupe indicative et coffre-fort de fichiers.</li>
+          <li><strong>Visioconférence et appels audio :</strong> Communications directes chiffrées propulsées par la technologie WebRTC et une instance dédiée Jitsi Meet souveraine.</li>
+          <li><strong>Confidentialité par défaut :</strong> Approbation mutuelle requise pour toute mise en relation directe, évitant le spam et garantissant la tranquillité de chaque utilisateur.</li>
+        </ul>
+      </section>
+
+      <!-- Section 2 : Acceptation des Conditions -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">2</span>
+          <span>Acceptation et Éligibilité</span>
+        </h2>
+        <p>
+          L'accès à l'application DigiCom et la création d'un compte utilisateur impliquent l'acceptation pleine, entière et sans réserve des présentes CGU. Si vous n'acceptez pas ces conditions, vous ne devez pas utiliser le service.
+        </p>
+        <div class="callout callout-emerald">
+          <strong>Âge requis :</strong> Vous devez être âgé d'au moins <strong>13 ans</strong> (ou l'âge de consentement numérique requis dans votre pays de résidence) pour créer un compte et utiliser DigiCom. Les personnes mineures doivent obtenir l'autorisation de leur représentant légal.
+        </div>
+      </section>
+
+      <!-- Section 3 : Compte Utilisateur & Sécurité -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">3</span>
+          <span>Compte Utilisateur, Identifiant & Sécurité</span>
+        </h2>
+        <p>
+          L'inscription sur DigiCom nécessite la définition d'un identifiant unique (nom d'utilisateur) et d'un mot de passe sécurisé. Les mots de passe sont stockés sous forme hachée cryptographiquement (via algorithme <code>bcrypt</code>) et ne sont jamais visibles en clair par l'éditeur.
+        </p>
+        <ul>
+          <li><strong>Confidentialité des accès :</strong> Vous êtes seul responsable du maintien de la confidentialité de vos identifiants et de toute activité effectuée depuis votre compte.</li>
+          <li><strong>Notification d'intrusion :</strong> Tout soupçon d'accès non autorisé à votre compte doit immédiatement être signalé à notre équipe d'assistance (<a href="mailto:contact@digiroys.com" style="color: var(--emerald-light);">contact@digiroys.com</a>).</li>
+          <li><strong>Exactitude des informations :</strong> Vous vous engagez à ne pas usurper l'identité d'un tiers lors de la configuration de votre profil (pseudonyme, avatar ou statut).</li>
+        </ul>
+      </section>
+
+      <!-- Section 4 : Charte d'Usage & Contenu Généré par les Utilisateurs (UGC) -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">4</span>
+          <span>Charte de Bonne Conduite & Contenu Utilisateur (UGC)</span>
+        </h2>
+        <p>
+          DigiCom est conçu pour des échanges respectueux, privés et constructifs. Conformément aux exigences du <strong>Google Play Store</strong> et aux législations internationales, l'utilisateur s'engage formellement à respecter les règles de conduite ci-dessous.
+        </p>
+
+        <div class="callout callout-danger">
+          <strong>⛔ TOLÉRANCE ZÉRO POUR LES COMPORTEMENTS ET CONTENUS SUIVANTS :</strong>
+          <ul style="margin-top: 0.6rem; margin-bottom: 0;">
+            <li><strong>Matériel pédopornographique et exploitation des mineurs (CSAM) :</strong> Signalement immédiat aux autorités judiciaires compétentes et bannissement irrévocable.</li>
+            <li><strong>Incitation à la haine, discrimination, violence ou terrorisme :</strong> Propos racistes, xénophobes, homophobes, antisémites ou dégradants.</li>
+            <li><strong>Harcèlement, cyber-intimidation, menaces ou chantage :</strong> Tout comportement répété visant à nuire à autrui.</li>
+            <li><strong>Contenus pornographiques non sollicités ou à caractère explicite :</strong> Interdiction stricte de diffusion non consentie.</li>
+            <li><strong>Escroqueries, hameçonnage (phishing), spams et diffusion de malwares :</strong> Utilisation frauduleuse du service à des fins d'extorsion ou de compromission de systèmes.</li>
+            <li><strong>Violation du droit d'auteur ou de la propriété intellectuelle :</strong> Partage de fichiers protégés sans autorisation de leurs titulaires.</li>
+          </ul>
+        </div>
+
+        <p>
+          L'utilisateur demeure seul responsable, juridiquement et pénalement, des contenus (textes, enregistrements vocaux, photos, fichiers) qu'il diffuse, stocke ou partage au travers de DigiCom.
+        </p>
+      </section>
+
+      <!-- Section 5 : Modération, Signalement & Suspension de Compte -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">5</span>
+          <span>Modération, Signalement des Abus & Sanctions</span>
+        </h2>
+        <p>
+          Pour garantir un environnement sûr, DigiCom met à disposition des utilisateurs des outils clairs et rapides pour signaler et bloquer tout comportement préjudiciable :
+        </p>
+
+        <div class="grid-2">
+          <div class="mini-box">
+            <h4>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--emerald-light);"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+              <span>Blocage Immédiat</span>
+            </h4>
+            <p style="font-size: 0.88rem; margin: 0;">
+              Chaque utilisateur peut à tout moment rompre une relation de contact ou quitter un salon. Le correspondant bloqué ne peut plus vous contacter ni initier d'appel vocal ou vidéo.
+            </p>
+          </div>
+
+          <div class="mini-box">
+            <h4>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--warning);"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+              <span>Signalement d'Abus</span>
+            </h4>
+            <p style="font-size: 0.88rem; margin: 0;">
+              Un bouton d'assistance directe et une adresse e-mail dédiée (<a href="mailto:abuse@digiroys.com" style="color: var(--emerald-light);">abuse@digiroys.com</a>) permettent de signaler tout contenu répréhensible en moins de 24 heures.
+            </p>
+          </div>
+        </div>
+
+        <p>
+          <strong>Pouvoirs de modération et sanctions :</strong> En cas de manquement avéré aux présentes CGU, Digiroys Tech Studio se réserve le droit d'engager, sans mise en demeure préalable ni indemnité :
+        </p>
+        <ol>
+          <li>La suppression immédiate des contenus ou fichiers incriminés.</li>
+          <li>La suspension temporaire des droits d'envoi et de participation aux salons.</li>
+          <li>La résiliation définitive et le bannissement du compte utilisateur avec signalement aux autorités compétentes en cas d'infraction pénale.</li>
+        </ol>
+      </section>
+
+      <!-- Section 6 : Salons, Espaces de Travail & Outils Collaboratifs -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">6</span>
+          <span>Salons Collaboratifs, Rôles & Outils Intégrés</span>
+        </h2>
+        <p>
+          DigiCom intègre un système de salons collaboratifs doté d'une gouvernance stricte (Créateur, Administrateurs délégués, Membres) :
+        </p>
+        <ul>
+          <li><strong>Modération interne par le Créateur :</strong> Le créateur d'un salon est responsable de la modération au sein de son espace. Il dispose des droits d'exclusion, de nomination d'administrateurs et de clôture du salon.</li>
+          <li><strong>Module Caisse & Trésorerie :</strong> Ce module est un simple registre comptable indicatif facilitant le suivi des dépenses partagées (ex. familles, associations, groupes de projets). DigiCom n'agit en aucun cas comme banque, établissement de crédit ou intermédiaire de paiement. Aucun flux monétaire réel ne transite par les serveurs de DigiCom.</li>
+          <li><strong>Coffre-fort de fichiers :</strong> Le stockage de documents est soumis aux limites d'espace allouées et à une politique de conservation vertueuse (purge automatisée des pièces temporaires non essentielles pour préserver la sobriété des serveurs).</li>
+        </ul>
+      </section>
+
+      <!-- Section 7 : Appels & Visioconférence WebRTC -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">7</span>
+          <span>Appels Audio & Visioconférence (WebRTC / Jitsi)</span>
+        </h2>
+        <p>
+          Les fonctionnalités d'appel audio et de réunion vidéo s'appuient sur des flux directs WebRTC et l'infrastructure privée Jitsi Meet (<a href="https://meet.digiroys.com" style="color: var(--emerald-light);">meet.digiroys.com</a>).
+        </p>
+        <ul>
+          <li>Il est strictement interdit d'enregistrer les communications audio ou vidéo à l'insu de vos correspondants, conformément au droit au respect de la vie privée et au droit à l'image.</li>
+          <li>L'utilisation abusive de bande passante ou toute tentative de perturbation du service de visioconférence fera l'objet d'un blocage immédiat d'accès.</li>
+        </ul>
+      </section>
+
+      <!-- Section 8 : Propriété Intellectuelle -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">8</span>
+          <span>Propriété Intellectuelle</span>
+        </h2>
+        <p>
+          Tous les éléments composant l'application DigiCom (code source, interfaces, graphismes, logos, icônes, textes, technologies propriétaires) sont la propriété exclusive de <strong>Digiroys Tech Studio</strong> et sont protégés par le droit de la propriété intellectuelle.
+        </p>
+        <p>
+          Il est accordé à l'utilisateur une licence personnelle, non exclusive, non transférable et révocable d'utilisation de l'application à des fins strictement privées ou professionnelles régulières. Toute tentative d'ingénierie inverse, décompilation, extraction non autorisée de code ou réplication commerciale sans accord écrit préalable est formellement interdite.
+        </p>
+      </section>
+
+      <!-- Section 9 : Données Personnelles, RGPD & Suppression de Compte -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">9</span>
+          <span>Données Personnelles & Droit à l'Oubli</span>
+        </h2>
+        <p>
+          La doctrine fondatrice de DigiCom repose sur la <strong>souveraineté numérique</strong> et le respect total des données personnelles :
+        </p>
+        <ul>
+          <li><strong>Zéro régie publicitaire :</strong> Aucune donnée n'est vendue, louée, partagée à des annonceurs ou utilisée pour du ciblage commercial.</li>
+          <li><strong>Hébergement privé :</strong> Données stockées sur notre infrastructure dédiée sous contrôle exclusif de Digiroys Tech Studio.</li>
+          <li><strong>Suppression intégrale du compte :</strong> Conformément au RGPD et aux exigences strictes de Google Play, tout utilisateur peut demander la suppression définitive de son compte et de ses données à tout moment via la procédure officielle :</li>
+        </ul>
+        <div style="margin-top: 1rem;">
+          <a href="/suppression-compte" style="display: inline-flex; align-items: center; gap: 0.5rem; background: var(--danger-bg); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5; padding: 0.65rem 1.15rem; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 0.9rem;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+            <span>Consulter la Procédure de Suppression de Compte & Données &rarr;</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Section 10 : Disponibilité & Responsabilité -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">10</span>
+          <span>Disponibilité du Service & Limitation de Responsabilité</span>
+        </h2>
+        <p>
+          Digiroys Tech Studio déploie ses meilleurs efforts pour assurer une disponibilité continue du service 24 heures sur 24 et 7 jours sur 7. Toutefois, l'accès peut être temporairement interrompu pour des opérations de maintenance, de mise à niveau de sécurité ou en cas de force majeure indépendante de notre volonté (défaillance d'opérateurs réseau, coupure de connectivité globale).
+        </p>
+        <p>
+          Dans les limites autorisées par la loi, l'éditeur ne saurait être tenu responsable des dommages indirects, pertes de données ou interruptions d'activité résultant de l'utilisation ou de l'impossibilité d'utiliser l'application.
+        </p>
+      </section>
+
+      <!-- Section 11 : Modifications des CGU & Droit Applicable -->
+      <section class="section-card" style="margin-bottom: 0;">
+        <h2 class="section-title">
+          <span class="section-number">11</span>
+          <span>Évolution des CGU, Droit Applicable & Contact</span>
+        </h2>
+        <p>
+          Digiroys Tech Studio se réserve le droit de modifier les présentes CGU pour les adapter aux évolutions techniques, législatives ou fonctionnelles de l'application. La date de dernière mise à jour sera révisée en tête de ce document. L'utilisation continue du service après publication des modifications vaut acceptation sans réserve des nouvelles conditions.
+        </p>
+        <p>
+          <strong>Droit applicable :</strong> Les présentes CGU sont régies par le droit en vigueur. Tout litige relatif à leur interprétation ou exécution qui n'aurait pu trouver de résolution amiable sera soumis aux tribunaux compétents.
+        </p>
+
+        <div class="callout callout-emerald" style="margin-bottom: 0;">
+          <strong>Nous contacter :</strong> Pour toute question juridique ou notification officielle relative à ces conditions :
+          <ul style="margin-top: 0.5rem; margin-bottom: 0;">
+            <li><strong>Assistance & Contact général :</strong> <a href="mailto:contact@digiroys.com" style="color: #fff; font-weight: 700;">contact@digiroys.com</a></li>
+            <li><strong>Signalement d'abus & UGC :</strong> <a href="mailto:abuse@digiroys.com" style="color: #fff; font-weight: 700;">abuse@digiroys.com</a></li>
+            <li><strong>Données personnelles & DPO :</strong> <a href="mailto:privacy@digiroys.com" style="color: #fff; font-weight: 700;">privacy@digiroys.com</a></li>
+            <li><strong>Studio éditeur :</strong> Digiroys Tech Studio (<a href="https://digiroys.com" target="_blank" rel="noopener" style="color: #fff;">digiroys.com</a>)</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer>
+      <div>
+        &copy; 2026 <b>DigiCom</b> &mdash; Développé par <a href="https://digiroys.com/" target="_blank" rel="noopener">Digiroys Tech Studio</a>. Tous droits réservés.
+      </div>
+      <div class="footer-links">
+        <a href="https://digicom.digiroys.com/">Accueil Vitrine</a>
+        <a href="/conditions-utilisation" style="font-weight: 700; color: #fff;">Conditions d'Utilisation</a>
+        <a href="/politique-confidentialite">Politique de Confidentialité</a>
+        <a href="/suppression-compte" style="color: #fca5a5;">Suppression de Compte</a>
+        <a href="/mentions-legales">Mentions Légales</a>
+      </div>
+    </footer>
+
+  </body>
+</html>

@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <title>Politique de Confidentialité | DigiCom (DigiRoys)</title>
+    <meta name="description"
+      content="Politique de Confidentialité officielle de l'application de messagerie souveraine DigiCom, éditée par Digiroys Tech Studio. Protection des données, chiffrement, permissions Android et droits RGPD.">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://digicom.digiroys.com/politique-confidentialite">
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://digicom.digiroys.com/politique-confidentialite">
+    <meta property="og:title" content="Politique de Confidentialité | DigiCom">
+    <meta property="og:description"
+      content="Politique de Confidentialité officielle de l'application DigiCom pour le Google Play Store et l'accès Web.">
+    <meta property="og:image" content="https://digicom.digiroys.com/img/logos_notif.png">
+
+    <!-- Favicon & Styles -->
+    <link rel="icon" type="image/png" href="/img/favicon.png">
+    <meta name="theme-color" content="#070b0e">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet">
+
+    <style>
+      :root {
+        --bg-main: #070b0e;
+        --bg-card: rgba(13, 22, 28, 0.85);
+        --bg-card-hover: rgba(18, 30, 38, 0.95);
+        --border-glass: rgba(255, 255, 255, 0.08);
+        --border-emerald: rgba(6, 148, 106, 0.3);
+        --emerald-accent: #06946a;
+        --emerald-light: #10b981;
+        --text-primary: #f1f5f9;
+        --text-muted: #94a3b8;
+        --text-dim: #64748b;
+        --warning: #f59e0b;
+        --warning-bg: rgba(245, 158, 11, 0.1);
+        --danger: #ef4444;
+        --danger-bg: rgba(239, 68, 68, 0.1);
+        --radius-lg: 16px;
+        --radius-md: 10px;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        background-color: var(--bg-main);
+        color: var(--text-primary);
+        line-height: 1.65;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      header {
+        border-bottom: 1px solid var(--border-glass);
+        background: rgba(7, 11, 14, 0.85);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        position: sticky;
+        top: 0;
+        z-index: 50;
+      }
+
+      .nav-container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 1rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        text-decoration: none;
+        color: #fff;
+      }
+
+      .brand img {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        object-fit: contain;
+      }
+
+      .brand-title {
+        font-family: 'Outfit', sans-serif;
+        font-weight: 800;
+        font-size: 1.25rem;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-title span {
+        color: var(--emerald-accent);
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 1.25rem;
+      }
+
+      .nav-link {
+        color: var(--text-muted);
+        text-decoration: none;
+        font-size: 0.88rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        transition: color 0.2s;
+      }
+
+      .nav-link:hover {
+        color: #fff;
+      }
+
+      main {
+        flex: 1;
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 3rem 1.5rem 4rem;
+        width: 100%;
+      }
+
+      .badge-doc {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        background: rgba(6, 148, 106, 0.12);
+        border: 1px solid var(--border-emerald);
+        color: var(--emerald-light);
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        padding: 0.35rem 0.8rem;
+        border-radius: 999px;
+        margin-bottom: 1.25rem;
+      }
+
+      h1 {
+        font-family: 'Outfit', sans-serif;
+        font-size: 2.25rem;
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+        margin-bottom: 0.75rem;
+        background: linear-gradient(135deg, #ffffff 60%, var(--emerald-light));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .lead {
+        font-size: 1.05rem;
+        color: var(--text-muted);
+        margin-bottom: 2rem;
+      }
+
+      .meta-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        padding: 1rem 1.25rem;
+        background: var(--bg-card);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
+        margin-bottom: 2.5rem;
+        font-size: 0.85rem;
+        color: var(--text-dim);
+      }
+
+      .meta-item strong {
+        color: var(--text-primary);
+      }
+
+      .section-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-lg);
+        padding: 2rem;
+        margin-bottom: 2rem;
+        transition: border-color 0.2s;
+      }
+
+      .section-card:hover {
+        border-color: rgba(255, 255, 255, 0.15);
+      }
+
+      .section-title {
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: #fff;
+        margin-bottom: 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+      }
+
+      .section-number {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        background: rgba(6, 148, 106, 0.18);
+        border: 1px solid var(--border-emerald);
+        color: var(--emerald-light);
+        font-size: 0.85rem;
+        font-weight: 800;
+        border-radius: 8px;
+        flex-shrink: 0;
+      }
+
+      p {
+        color: var(--text-muted);
+        margin-bottom: 1rem;
+        font-size: 0.95rem;
+      }
+
+      p strong, li strong {
+        color: var(--text-primary);
+      }
+
+      ul, ol {
+        margin-left: 1.3rem;
+        margin-bottom: 1rem;
+        color: var(--text-muted);
+        font-size: 0.95rem;
+      }
+
+      li {
+        margin-bottom: 0.45rem;
+      }
+
+      .callout {
+        padding: 1.15rem 1.35rem;
+        border-radius: var(--radius-md);
+        margin: 1.25rem 0;
+        font-size: 0.92rem;
+      }
+
+      .callout-emerald {
+        background: rgba(6, 148, 106, 0.08);
+        border: 1px solid var(--border-emerald);
+        color: #a7f3d0;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 1.25rem;
+        margin: 1.25rem 0;
+      }
+
+      .mini-box {
+        background: rgba(255, 255, 255, 0.02);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
+        padding: 1.2rem;
+      }
+
+      .mini-box h4 {
+        color: #fff;
+        font-size: 1rem;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+
+      .data-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 1rem;
+        font-size: 0.88rem;
+      }
+
+      .data-table th, .data-table td {
+        padding: 0.8rem 0.9rem;
+        text-align: left;
+        border-bottom: 1px solid var(--border-glass);
+      }
+
+      .data-table th {
+        color: var(--text-dim);
+        font-weight: 700;
+        text-transform: uppercase;
+        font-size: 0.74rem;
+        letter-spacing: 0.04em;
+      }
+
+      .data-table td {
+        color: var(--text-muted);
+      }
+
+      footer {
+        border-top: 1px solid var(--border-glass);
+        background: #050d0d;
+        padding: 2.5rem 1.5rem;
+        text-align: center;
+        color: var(--text-dim);
+        font-size: 0.85rem;
+      }
+
+      footer a {
+        color: var(--emerald-light);
+        text-decoration: none;
+      }
+
+      footer a:hover {
+        text-decoration: underline;
+      }
+
+      .footer-links {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+        margin-top: 0.75rem;
+      }
+
+      @media (max-width: 640px) {
+        h1 {
+          font-size: 1.85rem;
+        }
+        .section-card {
+          padding: 1.35rem;
+        }
+        .nav-links {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+
+    <!-- Header Navigation -->
+    <header>
+      <div class="nav-container">
+        <a href="https://digicom.digiroys.com/" class="brand">
+          <img src="/img/digicom.png" alt="DigiCom Logo">
+          <div class="brand-title">Digi<span>Com</span></div>
+        </a>
+        <nav class="nav-links">
+          <a href="https://digicom.digiroys.com/" class="nav-link">
+            <span>Accueil Vitrine</span>
+          </a>
+          <a href="/conditions-utilisation" class="nav-link">
+            <span>CGU</span>
+          </a>
+          <a href="/suppression-compte" class="nav-link">
+            <span>Suppression de Compte</span>
+          </a>
+          <a href="https://chat.digiroys.com/" class="nav-link" style="color: var(--emerald-light);">
+            <span>Ouvrir l'App</span>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main>
+      <div class="badge-doc">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        <span>Confidentialité &amp; Sécurité des Données &bull; Google Play Store</span>
+      </div>
+
+      <h1>Politique de Confidentialité</h1>
+      <p class="lead">
+        Chez <strong>DigiCom</strong> (édité par <strong>Digiroys Tech Studio</strong>), la protection de votre vie privée est notre principe fondateur. Cette politique explique en toute transparence quelles données sont traitées, pourquoi elles le sont, et comment vous gardez un contrôle total sur vos informations.
+      </p>
+
+      <div class="meta-bar">
+        <div class="meta-item"><strong>Éditeur :</strong> Digiroys Tech Studio</div>
+        <div class="meta-item"><strong>Application :</strong> DigiCom (<code>com.digiroys.digicom</code>)</div>
+        <div class="meta-item"><strong>Dernière mise à jour :</strong> Novembre 2026</div>
+        <div class="meta-item"><strong>Contact DPO :</strong> <a href="mailto:privacy@digiroys.com" style="color: var(--emerald-light);">privacy@digiroys.com</a></div>
+      </div>
+
+      <!-- Section 1 : Engagement Fondamental -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">1</span>
+          <span>Notre Engagement : Zéro Publicité, Zéro Revente</span>
+        </h2>
+        <p>
+          <strong>DigiCom</strong> fonctionne sans numéro de téléphone obligatoire, sans pistage publicitaire et sans courtier de données. Nous ne vendons, ne louons et ne partageons jamais vos informations personnelles, vos contacts ou le contenu de vos conversations avec des tiers à des fins commerciales ou de profilage.
+        </p>
+        <div class="callout callout-emerald">
+          <strong>Principe de minimisation :</strong> Nous collectons uniquement les informations techniques strictement nécessaires au fonctionnement de la messagerie instantanée, à l'envoi des notifications et à la sécurisation de votre compte.
+        </div>
+      </section>
+
+      <!-- Section 2 : Données Collectées -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">2</span>
+          <span>Données Collectées &amp; Finalités</span>
+        </h2>
+        <p>Dans le cadre de votre utilisation de DigiCom (Android et Web PWA sur <code>chat.digiroys.com</code>), les catégories de données suivantes sont traitées :</p>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Catégorie</th>
+              <th>Données traitées</th>
+              <th>Finalité exclusive</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Compte utilisateur</strong></td>
+              <td>Identifiant (<code>@pseudo</code>), nom public, mot de passe haché (<code>bcrypt</code>), avatar optionnel, code PIN de récupération haché.</td>
+              <td>Authentification, identification auprès de vos contacts acceptés et récupération de compte.</td>
+            </tr>
+            <tr>
+              <td><strong>Messages &amp; Médias</strong></td>
+              <td>Messages texte, notes vocales, photos, vidéos et documents partagés volontairement dans vos discussions ou salons.</td>
+              <td>Acheminement et synchronisation multi-appareils de vos échanges chiffrés en transit (TLS/HTTPS).</td>
+            </tr>
+            <tr>
+              <td><strong>Notifications Push</strong></td>
+              <td>Jetons d'abonnement Web Push (VAPID) liés à votre navigateur ou appareil.</td>
+              <td>Vous alerter en temps réel d'un nouveau message ou appel entrant.</td>
+            </tr>
+            <tr>
+              <td><strong>Journaux de sécurité</strong></td>
+              <td>Adresse IP temporaire, horodatage de connexion et journaux techniques anti-abus.</td>
+              <td>Protection contre les intrusions, le spam et respect des obligations légales de sécurité.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Section 3 : Permissions de l'Application Android -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">3</span>
+          <span>Autorisations de l'Application Android</span>
+        </h2>
+        <p>
+          L'application mobile DigiCom demande certaines autorisations système uniquement lorsque vous utilisez la fonctionnalité correspondante :
+        </p>
+        <div class="grid-2">
+          <div class="mini-box">
+            <h4>Microphone &amp; Audio</h4>
+            <p style="font-size: 0.88rem; margin: 0;">Utilisé exclusivement lorsque vous enregistrez une note vocale ou participez à un appel audio/vidéo.</p>
+          </div>
+          <div class="mini-box">
+            <h4>Caméra</h4>
+            <p style="font-size: 0.88rem; margin: 0;">Utilisée uniquement lors des appels en visioconférence ou pour prendre une photo/vidéo à envoyer dans un échange.</p>
+          </div>
+          <div class="mini-box">
+            <h4>Notifications</h4>
+            <p style="font-size: 0.88rem; margin: 0;">Permet d'afficher vos alertes de messages et appels entrants en temps réel sur votre appareil.</p>
+          </div>
+          <div class="mini-box">
+            <h4>Fichiers &amp; Partage</h4>
+            <p style="font-size: 0.88rem; margin: 0;">Permet d'envoyer des documents, images ou vidéos sélectionnés par vous, ou partagés depuis une autre application Android.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4 : Sécurité & Chiffrement -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">4</span>
+          <span>Sécurité, Hébergement &amp; Chiffrement</span>
+        </h2>
+        <ul>
+          <li><strong>Chiffrement en transit :</strong> Toutes les communications entre l'application et nos serveurs utilisent le protocole HTTPS / TLS et des flux WebSocket sécurisés (WSS), ainsi que WebRTC chiffré (DTLS/SRTP) pour les appels audio et vidéo.</li>
+          <li><strong>Mots de passe irréversibles :</strong> Vos mots de passe et codes PIN de secours sont hachés cryptographiquement avant stockage ; aucun administrateur ne peut lire votre mot de passe en clair.</li>
+          <li><strong>Infrastructure souveraine :</strong> Vos données sont hébergées sur l'infrastructure dédiée gérée par Digiroys Tech Studio, sans recourir à des régies publicitaires ou SDK de traçage tiers.</li>
+        </ul>
+      </section>
+
+      <!-- Section 5 : Conservation & Suppression -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">5</span>
+          <span>Durée de Conservation &amp; Suppression de Compte</span>
+        </h2>
+        <p>
+          Vos messages et informations de profil sont conservés tant que votre compte reste actif. Les journaux techniques de sécurité (logs) sont purgés automatiquement sous <strong>30 jours maximum</strong>.
+        </p>
+        <p>
+          Conformément au RGPD et aux règles du Google Play Store, vous pouvez supprimer définitivement votre compte et l'intégralité de vos données à tout moment depuis les paramètres de l'application ou via notre page dédiée :
+        </p>
+        <div style="margin-top: 1rem;">
+          <a href="/suppression-compte" style="display: inline-flex; align-items: center; gap: 0.5rem; background: var(--danger-bg); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5; padding: 0.65rem 1.15rem; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 0.9rem;">
+            <span>Demander la suppression de mon compte et de mes données &rarr;</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Section 6 : Protection des Mineurs -->
+      <section class="section-card">
+        <h2 class="section-title">
+          <span class="section-number">6</span>
+          <span>Protection des Mineurs</span>
+        </h2>
+        <p>
+          DigiCom n'est pas destiné aux enfants de moins de <strong>13 ans</strong> (ou l'âge légal de consentement numérique applicable dans votre pays). Nous ne collectons pas sciemment de données personnelles auprès de mineurs en dessous de cet âge. Si vous constatez qu'un enfant utilise le service sans autorisation parentale requise, contactez-nous à <a href="mailto:privacy@digiroys.com" style="color: var(--emerald-light);">privacy@digiroys.com</a> pour suppression immédiate.
+        </p>
+      </section>
+
+      <!-- Section 7 : Vos Droits & Contact -->
+      <section class="section-card" style="margin-bottom: 0;">
+        <h2 class="section-title">
+          <span class="section-number">7</span>
+          <span>Vos Droits &amp; Contact</span>
+        </h2>
+        <p>
+          Vous disposez d'un droit d'accès, de rectification, de portabilité et de suppression de vos données personnelles. Pour exercer vos droits ou poser toute question relative à cette politique :
+        </p>
+        <div class="callout callout-emerald" style="margin-bottom: 0;">
+          <ul style="margin-top: 0; margin-bottom: 0;">
+            <li><strong>Délégué à la Protection des Données (DPO) :</strong> <a href="mailto:privacy@digiroys.com" style="color: #fff; font-weight: 700;">privacy@digiroys.com</a></li>
+            <li><strong>Contact général :</strong> <a href="mailto:contact@digiroys.com" style="color: #fff; font-weight: 700;">contact@digiroys.com</a></li>
+            <li><strong>Signalement d'abus :</strong> <a href="mailto:abuse@digiroys.com" style="color: #fff; font-weight: 700;">abuse@digiroys.com</a></li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer>
+      <div>
+        &copy; 2026 <b>DigiCom</b> &mdash; Développé par <a href="https://digicom.digiroys.com/">Digiroys Tech Studio</a>. Tous droits réservés.
+      </div>
+      <div class="footer-links">
+        <a href="https://digicom.digiroys.com/">Accueil Vitrine</a>
+        <a href="/conditions-utilisation">Conditions d'Utilisation</a>
+        <a href="/politique-confidentialite" style="font-weight: 700; color: #fff;">Politique de Confidentialité</a>
+        <a href="/suppression-compte" style="color: #fca5a5;">Suppression de Compte</a>
+        <a href="/mentions-legales">Mentions Légales</a>
+      </div>
+    </footer>
+
+  </body>
+</html>
+

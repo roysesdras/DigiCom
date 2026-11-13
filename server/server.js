@@ -226,13 +226,26 @@ if (isPrimaryWorkerOrStandalone) {
   cron.schedule('30 3 * * *', () => {
     console.log('[*] Triggering scheduled nightly database backup at 03:30 AM...');
     performBackup().catch(err => console.error('[-] Scheduled backup error:', err));
-  });
+  }, { timezone: 'Africa/Porto-Novo' });
 
   // Schedule nightly 7-day local upload cache pruning at 04:00 AM every night
   cron.schedule('0 4 * * *', () => {
     console.log('[*] Triggering scheduled nightly 7-day local upload cache pruning at 04:00 AM...');
     pruneLocalUploadsCache(7);
-  });
+  }, { timezone: 'Africa/Porto-Novo' });
+
+  // Schedule nightly Web Push subscription hygiene at 04:15 AM every night
+  cron.schedule('15 4 * * *', () => {
+    console.log('[*] Triggering scheduled nightly Web Push subscription hygiene at 04:15 AM...');
+    try {
+      const { runPushHygiene } = require('./push-hygiene-cron');
+      if (typeof runPushHygiene === 'function') {
+        runPushHygiene().catch(err => console.error('[-] Scheduled push hygiene error:', err.message));
+      }
+    } catch (hygieneErr) {
+      console.error('[-] Failed to load push-hygiene-cron:', hygieneErr.message);
+    }
+  }, { timezone: 'Africa/Porto-Novo' });
 }
 
 const allowedOrigins = [
@@ -392,6 +405,18 @@ app.use((req, res, next) => {
       res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
       return res.sendFile(path.join(__dirname, "..", "public", "suppression-compte.html"));
     }
+    if (req.path === "/conditions-utilisation" || req.path === "/conditions-utilisation.html" || req.path === "/cgu" || req.path === "/terms") {
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "conditions-utilisation.html"));
+    }
+    if (req.path === "/politique-confidentialite" || req.path === "/politique-confidentialite.html" || req.path === "/privacy-policy" || req.path === "/privacy") {
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "politique-confidentialite.html"));
+    }
+    if (req.path === "/mentions-legales" || req.path === "/mentions-legales.html" || req.path === "/legal") {
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      return res.sendFile(path.join(__dirname, "..", "public", "mentions-legales.html"));
+    }
     if (req.path === "/sitemap.xml") {
       res.setHeader("Content-Type", "application/xml; charset=UTF-8");
       res.setHeader("Cache-Control", "public, max-age=86400");
@@ -403,9 +428,30 @@ app.use((req, res, next) => {
       return res.sendFile(path.join(__dirname, "..", "public", "robots-digicom.txt"));
     }
   }
+  if (req.path === "/DigiCom.apk") {
+    const apkPath = path.join(__dirname, "..", "public", "DigiCom.apk");
+    if (fs.existsSync(apkPath)) {
+      res.setHeader("Content-Type", "application/vnd.android.package-archive");
+      res.setHeader("Content-Disposition", 'attachment; filename="DigiCom.apk"');
+      res.setHeader("Cache-Control", "no-cache");
+      return res.sendFile(apkPath);
+    }
+  }
   if (req.path === "/suppression-compte" || req.path === "/delete-account") {
     res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     return res.sendFile(path.join(__dirname, "..", "public", "suppression-compte.html"));
+  }
+  if (req.path === "/conditions-utilisation" || req.path === "/conditions-utilisation.html" || req.path === "/cgu" || req.path === "/terms") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "conditions-utilisation.html"));
+  }
+  if (req.path === "/politique-confidentialite" || req.path === "/politique-confidentialite.html" || req.path === "/privacy-policy" || req.path === "/privacy") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "politique-confidentialite.html"));
+  }
+  if (req.path === "/mentions-legales" || req.path === "/mentions-legales.html" || req.path === "/legal") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "mentions-legales.html"));
   }
   next();
 });

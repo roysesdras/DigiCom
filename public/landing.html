@@ -2042,20 +2042,23 @@
                         <h4 style="color: #ffffff; font-size: 0.95rem; font-weight: 700; margin-bottom: 1rem;">
                             Transparence & Sécurité</h4>
                         <ul style="list-style: none; display: flex; flex-direction: column; gap: 0.65rem;">
-                            <li>
+                            <!-- <li>
                                 <a href="javascript:void(0)" onclick="openDigiComWidget()"
                                     style="color: var(--emerald-accent); text-decoration: none; font-weight: 700; display: inline-flex; align-items: center; gap: 0.4rem;">
                                     <span class="pulse-dot" style="width: 6px; height: 6px;"></span>
                                     <span>Assistance en Direct</span>
                                 </a>
-                            </li>
+                            </li> -->
                             <li>
                                 <a href="/avis"
                                     style="color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;">
                                     <span>Avis & Retours d'Expérience ↗</span>
                                 </a>
                             </li>
-                            <li><a href="https://digiroys.com/politique-confidentialite" target="_blank" rel="noopener"
+                            <li><a href="/conditions-utilisation"
+                                    style="color: inherit; text-decoration: none;">Conditions Générales d'Utilisation
+                                    (CGU)</a></li>
+                            <li><a href="/politique-confidentialite"
                                     style="color: inherit; text-decoration: none;">Politique de Confidentialité</a></li>
                             <li><a href="/suppression-compte"
                                     style="color: #f87171; text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem;">
@@ -2068,7 +2071,7 @@
                                     </svg>
                                     <span>Suppression de Compte &amp; Données</span>
                                 </a></li>
-                            <li><a href="https://digiroys.com/mentions-legales" target="_blank" rel="noopener"
+                            <li><a href="/mentions-legales"
                                     style="color: inherit; text-decoration: none;">Mentions Légales</a></li>
                             <li><span
                                     style="display: inline-block; padding: 0.2rem 0.55rem; border-radius: 4px; background: rgba(16, 185, 129, 0.1); color: #34d399; font-size: 0.72rem;">SSL
@@ -2094,7 +2097,7 @@
         </footer>
 
         <!-- ================= DIGICOM OFFICIAL LIVE SUPPORT WIDGET ================= -->
-        <!-- <script>
+        <script>
             window.RebOnlyConfig = {
                 serverUrl: window.location.origin,
                 trainerName: "Équipe DigiCom",
@@ -2114,13 +2117,13 @@
                 }
             }
         </script>
-        <script src="/widget/rebonly-widget.js" defer></script> -->
+        <!-- <script src="/widget/rebonly-widget.js" defer></script> -->
 
         <!-- Interactive Scripts -->
         <script>
             // Configuration de statut Google Play
             // Passer à true dès que l'application est officiellement publiée et visible sur le Play Store !
-            const IS_PLAY_STORE_LIVE = false;
+            const IS_PLAY_STORE_LIVE = true;
             const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.digiroys.digicom";
 
             function handlePlayStoreClick(e) {

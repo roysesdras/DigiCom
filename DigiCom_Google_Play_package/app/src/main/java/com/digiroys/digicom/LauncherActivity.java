@@ -1,12 +1,13 @@
 package com.digiroys.digicom;
 
 import android.content.ClipData;
-import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,12 +15,17 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
-import androidx.browser.customtabs.CustomTabsClient;
-import androidx.browser.customtabs.CustomTabsServiceConnection;
+import androidx.browser.customtabs.CustomTabsCallback;
+import androidx.browser.customtabs.CustomTabsService;
 import androidx.browser.customtabs.CustomTabsSession;
+import androidx.browser.trusted.TrustedWebActivityIntentBuilder;
 import com.android.installreferrer.api.InstallReferrerClient;
 import com.android.installreferrer.api.InstallReferrerStateListener;
 import com.android.installreferrer.api.ReferrerDetails;
+import com.google.androidbrowserhelper.trusted.SessionStore;
+import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore;
+import com.google.androidbrowserhelper.trusted.TwaLauncher;
+import com.google.androidbrowserhelper.trusted.splashscreens.SplashScreenStrategy;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -39,7 +45,9 @@ public class LauncherActivity
     private static final String PREFS_NAME = "digicom_referrer_prefs";
     private static final String KEY_REFERRER_CHECKED = "referrer_checked";
     private static final String KEY_PENDING_INVITE = "pending_invite";
+    private static final String TWA_ORIGIN = "https://chat.digiroys.com";
     private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.com/api/native-share-stage";
+    private static final int BG_DARK_COLOR = Color.parseColor("#070B0E");
 
     private boolean mTwaLaunched = false;
     private boolean mIsProcessingShare = false;
@@ -60,6 +68,10 @@ public class LauncherActivity
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        try {
+            getWindow().setBackgroundDrawable(new ColorDrawable(BG_DARK_COLOR));
+        } catch (Exception ignored) {}
+
         Intent incomingIntent = getIntent();
         List<StagedFile> capturedShareFiles = null;
         String capturedTitle = null;
@@ -109,8 +121,6 @@ public class LauncherActivity
             stageShareAndLaunchAsync(capturedShareFiles, capturedTitle, capturedText);
         } else if (!isReferrerChecked()) {
             fetchPlayInstallReferrerAndLaunch();
-        } else {
-            warmupAndLaunchTwa();
         }
     }
 
@@ -131,7 +141,175 @@ public class LauncherActivity
 
     @Override
     protected boolean shouldLaunchImmediately() {
-        return false;
+        if (mIsProcessingShare) {
+            return false;
+        }
+        return isReferrerChecked();
+    }
+
+    @Override
+    protected TwaLauncher createTwaLauncher() {
+        return new TwaLauncher(
+                this,
+                null,
+                SessionStore.makeSessionId(getTaskId()),
+                new SharedPreferencesTokenStore(this)) {
+            @Override
+            public void launch(
+                    final TrustedWebActivityIntentBuilder twaBuilder,
+                    final CustomTabsCallback customTabsCallback,
+                    final SplashScreenStrategy splashScreenStrategy,
+                    final Runnable completionCallback,
+                    final FallbackStrategy fallbackStrategy) {
+
+                final Handler mainHandler = new Handler(Looper.getMainLooper());
+                final boolean[] dalValidated = new boolean[]{false};
+                final boolean[] splashReady = new boolean[]{false};
+                final boolean[] proceedCalled = new boolean[]{false};
+                final Runnable[] savedOnReady = new Runnable[]{null};
+
+                final Runnable tryProceed = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (proceedCalled[0]) {
+                            return;
+                        }
+                        if (dalValidated[0] && splashReady[0] && savedOnReady[0] != null) {
+                            proceedCalled[0] = true;
+                            savedOnReady[0].run();
+                        }
+                    }
+                };
+
+                final CustomTabsCallback wrappedCallback = new CustomTabsCallback() {
+                    @Override
+                    public void onRelationshipValidationResult(
+                            int relation,
+                            Uri requestedOrigin,
+                            boolean result,
+                            Bundle extras) {
+                        if (customTabsCallback != null) {
+                            customTabsCallback.onRelationshipValidationResult(
+                                    relation, requestedOrigin, result, extras);
+                        }
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                dalValidated[0] = true;
+                                tryProceed.run();
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onNavigationEvent(int navigationEvent, Bundle extras) {
+                        if (customTabsCallback != null) {
+                            customTabsCallback.onNavigationEvent(navigationEvent, extras);
+                        }
+                    }
+
+                    @Override
+                    public void extraCallback(String callbackName, Bundle args) {
+                        if (customTabsCallback != null) {
+                            customTabsCallback.extraCallback(callbackName, args);
+                        }
+                    }
+
+                    @Override
+                    public Bundle extraCallbackWithResult(String callbackName, Bundle args) {
+                        if (customTabsCallback != null) {
+                            return customTabsCallback.extraCallbackWithResult(callbackName, args);
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    public void onMessageChannelReady(Bundle extras) {
+                        if (customTabsCallback != null) {
+                            customTabsCallback.onMessageChannelReady(extras);
+                        }
+                    }
+
+                    @Override
+                    public void onPostMessage(String message, Bundle extras) {
+                        if (customTabsCallback != null) {
+                            customTabsCallback.onPostMessage(message, extras);
+                        }
+                    }
+                };
+
+                final SplashScreenStrategy wrappedSplashStrategy =
+                        (splashScreenStrategy == null)
+                                ? null
+                                : new SplashScreenStrategy() {
+                                    @Override
+                                    public void onTwaLaunchInitiated(
+                                            String providerPackage,
+                                            TrustedWebActivityIntentBuilder builder) {
+                                        splashScreenStrategy.onTwaLaunchInitiated(
+                                                providerPackage, builder);
+                                    }
+
+                                    @Override
+                                    public void configureTwaBuilder(
+                                            TrustedWebActivityIntentBuilder builder,
+                                            CustomTabsSession session,
+                                            Runnable onReadyCallback) {
+                                        savedOnReady[0] = onReadyCallback;
+
+                                        boolean validationRequested = false;
+                                        if (session != null) {
+                                            try {
+                                                Uri originUri = Uri.parse(TWA_ORIGIN);
+                                                validationRequested = session.validateRelationship(
+                                                        CustomTabsService.RELATION_HANDLE_ALL_URLS,
+                                                        originUri,
+                                                        null);
+                                                session.mayLaunchUrl(builder.getUri(), null, null);
+                                            } catch (Exception ignored) {
+                                                validationRequested = false;
+                                            }
+                                        }
+
+                                        if (!validationRequested) {
+                                            dalValidated[0] = true;
+                                        } else {
+                                            // Safety fallback: never block startup for more than 650ms (e.g. offline)
+                                            mainHandler.postDelayed(new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    dalValidated[0] = true;
+                                                    tryProceed.run();
+                                                }
+                                            }, 650);
+                                        }
+
+                                        splashScreenStrategy.configureTwaBuilder(
+                                                builder,
+                                                session,
+                                                new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        mainHandler.post(new Runnable() {
+                                                            @Override
+                                                            public void run() {
+                                                                splashReady[0] = true;
+                                                                tryProceed.run();
+                                                            }
+                                                        });
+                                                    }
+                                                });
+                                    }
+                                };
+
+                super.launch(
+                        twaBuilder,
+                        wrappedCallback,
+                        wrappedSplashStrategy,
+                        completionCallback,
+                        fallbackStrategy);
+            }
+        };
     }
 
     private boolean isIncomingShareIntent(Intent intent) {
@@ -487,58 +665,6 @@ public class LauncherActivity
         } catch (Exception e) {
             timeoutHandler.removeCallbacks(safetyLaunch);
             prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-            launchTwaOnce();
-        }
-    }
-
-    private void warmupAndLaunchTwa() {
-        final Handler mainHandler = new Handler(Looper.getMainLooper());
-        final Runnable fallbackLaunch = new Runnable() {
-            @Override
-            public void run() {
-                launchTwaOnce();
-            }
-        };
-        // Safety timeout: launch after 800ms max so the app never hangs
-        mainHandler.postDelayed(fallbackLaunch, 800);
-
-        try {
-            String packageName = CustomTabsClient.getPackageName(this, null);
-            if (packageName == null) {
-                mainHandler.removeCallbacks(fallbackLaunch);
-                launchTwaOnce();
-                return;
-            }
-
-            CustomTabsClient.bindCustomTabsService(this, packageName, new CustomTabsServiceConnection() {
-                @Override
-                public void onCustomTabsServiceConnected(ComponentName name, CustomTabsClient client) {
-                    try {
-                        client.warmup(0);
-                        CustomTabsSession session = client.newSession(null);
-                        if (session != null) {
-                            session.mayLaunchUrl(Uri.parse("https://chat.digiroys.com/"), null, null);
-                        }
-                    } catch (Exception ignored) {}
-
-                    // Allow Chrome 350ms to finish warm-up and digital asset link verification in background
-                    mainHandler.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            mainHandler.removeCallbacks(fallbackLaunch);
-                            launchTwaOnce();
-                        }
-                    }, 350);
-                }
-
-                @Override
-                public void onServiceDisconnected(ComponentName name) {
-                    mainHandler.removeCallbacks(fallbackLaunch);
-                    launchTwaOnce();
-                }
-            });
-        } catch (Exception e) {
-            mainHandler.removeCallbacks(fallbackLaunch);
             launchTwaOnce();
         }
     }

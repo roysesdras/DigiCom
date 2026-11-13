@@ -1,7 +1,7 @@
 FROM node:20-alpine
 
 # Install build tools, util-linux (nice/ionice), and SSH/rsync for remote storage integration
-RUN apk add --no-cache python3 make g++ openssh-client rsync util-linux
+RUN apk add --no-cache python3 make g++ openssh-client rsync util-linux postgresql-client
 
 WORKDIR /app
 
