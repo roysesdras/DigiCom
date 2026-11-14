@@ -1124,51 +1124,36 @@ app.post('/api/auth/register', async (req, res) => {
 
     const newUser = await db.getUserById(userId);
 
-    // Auto-link or create contact request if registration came from an invite link
+    // Auto-link contacts immediately if registration came from an invite link (inviter already gave consent by sharing their link)
     if (inviteUsername) {
       try {
         const cleanInvite = String(inviteUsername).toLowerCase().trim().replace(/^@/, '');
         const inviter = await db.getUserByUsername(cleanInvite);
         if (inviter && inviter.id !== userId) {
-          const reqResult = await db.createContactRequest(userId, inviter.id);
-          if (reqResult.autoAccepted) {
-            io.to(`user_${inviter.id}`).emit('contact_added', { contact: newUser });
-            io.to(`user_${userId}`).emit('contact_added', { contact: inviter });
-            io.to(`user_${inviter.id}`).emit('contact_request_accepted', { contact: newUser, requestId: reqResult.requestId });
-            io.to(`user_${userId}`).emit('contact_request_accepted', { contact: inviter, requestId: reqResult.requestId });
+          // 1. Mutually connect both users directly
+          await db.addContact(userId, inviter.id);
 
-            pushService.sendNotificationToUser(inviter.id, {
-              title: 'Nouveau contact ajouté !',
-              body: `${newUser.display_name || newUser.username} (@${newUser.username}) a rejoint vos contacts via votre lien d'invitation.`,
-              icon: '/img/notification-icon.png',
-              badge: '/img/notification-badge.png',
-              data: { url: `/?contact=${userId}`, contactId: userId }
-            }).catch(e => console.error('[-] Push error for invite register autoAccepted:', e));
-          } else {
-            io.to(`user_${inviter.id}`).emit('new_contact_request', {
-              requestId: reqResult.requestId,
-              sender: {
-                id: newUser.id,
-                username: newUser.username,
-                displayName: newUser.display_name || newUser.username,
-                avatarUrl: newUser.avatar_url,
-                role: newUser.role
-              }
-            });
+          // 2. Insert auto-accepted request record for tracking
+          const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+          await db.run(
+            `INSERT INTO contact_requests (id, sender_id, receiver_id, status, created_at) VALUES (?, ?, ?, 'accepted', ?)`,
+            [reqId, inviter.id, userId, new Date().toISOString()]
+          ).catch(() => {});
 
-            pushService.sendNotificationToUser(inviter.id, {
-              title: 'Nouvelle demande de contact',
-              body: `${newUser.display_name || newUser.username} (@${newUser.username}) souhaite vous ajouter à ses contacts via votre lien d'invitation.`,
-              icon: '/img/notification-icon.png',
-              badge: '/img/notification-badge.png',
-              data: {
-                url: '/?openRequests=true',
-                openRequests: true,
-                type: 'contact_request',
-                senderId: userId
-              }
-            }).catch(e => console.error('[-] Push error for invite register request:', e));
-          }
+          // 3. Real-time Socket.io dispatch to both users
+          io.to(`user_${inviter.id}`).emit('contact_added', { contact: newUser });
+          io.to(`user_${userId}`).emit('contact_added', { contact: inviter });
+          io.to(`user_${inviter.id}`).emit('contact_request_accepted', { contact: newUser, requestId: reqId });
+          io.to(`user_${userId}`).emit('contact_request_accepted', { contact: inviter, requestId: reqId });
+
+          // 4. Web Push Notification to the inviter
+          pushService.sendNotificationToUser(inviter.id, {
+            title: 'Nouveau contact ajouté !',
+            body: `${newUser.display_name || newUser.username} (@${newUser.username}) a rejoint vos contacts via votre lien d'invitation.`,
+            icon: '/img/notification-icon.png',
+            badge: '/img/notification-badge.png',
+            data: { url: `/?contact=${userId}`, contactId: userId }
+          }).catch(e => console.error('[-] Push error for invite register autoAccepted:', e));
         }
       } catch (inviteErr) {
         console.error('[-] Error linking invite on register:', inviteErr);
@@ -1646,51 +1631,30 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
     }
 
     const sender = await db.getUserById(req.user.id);
-    const result = await db.createContactRequest(req.user.id, targetUser.id);
 
-    if (result.autoAccepted) {
-      io.to(`user_${req.user.id}`).emit('contact_added', { contact: targetUser });
-      io.to(`user_${targetUser.id}`).emit('contact_added', { contact: sender });
-      io.to(`user_${req.user.id}`).emit('contact_request_accepted', { contact: targetUser, requestId: result.requestId });
-      io.to(`user_${targetUser.id}`).emit('contact_request_accepted', { contact: sender, requestId: result.requestId });
+    // Direct mutual connection: targetUser shared their link, and req.user accepted it
+    await db.addContact(req.user.id, targetUser.id);
 
-      pushService.sendNotificationToUser(targetUser.id, {
-        title: 'Nouveau contact ajouté !',
-        body: `${sender.display_name || sender.username} (@${sender.username}) a rejoint vos contacts via votre lien d'invitation.`,
-        icon: '/img/notification-icon.png',
-        badge: '/img/notification-badge.png',
-        data: { url: `/?contact=${req.user.id}`, contactId: req.user.id }
-      }).catch(e => console.error('[-] Push error for auto-accepted invite:', e));
+    const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    await db.run(
+      `INSERT INTO contact_requests (id, sender_id, receiver_id, status, created_at) VALUES (?, ?, ?, 'accepted', ?)`,
+      [reqId, targetUser.id, req.user.id, new Date().toISOString()]
+    ).catch(() => {});
 
-      return res.json({ success: true, autoAccepted: true, contact: targetUser });
-    }
-
-    // New pending contact request
-    io.to(`user_${targetUser.id}`).emit('new_contact_request', {
-      requestId: result.requestId,
-      sender: {
-        id: sender.id,
-        username: sender.username,
-        displayName: sender.display_name || sender.username,
-        avatarUrl: sender.avatar_url,
-        role: sender.role
-      }
-    });
+    io.to(`user_${req.user.id}`).emit('contact_added', { contact: targetUser });
+    io.to(`user_${targetUser.id}`).emit('contact_added', { contact: sender });
+    io.to(`user_${req.user.id}`).emit('contact_request_accepted', { contact: targetUser, requestId: reqId });
+    io.to(`user_${targetUser.id}`).emit('contact_request_accepted', { contact: sender, requestId: reqId });
 
     pushService.sendNotificationToUser(targetUser.id, {
-      title: 'Nouvelle demande de contact',
-      body: `${sender.display_name || sender.username} (@${sender.username}) souhaite vous ajouter à ses contacts via votre lien d'invitation.`,
+      title: 'Nouveau contact ajouté !',
+      body: `${sender.display_name || sender.username} (@${sender.username}) a rejoint vos contacts via votre lien d'invitation.`,
       icon: '/img/notification-icon.png',
       badge: '/img/notification-badge.png',
-      data: {
-        url: '/?openRequests=true',
-        openRequests: true,
-        type: 'contact_request',
-        senderId: req.user.id
-      }
-    }).catch(e => console.error('[-] Push error for invite request:', e));
+      data: { url: `/?contact=${req.user.id}`, contactId: req.user.id }
+    }).catch(e => console.error('[-] Push error for auto-accepted invite:', e));
 
-    res.json({ success: true, pending: true, requestId: result.requestId, contact: targetUser });
+    return res.json({ success: true, autoAccepted: true, contact: targetUser });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -2031,7 +2031,7 @@ async function getDirectDeadlinesDueForReminder() {
   return await all(
     `SELECT * FROM direct_deadlines
      WHERE status != 'completed'
-       AND due_date::text LIKE ?
+       AND CAST(due_date AS text) LIKE ?
        AND (last_reminder_date IS NULL OR last_reminder_date != ?)`,
     [`${todayStr}%`, todayStr]
   );

@@ -97,11 +97,25 @@ try {
           btnOpenApp.href = appIntentUrl;
           btnOpenApp.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:11px 16px;border-radius:12px;background:rgba(255,255,255,0.06);color:#cbd5e1;font-weight:500;font-size:0.86rem;text-decoration:none;';
           btnOpenApp.textContent = "J'ai déjà l'application — Ouvrir";
+
+          const btnContinueWeb = document.createElement('button');
+          btnContinueWeb.type = 'button';
+          btnContinueWeb.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:10px 16px;border-radius:12px;background:transparent;border:none;color:#94a3b8;font-weight:500;font-size:0.84rem;cursor:pointer;margin-top:8px;text-decoration:underline;';
+          btnContinueWeb.textContent = 'Continuer sur le Web dans ce navigateur';
+          btnContinueWeb.onclick = () => {
+            isRedirectingToPlayStoreInvite = false;
+            gate.remove();
+            if (typeof syncRegisterInviteBanner === 'function') {
+              syncRegisterInviteBanner();
+            }
+          };
+
           card.appendChild(badge);
           card.appendChild(title);
           card.appendChild(desc);
           card.appendChild(btnPlay);
           card.appendChild(btnOpenApp);
+          card.appendChild(btnContinueWeb);
           gate.appendChild(card);
           document.body.appendChild(gate);
         };
