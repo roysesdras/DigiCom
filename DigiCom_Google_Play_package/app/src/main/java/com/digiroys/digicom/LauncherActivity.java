@@ -136,6 +136,12 @@ public class LauncherActivity
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             List<StagedFile> files = captureSharedStreamsImmediately(intent);
             stageShareAndLaunchAsync(files, title, text);
+        } else if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            setIntent(intent);
+            mTwaLaunched = false;
+            mWasShareIntent = false;
+            mIsProcessingShare = false;
+            launchTwaOnce();
         }
     }
 

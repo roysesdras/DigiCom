@@ -7488,6 +7488,20 @@ input[type="search"] {
   flex-wrap: wrap;
 }
 
+.btn-share-invite-link {
+  flex: 1 1 100%;
+  background: rgba(0, 168, 132, 0.2);
+  border-color: rgba(0, 168, 132, 0.45);
+  color: var(--emerald-light);
+  font-weight: 700;
+}
+
+.btn-share-invite-link:hover {
+  background: var(--emerald-light);
+  color: #052e16;
+  border-color: var(--emerald-light);
+}
+
 /* Panel 2: Exact Search Form */
 .exact-search-container {
   padding: 0.5rem 0;

@@ -36,6 +36,34 @@ window.state = state;
 
 // Early capture of ?invite= parameter into localStorage so it survives login/registration
 let isRedirectingToPlayStoreInvite = false;
+
+function getDisplayInviteUsername(rawInvite) {
+  return String(rawInvite || '')
+    .trim()
+    .replace(/^@+/, '')
+    .split('.ik_')[0]
+    .replace(/[^a-zA-Z0-9_.-]/g, '');
+}
+
+function getMyInviteUrl() {
+  if (!state.user || !state.user.username) return window.location.origin;
+  const code = state.user.inviteCode || state.user.username;
+  return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+}
+
+function clearInviteFromUrlAndStorage() {
+  try {
+    localStorage.removeItem('digicom_pending_invite');
+    if (window.history && window.history.replaceState && window.location.search.includes('invite=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      const cleanSearch = url.searchParams.toString();
+      const cleanUrl = url.pathname + (cleanSearch ? `?${cleanSearch}` : '') + url.hash;
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+  } catch (e) { }
+}
+
 try {
   const urlParams = new URLSearchParams(window.location.search);
   const isTwaSession = urlParams.get('twa') === '1'
@@ -51,7 +79,8 @@ try {
   const earlyInviteParam = urlParams.get('invite');
   if (earlyInviteParam) {
     const cleanEarlyInvite = earlyInviteParam.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_.-]/g, '');
-    if (cleanEarlyInvite) {
+    const displayEarlyInvite = getDisplayInviteUsername(cleanEarlyInvite);
+    if (cleanEarlyInvite && displayEarlyInvite) {
       localStorage.setItem('digicom_pending_invite', cleanEarlyInvite);
 
       // Universal Smart Invite Routing on Android (works for ALL users dynamically):
@@ -82,13 +111,13 @@ try {
           card.style.cssText = 'max-width:380px;width:100%;background:rgba(30,41,59,0.85);border:1px solid rgba(16,185,129,0.28);border-radius:20px;padding:28px 22px;box-shadow:0 20px 50px rgba(0,0,0,0.5);';
           const badge = document.createElement('div');
           badge.style.cssText = 'display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(16,185,129,0.15);color:#34d399;font-size:0.85rem;font-weight:600;margin-bottom:14px;';
-          badge.textContent = `Invitation de @${cleanEarlyInvite}`;
+          badge.textContent = `Invitation de @${displayEarlyInvite}`;
           const title = document.createElement('h2');
           title.style.cssText = 'margin:0 0 10px;font-size:1.35rem;color:#fff;';
           title.textContent = 'Rejoindre sur DigiCom';
           const desc = document.createElement('p');
           desc.style.cssText = 'margin:0 0 22px;font-size:0.92rem;line-height:1.5;color:#94a3b8;';
-          desc.textContent = `Téléchargez l'application DigiCom sur Google Play pour créer votre compte et discuter directement avec @${cleanEarlyInvite}.`;
+          desc.textContent = `Téléchargez l'application DigiCom sur Google Play pour créer votre compte et discuter directement avec @${displayEarlyInvite}.`;
           const btnPlay = document.createElement('a');
           btnPlay.href = playStoreUrl;
           btnPlay.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:14px 18px;border-radius:12px;background:#10b981;color:#052e16;font-weight:700;font-size:0.98rem;text-decoration:none;margin-bottom:12px;';
@@ -771,18 +800,19 @@ function syncRegisterInviteBanner() {
       .trim()
       .replace(/^@/, '')
       .replace(/[^a-zA-Z0-9_.-]/g, '');
+    const displayInvite = getDisplayInviteUsername(pendingInvite);
     const regForm = document.getElementById('register-form');
     if (!regForm) return pendingInvite;
 
     let banner = document.getElementById('register-invite-banner');
-    if (pendingInvite) {
+    if (pendingInvite && displayInvite) {
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'register-invite-banner';
         banner.style.cssText = 'margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.32);color:#34d399;font-size:0.86rem;line-height:1.4;text-align:center;';
         regForm.parentNode.insertBefore(banner, regForm);
       }
-      banner.textContent = `Invitation de @${pendingInvite} activée — inscrivez-vous pour discuter directement ensemble.`;
+      banner.textContent = `Invitation de @${displayInvite} activée — inscrivez-vous pour discuter directement ensemble.`;
       banner.style.display = 'block';
     } else if (banner) {
       banner.style.display = 'none';
@@ -5356,8 +5386,11 @@ function setupEventListeners() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Erreur lors de l\'inscription');
 
+        // Keep pendingInvite in localStorage until checkAndProcessPendingInvite() inside initAppInterface()
+        // selects the newly linked contact and cleans both localStorage and ?invite= from URL.
         if (pendingInvite) {
-          localStorage.removeItem('digicom_pending_invite');
+          localStorage.setItem('digicom_pending_invite', pendingInvite);
+          sessionStorage.setItem('digicom_invite_handled_on_register', '1');
         }
 
         state.user = data.user;
@@ -5404,6 +5437,7 @@ function setupEventListeners() {
   const addContactModal = document.getElementById('add-contact-modal');
   const btnCopyMyUsername = document.getElementById('btn-copy-my-username');
   const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
+  const btnShareInviteLink = document.getElementById('btn-share-invite-link');
   const formExactSearch = document.getElementById('form-exact-contact-search');
 
   window.openAddContactModal = function () {
@@ -5469,7 +5503,7 @@ function setupEventListeners() {
   if (btnCopyInviteLink) {
     btnCopyInviteLink.addEventListener('click', () => {
       if (state.user && state.user.username && navigator.clipboard) {
-        const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(state.user.username)}`;
+        const inviteUrl = getMyInviteUrl();
         navigator.clipboard.writeText(inviteUrl);
         const origText = btnCopyInviteLink.innerHTML;
         btnCopyInviteLink.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: middle;"><polyline points="20 6 9 17 4 12"></polyline></svg>Lien copié !';
@@ -5479,6 +5513,36 @@ function setupEventListeners() {
           btnCopyInviteLink.innerHTML = origText;
           btnCopyInviteLink.style.background = '';
           btnCopyInviteLink.style.color = '';
+        }, 2000);
+      }
+    });
+  }
+
+  if (btnShareInviteLink) {
+    btnShareInviteLink.addEventListener('click', async () => {
+      if (!state.user || !state.user.username) return;
+      const inviteUrl = getMyInviteUrl();
+      const shareData = {
+        title: 'Rejoindre sur DigiCom',
+        text: `Rejoignez-moi sur DigiCom (@${state.user.username}) pour discuter directement ensemble :`,
+        url: inviteUrl
+      };
+
+      if (navigator.share) {
+        try {
+          await navigator.share(shareData);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(inviteUrl).catch(() => { });
+        const origText = btnShareInviteLink.innerHTML;
+        btnShareInviteLink.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: middle;"><polyline points="20 6 9 17 4 12"></polyline></svg>Lien copié !';
+        setTimeout(() => {
+          btnShareInviteLink.innerHTML = origText;
         }, 2000);
       }
     });
@@ -6881,24 +6945,46 @@ async function checkAndProcessPendingInvite() {
   const pendingInvite = urlInvite || localStorage.getItem('digicom_pending_invite');
   if (!pendingInvite) return;
 
-  const cleanName = pendingInvite.trim().replace(/^@/, '');
-  if (!cleanName || cleanName.toLowerCase() === (state.user.username || '').toLowerCase()) {
-    localStorage.removeItem('digicom_pending_invite');
+  const cleanInput = pendingInvite.trim().replace(/^@+/, '');
+  const displayUsername = getDisplayInviteUsername(cleanInput);
+  if (!displayUsername || displayUsername.toLowerCase() === (state.user.username || '').toLowerCase()) {
+    clearInviteFromUrlAndStorage();
+    sessionStorage.removeItem('digicom_invite_handled_on_register');
     return;
   }
 
   try {
-    const infoRes = await authFetch(`/api/contacts/invite-info/${encodeURIComponent(cleanName)}`);
+    const infoRes = await authFetch(`/api/contacts/invite-info/${encodeURIComponent(cleanInput)}`);
     if (!infoRes.ok) {
-      localStorage.removeItem('digicom_pending_invite');
+      clearInviteFromUrlAndStorage();
+      sessionStorage.removeItem('digicom_invite_handled_on_register');
       return;
     }
 
     const infoData = await infoRes.json();
+    const wasHandledOnRegister = sessionStorage.getItem('digicom_invite_handled_on_register') === '1';
+    sessionStorage.removeItem('digicom_invite_handled_on_register');
+
     if (infoData.isContact) {
-      localStorage.removeItem('digicom_pending_invite');
-      const found = state.contacts ? state.contacts.find(c => c.id === infoData.user.id) : null;
+      clearInviteFromUrlAndStorage();
+      let found = state.contacts ? state.contacts.find(c => c.id === infoData.user.id) : null;
+      if (!found) {
+        await loadContacts().catch(() => { });
+        found = state.contacts ? state.contacts.find(c => c.id === infoData.user.id) : null;
+      }
       if (found) selectContact(found);
+      return;
+    }
+
+    if (wasHandledOnRegister) {
+      // Unverified invite link submitted during registration already created a pending contact request on server
+      clearInviteFromUrlAndStorage();
+      showInAppToast({
+        title: 'Demande envoyée !',
+        body: `Votre demande a été transmise à @${infoData.user.username}. Dès qu'elle sera acceptée, vous serez connectés.`,
+        type: 'system'
+      });
+      loadPendingContactRequests();
       return;
     }
 
@@ -6915,9 +7001,12 @@ async function checkAndProcessPendingInvite() {
 
     showModal('confirm-invite-modal');
 
-    // Clean up query string from browser address bar without reload
+    // Clean up ?invite= query parameter from browser address bar without reload
     if (window.history && window.history.replaceState && window.location.search.includes('invite=')) {
-      const cleanUrl = window.location.pathname + window.location.hash;
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      const cleanSearch = url.searchParams.toString();
+      const cleanUrl = url.pathname + (cleanSearch ? `?${cleanSearch}` : '') + url.hash;
       window.history.replaceState({}, document.title, cleanUrl);
     }
 
@@ -6929,9 +7018,9 @@ async function checkAndProcessPendingInvite() {
           const accRes = await authFetch('/api/contacts/accept-invite', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: cleanName })
+            body: JSON.stringify({ username: cleanInput })
           });
-          localStorage.removeItem('digicom_pending_invite');
+          clearInviteFromUrlAndStorage();
           hideModal('confirm-invite-modal');
           btnAccept.disabled = false;
           btnAccept.textContent = 'Accepter';
@@ -6969,7 +7058,7 @@ async function checkAndProcessPendingInvite() {
 
     if (btnReject) {
       btnReject.onclick = () => {
-        localStorage.removeItem('digicom_pending_invite');
+        clearInviteFromUrlAndStorage();
         hideModal('confirm-invite-modal');
       };
     }
@@ -6984,7 +7073,7 @@ async function renderMyQrCode() {
   if (!qrBox || !state.user) return;
   const username = state.user.username;
   if (myTag) myTag.textContent = `@${username}`;
-  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(username)}`;
+  const inviteUrl = getMyInviteUrl();
 
   if (typeof window.DigiQR === 'undefined') {
     qrBox.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:200px;color:#94a3b8;font-size:0.85rem;"><div class="inline-spinner" style="width:20px;height:20px;border:2px solid rgba(16,185,129,0.2);border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;"></div> Chargement du QR Code...</div>';

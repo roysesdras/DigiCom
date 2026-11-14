@@ -769,6 +769,31 @@ function generateToken(user) {
   );
 }
 
+function generateUserInviteCode(user) {
+  if (!user || !user.id || !user.username) return '';
+  const cleanUser = String(user.username).trim().toLowerCase();
+  const sig = crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`digicom_invite_v1:${user.id}:${cleanUser}`)
+    .digest('hex')
+    .slice(0, 10);
+  return `${cleanUser}.ik_${sig}`;
+}
+
+function parseAndVerifyInviteInput(rawInvite, targetUser) {
+  const raw = String(rawInvite || '').trim().replace(/^@+/, '');
+  const parts = raw.split('.ik_');
+  const cleanUsername = (parts[0] || '').trim().toLowerCase();
+  const providedSig = (parts[1] || '').trim().toLowerCase();
+  if (!targetUser || !providedSig) {
+    return { cleanUsername, isVerified: false };
+  }
+  const expectedCode = generateUserInviteCode(targetUser);
+  const expectedSig = expectedCode.split('.ik_')[1] || '';
+  const isVerified = expectedSig.length > 0 && providedSig === expectedSig;
+  return { cleanUsername, isVerified };
+}
+
 // ---------------- REST API ROUTES ----------------
 
 // 1. Initial State & Setup Status
@@ -1003,6 +1028,7 @@ app.post('/api/setup', async (req, res) => {
     });
 
     const user = { id: userId, username, display_name: displayName || username, role: 'admin' };
+    user.inviteCode = generateUserInviteCode(user);
     const token = generateToken(user);
     const isHttps = process.env.NODE_ENV === 'production' || req.secure || req.headers['x-forwarded-proto'] === 'https';
 
@@ -1072,7 +1098,8 @@ app.post('/api/login', async (req, res) => {
         avatarUrl: user.avatar_url,
         avatar_url: user.avatar_url,
         role: user.role,
-        hasRecoveryPin: !!user.recovery_pin_hash
+        hasRecoveryPin: !!user.recovery_pin_hash,
+        inviteCode: generateUserInviteCode(user)
       },
       token
     });
@@ -1124,36 +1151,63 @@ app.post('/api/auth/register', async (req, res) => {
 
     const newUser = await db.getUserById(userId);
 
-    // Auto-link contacts immediately if registration came from an invite link (inviter already gave consent by sharing their link)
+    // Link contacts if registration came from an invite link
     if (inviteUsername) {
       try {
-        const cleanInvite = String(inviteUsername).toLowerCase().trim().replace(/^@/, '');
+        const cleanInvite = String(inviteUsername).trim().replace(/^@+/, '').split('.ik_')[0].toLowerCase();
         const inviter = await db.getUserByUsername(cleanInvite);
         if (inviter && inviter.id !== userId) {
-          // 1. Mutually connect both users directly
-          await db.addContact(userId, inviter.id);
+          const { isVerified } = parseAndVerifyInviteInput(inviteUsername, inviter);
+          if (isVerified) {
+            // 1. Mutually connect both users directly (cryptographically verified invite link)
+            await db.addContact(userId, inviter.id);
 
-          // 2. Insert auto-accepted request record for tracking
-          const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-          await db.run(
-            `INSERT INTO contact_requests (id, sender_id, receiver_id, status, created_at) VALUES (?, ?, ?, 'accepted', ?)`,
-            [reqId, inviter.id, userId, new Date().toISOString()]
-          ).catch(() => {});
+            // 2. Insert auto-accepted request record for tracking
+            const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+            await db.run(
+              `INSERT INTO contact_requests (id, sender_id, receiver_id, status, created_at) VALUES (?, ?, ?, 'accepted', ?)`,
+              [reqId, inviter.id, userId, new Date().toISOString()]
+            ).catch(() => { });
 
-          // 3. Real-time Socket.io dispatch to both users
-          io.to(`user_${inviter.id}`).emit('contact_added', { contact: newUser });
-          io.to(`user_${userId}`).emit('contact_added', { contact: inviter });
-          io.to(`user_${inviter.id}`).emit('contact_request_accepted', { contact: newUser, requestId: reqId });
-          io.to(`user_${userId}`).emit('contact_request_accepted', { contact: inviter, requestId: reqId });
+            // 3. Real-time Socket.io dispatch to both users
+            io.to(`user_${inviter.id}`).emit('contact_added', { contact: newUser });
+            io.to(`user_${userId}`).emit('contact_added', { contact: inviter });
+            io.to(`user_${inviter.id}`).emit('contact_request_accepted', { contact: newUser, requestId: reqId });
+            io.to(`user_${userId}`).emit('contact_request_accepted', { contact: inviter, requestId: reqId });
 
-          // 4. Web Push Notification to the inviter
-          pushService.sendNotificationToUser(inviter.id, {
-            title: 'Nouveau contact ajouté !',
-            body: `${newUser.display_name || newUser.username} (@${newUser.username}) a rejoint vos contacts via votre lien d'invitation.`,
-            icon: '/img/notification-icon.png',
-            badge: '/img/notification-badge.png',
-            data: { url: `/?contact=${userId}`, contactId: userId }
-          }).catch(e => console.error('[-] Push error for invite register autoAccepted:', e));
+            // 4. Web Push Notification to the inviter
+            pushService.sendNotificationToUser(inviter.id, {
+              title: 'Nouveau contact ajouté !',
+              body: `${newUser.display_name || newUser.username} (@${newUser.username}) a rejoint vos contacts via votre lien d'invitation.`,
+              icon: '/img/logos_notif.png',
+              badge: '/img/badge-72.png',
+              data: { url: `/?contact=${userId}`, contactId: userId }
+            }).catch(e => console.error('[-] Push error for invite register autoAccepted:', e));
+          } else {
+            // Unverified/manual ?invite=username -> send standard contact request requiring inviter's approval
+            const result = await db.createContactRequest(userId, inviter.id);
+            io.to(`user_${inviter.id}`).emit('new_contact_request', {
+              requestId: result.requestId,
+              sender: {
+                id: newUser.id,
+                username: newUser.username,
+                displayName: newUser.display_name,
+                role: newUser.role
+              }
+            });
+            pushService.sendNotificationToUser(inviter.id, {
+              title: 'Nouvelle demande de contact',
+              body: `${newUser.display_name || newUser.username} (@${newUser.username}) souhaite vous ajouter à ses contacts.`,
+              icon: '/img/logos_notif.png',
+              badge: '/img/badge-72.png',
+              data: {
+                url: '/?openRequests=true',
+                openRequests: true,
+                type: 'contact_request',
+                senderId: newUser.id
+              }
+            }).catch(e => console.error('[-] Push error for unverified invite register request:', e));
+          }
         }
       } catch (inviteErr) {
         console.error('[-] Error linking invite on register:', inviteErr);
@@ -1179,7 +1233,8 @@ app.post('/api/auth/register', async (req, res) => {
         avatarUrl: newUser.avatar_url,
         avatar_url: newUser.avatar_url,
         role: newUser.role,
-        hasRecoveryPin: !!(recoveryPin && /^[0-9]{4,8}$/.test(String(recoveryPin).trim()))
+        hasRecoveryPin: !!(recoveryPin && /^[0-9]{4,8}$/.test(String(recoveryPin).trim())),
+        inviteCode: generateUserInviteCode(newUser)
       },
       token
     });
@@ -1568,12 +1623,14 @@ app.post('/api/contacts/requests/:id/reject', authenticateToken, async (req, res
 
 app.get('/api/contacts/invite-info/:username', authenticateToken, async (req, res) => {
   try {
-    const { username } = req.params;
-    const user = await db.getUserByExactUsername(username);
+    const rawParam = String(req.params.username || '').trim();
+    const cleanUsername = rawParam.replace(/^@+/, '').split('.ik_')[0].toLowerCase();
+    const user = await db.getUserByExactUsername(cleanUsername) || await db.getUserByUsername(cleanUsername);
     if (!user) {
       return res.status(404).json({ error: 'Utilisateur introuvable' });
     }
     const isContact = await db.areUsersContacts(req.user.id, user.id);
+    const { isVerified } = parseAndVerifyInviteInput(rawParam, user);
     res.json({
       user: {
         id: user.id,
@@ -1581,7 +1638,8 @@ app.get('/api/contacts/invite-info/:username', authenticateToken, async (req, re
         displayName: user.display_name,
         role: user.role
       },
-      isContact
+      isContact,
+      isVerifiedInvite: isVerified
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1617,7 +1675,8 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
     const { username } = req.body;
     if (!username) return res.status(400).json({ error: 'Nom d\'utilisateur requis' });
 
-    const cleanUsername = username.trim().replace(/^@/, '');
+    const rawInput = String(username).trim();
+    const cleanUsername = rawInput.replace(/^@+/, '').split('.ik_')[0].toLowerCase();
     const targetUser = await db.getUserByUsername(cleanUsername);
     if (!targetUser) return res.status(404).json({ error: 'Utilisateur introuvable' });
 
@@ -1631,15 +1690,53 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
     }
 
     const sender = await db.getUserById(req.user.id);
+    const { isVerified } = parseAndVerifyInviteInput(rawInput, targetUser);
 
-    // Direct mutual connection: targetUser shared their link, and req.user accepted it
+    if (!isVerified) {
+      // Unverified manual ?invite=username -> create a standard pending contact request
+      const result = await db.createContactRequest(req.user.id, targetUser.id);
+      if (result.autoAccepted) {
+        io.to(`user_${req.user.id}`).emit('contact_added', { contact: targetUser });
+        io.to(`user_${targetUser.id}`).emit('contact_added', { contact: sender });
+        io.to(`user_${req.user.id}`).emit('contact_request_accepted', { contact: targetUser, requestId: result.requestId });
+        io.to(`user_${targetUser.id}`).emit('contact_request_accepted', { contact: sender, requestId: result.requestId });
+        return res.json({ success: true, autoAccepted: true, contact: targetUser });
+      }
+
+      io.to(`user_${targetUser.id}`).emit('new_contact_request', {
+        requestId: result.requestId,
+        sender: {
+          id: sender.id,
+          username: sender.username,
+          displayName: sender.display_name,
+          role: sender.role
+        }
+      });
+
+      pushService.sendNotificationToUser(targetUser.id, {
+        title: 'Nouvelle demande de contact',
+        body: `${sender.display_name || sender.username} (@${sender.username}) souhaite vous ajouter à ses contacts.`,
+        icon: '/img/logos_notif.png',
+        badge: '/img/badge-72.png',
+        data: {
+          url: '/?openRequests=true',
+          openRequests: true,
+          type: 'contact_request',
+          senderId: sender.id
+        }
+      }).catch(e => console.error('[-] Push error for contact request:', e));
+
+      return res.json({ success: true, autoAccepted: false, requestId: result.requestId });
+    }
+
+    // Direct mutual connection: targetUser shared their signed invite link, and req.user accepted it
     await db.addContact(req.user.id, targetUser.id);
 
     const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
     await db.run(
       `INSERT INTO contact_requests (id, sender_id, receiver_id, status, created_at) VALUES (?, ?, ?, 'accepted', ?)`,
       [reqId, targetUser.id, req.user.id, new Date().toISOString()]
-    ).catch(() => {});
+    ).catch(() => { });
 
     io.to(`user_${req.user.id}`).emit('contact_added', { contact: targetUser });
     io.to(`user_${targetUser.id}`).emit('contact_added', { contact: sender });
@@ -1649,8 +1746,8 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
     pushService.sendNotificationToUser(targetUser.id, {
       title: 'Nouveau contact ajouté !',
       body: `${sender.display_name || sender.username} (@${sender.username}) a rejoint vos contacts via votre lien d'invitation.`,
-      icon: '/img/notification-icon.png',
-      badge: '/img/notification-badge.png',
+      icon: '/img/logos_notif.png',
+      badge: '/img/badge-72.png',
       data: { url: `/?contact=${req.user.id}`, contactId: req.user.id }
     }).catch(e => console.error('[-] Push error for auto-accepted invite:', e));
 
