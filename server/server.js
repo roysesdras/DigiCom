@@ -338,7 +338,7 @@ app.use((req, res, next) => {
   // 7. Content Security Policy (Hardened against script injection and exfiltration)
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https://meet.digiroys.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.com https://chat.digiroys.com https://meet.digiroys.com wss://meet.digiroys.com stun: turn: turns: chat.digiroys.com:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.com; object-src 'none';"
+    "default-src 'self' https://meet.digiroys.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.com https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.com https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.com https://chat.digiroys.com https://meet.digiroys.com wss://meet.digiroys.com https://cloudflareinsights.com stun: turn: turns: chat.digiroys.com:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.com; object-src 'none';"
   );
   next();
 });
