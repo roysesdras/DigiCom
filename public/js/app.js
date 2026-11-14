@@ -4614,7 +4614,18 @@ function setupEventListeners() {
           if (card) card.setAttribute('onclick', `openLightbox('${escapeHtml(uploaded.url)}', '${escapeHtml(uploaded.fileName || file.name)}')`);
         } else if (fileType === 'video') {
           const vid = rowEl.querySelector('.chat-video-card video');
-          if (vid) vid.src = uploaded.url;
+          if (vid) vid.src = uploaded.url.includes('#') ? uploaded.url : `${uploaded.url}#t=0.1`;
+          const vCard = rowEl.querySelector('.chat-video-card');
+          if (vCard) {
+            vCard.dataset.url = uploaded.url;
+            vCard.setAttribute('onclick', `window.openVideoLightbox && window.openVideoLightbox('${escapeHtml(uploaded.url).replace(/'/g, "\\'")}', '${escapeHtml(uploaded.fileName || file.name).replace(/'/g, "\\'")}', event)`);
+            if (!vCard.querySelector('.native-video-play-overlay')) {
+              const overlay = document.createElement('div');
+              overlay.className = 'native-video-play-overlay';
+              overlay.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>`;
+              vCard.appendChild(overlay);
+            }
+          }
         } else if (fileType === 'file') {
           const a = rowEl.querySelector('.chat-file-card');
           if (a) {
@@ -4725,17 +4736,29 @@ function setupEventListeners() {
     if (btnCloseLightbox) {
       btnCloseLightbox.addEventListener('click', (e) => {
         e.stopPropagation();
-        lightbox.style.display = 'none';
+        if (typeof window.closeLightbox === 'function') {
+          window.closeLightbox();
+        } else {
+          lightbox.style.display = 'none';
+        }
       });
     }
     lightbox.addEventListener('click', (e) => {
       if (e.target === lightbox || e.target.classList.contains('lightbox-container') || e.target.classList.contains('lightbox-backdrop')) {
-        lightbox.style.display = 'none';
+        if (typeof window.closeLightbox === 'function') {
+          window.closeLightbox();
+        } else {
+          lightbox.style.display = 'none';
+        }
       }
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && lightbox.style.display !== 'none') {
-        lightbox.style.display = 'none';
+        if (typeof window.closeLightbox === 'function') {
+          window.closeLightbox();
+        } else {
+          lightbox.style.display = 'none';
+        }
       }
     });
   }
@@ -10283,14 +10306,29 @@ function createMessageRowElement(msg, isSos = false) {
     const fn = escapeHtml(parsedContent.fileName || 'Video');
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
+    const thumbVidUrl = escapedUrl.includes('#') ? escapedUrl : `${escapedUrl}#t=0.1`;
     const isUploading = Boolean(msg.status === 'uploading');
+    const safeUrlJs = escapedUrl.replace(/'/g, "\\'");
+    const safeFnJs = fn.replace(/'/g, "\\'");
     bodyHtml = `
-      <div class="chat-video-card" style="position: relative;">
-        <video src="${escapedUrl}" controls preload="metadata" playsinline class="chat-video-player"></video>
+      <div class="chat-video-card" data-url="${escapedUrl}" data-fn="${fn}" style="position: relative; cursor: pointer;" onclick="window.openVideoLightbox && window.openVideoLightbox('${safeUrlJs}', '${safeFnJs}', event)">
+        <video src="${thumbVidUrl}" muted preload="metadata" playsinline webkit-playsinline disablepictureinpicture class="chat-video-player" onloadedmetadata="try{if(this.currentTime===0)this.currentTime=0.1; var d=this.duration; if(isFinite(d)&&d>0){var b=this.parentElement.querySelector('.video-duration-text'); if(b && typeof formatDuration==='function') b.textContent=formatDuration(d);}}catch(e){}"></video>
         ${isUploading ? `
         <div class="optimistic-upload-spinner" title="Envoi en cours...">
           <div class="spinner-ring-wa"></div>
-        </div>` : ''}
+        </div>` : `
+        <div class="native-video-play-overlay" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="7 4 20 12 7 20 7 4"></polygon>
+          </svg>
+        </div>`}
+        <div class="video-duration-pill" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="23 7 16 12 23 17 23 7"></polygon>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <span class="video-duration-text">Vidéo</span>
+        </div>
         ${!isMe && !isUploading ? `
         <a href="${escapedUrl}" download="${fn}" class="media-download-overlay" onclick="handleMediaDownload(event, this);" title="Télécharger la vidéo">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -10345,7 +10383,7 @@ function createMessageRowElement(msg, isSos = false) {
         <audio id="${audioId}" src="${escapedUrl}" data-duration="${audioDur}" preload="metadata" playsinline webkit-playsinline
           onloadedmetadata="var d = (isFinite(this.duration) && this.duration > 0) ? this.duration : parseFloat(this.dataset.duration || 0); if(d > 0){ var el=document.getElementById('time_${audioId}'); if(el) el.textContent = '0:00 / ' + formatDuration(d); }"
           ontimeupdate="updateAudioProgress('${audioId}')"
-          onended="resetAudioPlayback('${audioId}')">
+          onended="resetAudioPlayback('${audioId}', true)">
           <source src="${escapedUrl}" type="${escapedUrl.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm'}">
         </audio>
 
@@ -11286,6 +11324,36 @@ function createMessageRowElement(msg, isSos = false) {
     }
   };
 
+  function syncNativeMediaSession(mediaEl, title, artist) {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: title || 'Média DigiCom',
+        artist: artist || 'DigiCom',
+        album: 'Messagerie Souveraine DigiCom',
+        artwork: [
+          { src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' }
+        ]
+      });
+      navigator.mediaSession.setActionHandler('play', () => {
+        try { mediaEl.play(); } catch (e) { }
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        try { mediaEl.pause(); } catch (e) { }
+      });
+      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+        const skipTime = details.seekOffset || 5;
+        try { mediaEl.currentTime = Math.max(mediaEl.currentTime - skipTime, 0); } catch (e) { }
+      });
+      navigator.mediaSession.setActionHandler('seekforward', (details) => {
+        const skipTime = details.seekOffset || 5;
+        const d = (isFinite(mediaEl.duration) && mediaEl.duration > 0) ? mediaEl.duration : 9999;
+        try { mediaEl.currentTime = Math.min(mediaEl.currentTime + skipTime, d); } catch (e) { }
+      });
+    } catch (e) { }
+  }
+
   window.toggleAudioPlay = async function (audioId) {
     const audio = document.getElementById(audioId);
     const playIcon = document.getElementById('icon_play_' + audioId);
@@ -11298,6 +11366,12 @@ function createMessageRowElement(msg, isSos = false) {
       const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
       if (audio.ended || (dur > 0 && audio.currentTime >= dur - 0.1)) {
         try { audio.currentTime = 0; } catch (e) { }
+      }
+
+      // Pause any playing video in Lightbox
+      const lbVid = document.getElementById('lightbox-video');
+      if (lbVid && !lbVid.paused) {
+        try { lbVid.pause(); } catch (e) { }
       }
 
       // Pause any other playing audios and reset their icons
@@ -11313,6 +11387,9 @@ function createMessageRowElement(msg, isSos = false) {
         }
       });
 
+      const activePartnerName = (state.activeContact && (state.activeContact.display_name || state.activeContact.username)) ||
+        (state.activeSalon && state.activeSalon.name) || 'DigiCom';
+
       try {
         if (audio.error || !audio.currentSrc || (typeof HTMLMediaElement !== 'undefined' && audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE)) {
           audio.load();
@@ -11320,6 +11397,7 @@ function createMessageRowElement(msg, isSos = false) {
         await audio.play();
         if (playIcon) playIcon.style.display = 'none';
         if (pauseIcon) pauseIcon.style.display = 'block';
+        syncNativeMediaSession(audio, 'Note vocale', activePartnerName);
 
         // Start high-frequency smooth progress update
         clearInterval(audio._progressInterval);
@@ -11351,6 +11429,7 @@ function createMessageRowElement(msg, isSos = false) {
               await audio.play();
               if (playIcon) playIcon.style.display = 'none';
               if (pauseIcon) pauseIcon.style.display = 'block';
+              syncNativeMediaSession(audio, 'Note vocale', activePartnerName);
 
               clearInterval(audio._progressInterval);
               audio._progressInterval = setInterval(() => {
@@ -11416,7 +11495,7 @@ function createMessageRowElement(msg, isSos = false) {
     }
   };
 
-  window.resetAudioPlayback = function (audioId) {
+  window.resetAudioPlayback = function (audioId, autoAdvance = false) {
     const audio = document.getElementById(audioId);
     const playIcon = document.getElementById('icon_play_' + audioId);
     const pauseIcon = document.getElementById('icon_pause_' + audioId);
@@ -11449,6 +11528,23 @@ function createMessageRowElement(msg, isSos = false) {
       const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 0);
       if (dur > 0) {
         timeEl.textContent = `0:00 / ${formatDuration(dur)}`;
+      }
+    }
+
+    // Native WhatsApp/Telegram style sequential voice-note auto-advance
+    if (autoAdvance && audio) {
+      const feed = document.getElementById('messages-feed');
+      if (feed) {
+        const allVoiceAudios = Array.from(feed.querySelectorAll('.chat-voice-note audio'));
+        const curIdx = allVoiceAudios.indexOf(audio);
+        if (curIdx !== -1 && curIdx + 1 < allVoiceAudios.length) {
+          const nextAudio = allVoiceAudios[curIdx + 1];
+          if (nextAudio && nextAudio.id) {
+            setTimeout(() => {
+              window.toggleAudioPlay(nextAudio.id);
+            }, 250);
+          }
+        }
       }
     }
   };
@@ -11535,14 +11631,34 @@ function createMessageRowElement(msg, isSos = false) {
     updateAudioProgress(audioId);
   };
 
+  window.closeLightbox = function () {
+    const lightbox = document.getElementById('image-lightbox');
+    const vidWrapper = document.getElementById('lightbox-video-wrapper');
+    const vid = document.getElementById('lightbox-video');
+    if (vid) {
+      try { vid.pause(); } catch (e) { }
+      vid.removeAttribute('src');
+      try { vid.load(); } catch (e) { }
+    }
+    if (vidWrapper) vidWrapper.style.display = 'none';
+    if (lightbox) lightbox.style.display = 'none';
+  };
+
   window.openLightbox = function (url, fileName = '') {
     if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       return;
     }
     const lightbox = document.getElementById('image-lightbox');
     const img = document.getElementById('lightbox-img');
+    const vidWrapper = document.getElementById('lightbox-video-wrapper');
+    const vid = document.getElementById('lightbox-video');
     const downloadBtn = document.getElementById('btn-download-lightbox');
+    if (vid) {
+      try { vid.pause(); } catch (e) { }
+    }
+    if (vidWrapper) vidWrapper.style.display = 'none';
     if (lightbox && img) {
+      img.style.display = 'block';
       img.src = url;
       if (downloadBtn) {
         downloadBtn.href = url;
@@ -11550,6 +11666,197 @@ function createMessageRowElement(msg, isSos = false) {
       }
       lightbox.style.display = 'flex';
     }
+  };
+
+  window.openVideoLightbox = function (url, fileName = '', event = null) {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+      return;
+    }
+    const cleanUrl = String(url || '').replace(/#t=[0-9.]+$/, '');
+    if (!cleanUrl) return;
+
+    // Pause any playing chat voice notes
+    document.querySelectorAll('audio').forEach(a => {
+      if (!a.paused) {
+        try { a.pause(); } catch (e) { }
+        clearInterval(a._progressInterval);
+        const otherPlay = document.getElementById('icon_play_' + a.id);
+        const otherPause = document.getElementById('icon_pause_' + a.id);
+        if (otherPlay) otherPlay.style.display = 'block';
+        if (otherPause) otherPause.style.display = 'none';
+      }
+    });
+
+    const lightbox = document.getElementById('image-lightbox');
+    const img = document.getElementById('lightbox-img');
+    const vidWrapper = document.getElementById('lightbox-video-wrapper');
+    const vid = document.getElementById('lightbox-video');
+    const audioPlaceholder = document.getElementById('lightbox-audio-placeholder');
+    const audioTitle = document.getElementById('lightbox-audio-title');
+    const downloadBtn = document.getElementById('btn-download-lightbox');
+    const playIcon = document.getElementById('lb-vid-icon-play');
+    const pauseIcon = document.getElementById('lb-vid-icon-pause');
+    const centerPlay = document.getElementById('lightbox-video-center-play');
+    const curTimeEl = document.getElementById('lb-vid-cur-time');
+    const durTimeEl = document.getElementById('lb-vid-dur-time');
+    const slider = document.getElementById('lb-vid-seek-slider');
+    const speedBtn = document.getElementById('lb-vid-speed-btn');
+    const unmutedIcon = document.getElementById('lb-vid-icon-unmuted');
+    const mutedIcon = document.getElementById('lb-vid-icon-muted');
+    const fsBtn = document.getElementById('lb-vid-fs-btn');
+
+    if (!lightbox || !vidWrapper || !vid) return;
+
+    if (img) img.style.display = 'none';
+    vidWrapper.style.display = 'flex';
+
+    const isAudioOnly = /\.(mp3|wav|ogg|m4a|weba|aac)(\?|#|$)/i.test(cleanUrl) || cleanUrl.includes('_voice_');
+    if (audioPlaceholder) {
+      audioPlaceholder.style.display = isAudioOnly ? 'flex' : 'none';
+    }
+    if (audioTitle && isAudioOnly) {
+      audioTitle.textContent = fileName || 'Note vocale / Audio';
+    }
+    vid.style.display = isAudioOnly ? 'none' : 'block';
+    if (fsBtn) fsBtn.style.display = isAudioOnly ? 'none' : 'inline-flex';
+
+    if (downloadBtn) {
+      downloadBtn.href = cleanUrl;
+      downloadBtn.download = fileName || (isAudioOnly ? 'audio_' : 'video_') + Date.now();
+    }
+
+    // Reset controls UI
+    if (curTimeEl) curTimeEl.textContent = '0:00';
+    if (durTimeEl) durTimeEl.textContent = '0:00';
+    if (slider) {
+      slider.value = '0';
+      slider.style.setProperty('--seek-pct', '0%');
+    }
+    if (speedBtn) speedBtn.textContent = '1x';
+    vid.playbackRate = 1.0;
+    vid.muted = false;
+    if (unmutedIcon) unmutedIcon.style.display = 'block';
+    if (mutedIcon) mutedIcon.style.display = 'none';
+    if (centerPlay) centerPlay.style.display = 'none';
+
+    if (!vid._listenersAttached) {
+      vid._listenersAttached = true;
+
+      const updateSliderUI = () => {
+        const d = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : 0;
+        const c = vid.currentTime || 0;
+        if (curTimeEl) curTimeEl.textContent = formatDuration(c);
+        if (durTimeEl && d > 0) durTimeEl.textContent = formatDuration(d);
+        if (slider && !slider._isDragging && d > 0) {
+          const val = Math.round((c / d) * 1000);
+          slider.value = String(val);
+          slider.style.setProperty('--seek-pct', `${(val / 10).toFixed(1)}%`);
+        }
+      };
+
+      vid.addEventListener('loadedmetadata', updateSliderUI);
+      vid.addEventListener('timeupdate', updateSliderUI);
+      vid.addEventListener('play', () => {
+        if (playIcon) playIcon.style.display = 'none';
+        if (pauseIcon) pauseIcon.style.display = 'block';
+        if (centerPlay) centerPlay.style.display = 'none';
+      });
+      vid.addEventListener('pause', () => {
+        if (playIcon) playIcon.style.display = 'block';
+        if (pauseIcon) pauseIcon.style.display = 'none';
+        if (centerPlay) centerPlay.style.display = 'flex';
+      });
+      vid.addEventListener('ended', () => {
+        if (playIcon) playIcon.style.display = 'block';
+        if (pauseIcon) pauseIcon.style.display = 'none';
+        if (centerPlay) centerPlay.style.display = 'flex';
+      });
+
+      if (slider) {
+        slider.addEventListener('input', () => {
+          slider._isDragging = true;
+          const pct = parseFloat(slider.value) / 1000;
+          slider.style.setProperty('--seek-pct', `${(pct * 100).toFixed(1)}%`);
+          const d = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : 0;
+          if (d > 0) {
+            vid.currentTime = pct * d;
+            if (curTimeEl) curTimeEl.textContent = formatDuration(vid.currentTime);
+          }
+        });
+        slider.addEventListener('change', () => {
+          slider._isDragging = false;
+        });
+      }
+    }
+
+    vid.src = cleanUrl;
+    lightbox.style.display = 'flex';
+
+    const partnerName = (state.activeContact && (state.activeContact.display_name || state.activeContact.username)) ||
+      (state.activeSalon && state.activeSalon.name) || 'DigiCom';
+
+    vid.play().then(() => {
+      syncNativeMediaSession(vid, fileName || (isAudioOnly ? 'Audio' : 'Vidéo'), partnerName);
+    }).catch(() => {
+      if (playIcon) playIcon.style.display = 'block';
+      if (pauseIcon) pauseIcon.style.display = 'none';
+      if (centerPlay) centerPlay.style.display = 'flex';
+    });
+  };
+
+  window.toggleLightboxVideoPlay = function (event) {
+    if (event) event.stopPropagation();
+    const vid = document.getElementById('lightbox-video');
+    if (!vid) return;
+    if (vid.paused || vid.ended) {
+      if (vid.ended) {
+        try { vid.currentTime = 0; } catch (e) { }
+      }
+      vid.play().catch(() => { });
+    } else {
+      vid.pause();
+    }
+  };
+
+  window.toggleLightboxVideoMute = function (event) {
+    if (event) event.stopPropagation();
+    const vid = document.getElementById('lightbox-video');
+    const unmutedIcon = document.getElementById('lb-vid-icon-unmuted');
+    const mutedIcon = document.getElementById('lb-vid-icon-muted');
+    if (!vid) return;
+    vid.muted = !vid.muted;
+    if (unmutedIcon) unmutedIcon.style.display = vid.muted ? 'none' : 'block';
+    if (mutedIcon) mutedIcon.style.display = vid.muted ? 'block' : 'none';
+  };
+
+  window.cycleLightboxVideoSpeed = function (event) {
+    if (event) event.stopPropagation();
+    const vid = document.getElementById('lightbox-video');
+    const speedBtn = document.getElementById('lb-vid-speed-btn');
+    if (!vid || !speedBtn) return;
+    let nextRate = 1.0;
+    if (vid.playbackRate === 1.0) nextRate = 1.5;
+    else if (vid.playbackRate === 1.5) nextRate = 2.0;
+    else nextRate = 1.0;
+    vid.playbackRate = nextRate;
+    speedBtn.textContent = `${nextRate}x`;
+  };
+
+  window.toggleLightboxVideoFullscreen = function (event) {
+    if (event) event.stopPropagation();
+    const stage = document.getElementById('lightbox-video-wrapper') || document.getElementById('lightbox-video');
+    if (!stage) return;
+    try {
+      if (!document.fullscreenElement) {
+        if (stage.requestFullscreen) stage.requestFullscreen();
+        else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    } catch (e) { }
   };
 
   async function sendMessage(contentPayload) {
@@ -16749,7 +17056,9 @@ function createMessageRowElement(msg, isSos = false) {
     const safeNameEsc = escapeHtml(displayName).replace(/'/g, "\\'");
     const cardClickAction = isImg
       ? `if(typeof openLightbox==='function'){openLightbox('${safeUrlEsc}','${safeNameEsc}');}else{window.open('${safeUrlEsc}','_blank');}`
-      : `window.open('${safeUrlEsc}', '_blank')`;
+      : (isVideo || isAudio)
+        ? `if(typeof openVideoLightbox==='function'){openVideoLightbox('${safeUrlEsc}','${safeNameEsc}',event);}else{window.open('${safeUrlEsc}','_blank');}`
+        : `window.open('${safeUrlEsc}', '_blank')`;
     const vidThumbUrl = safeUrlEsc.includes('#') ? safeUrlEsc : `${safeUrlEsc}#t=0.1`;
 
     return `

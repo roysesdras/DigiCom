@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1510" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1510">
+    <link rel="preload" href="/css/style.min.css?v=1512" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1512">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -1344,11 +1344,11 @@
       </div>
     </div>
 
-    <!-- MODAL: Image Lightbox Preview -->
+    <!-- MODAL: Image & Video Lightbox Preview (Native Android Style) -->
     <div class="lightbox-backdrop" id="image-lightbox" style="display: none;">
       <div class="lightbox-container">
         <div class="lightbox-header-actions">
-          <a id="btn-download-lightbox" href="#" download class="btn-lightbox-download" title="Télécharger l'image"
+          <a id="btn-download-lightbox" href="#" download class="btn-lightbox-download" title="Télécharger"
             target="_blank" rel="noopener">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round">
@@ -1368,6 +1368,67 @@
         </div>
         <img id="lightbox-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"
           alt="Aperçu image">
+
+        <!-- Custom Native Android Video / Audio Player inside Lightbox (Zero Chrome Browser Controls) -->
+        <div class="lightbox-video-wrapper" id="lightbox-video-wrapper" style="display: none;">
+          <div class="lightbox-video-stage" id="lightbox-video-stage" onclick="window.toggleLightboxVideoPlay && window.toggleLightboxVideoPlay(event)">
+            <video id="lightbox-video" playsinline webkit-playsinline preload="auto" disablepictureinpicture controlslist="nodownload noplaybackrate"></video>
+            <div class="lightbox-audio-placeholder" id="lightbox-audio-placeholder" style="display: none;">
+              <div class="lightbox-audio-disc">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="23"></line>
+                  <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+              </div>
+              <div class="lightbox-audio-title" id="lightbox-audio-title">Audio</div>
+            </div>
+            <div class="lightbox-video-center-play" id="lightbox-video-center-play" style="display: none;">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 3 20 12 6 21 6 3"></polygon>
+              </svg>
+            </div>
+          </div>
+
+          <div class="native-video-controls" onclick="event.stopPropagation()">
+            <button type="button" class="nv-btn" id="lb-vid-play-btn" onclick="window.toggleLightboxVideoPlay && window.toggleLightboxVideoPlay(event)" aria-label="Lire / Pause">
+              <svg id="lb-vid-icon-play" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <svg id="lb-vid-icon-pause" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+              </svg>
+            </button>
+
+            <span class="nv-time" id="lb-vid-cur-time">0:00</span>
+
+            <input type="range" class="nv-seek-slider" id="lb-vid-seek-slider" min="0" max="1000" value="0" step="1" aria-label="Progression">
+
+            <span class="nv-time" id="lb-vid-dur-time">0:00</span>
+
+            <button type="button" class="nv-speed-btn" id="lb-vid-speed-btn" onclick="window.cycleLightboxVideoSpeed && window.cycleLightboxVideoSpeed(event)" title="Vitesse de lecture">1x</button>
+
+            <button type="button" class="nv-btn" id="lb-vid-mute-btn" onclick="window.toggleLightboxVideoMute && window.toggleLightboxVideoMute(event)" aria-label="Son">
+              <svg id="lb-vid-icon-unmuted" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+              <svg id="lb-vid-icon-muted" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+
+            <button type="button" class="nv-btn" id="lb-vid-fs-btn" onclick="window.toggleLightboxVideoFullscreen && window.toggleLightboxVideoFullscreen(event)" aria-label="Plein écran">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -3892,10 +3953,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1510" defer></script>
-    <script src="/js/idb-store.min.js?v=1510" defer></script>
-    <script src="/js/push-client.min.js?v=1510" defer></script>
-    <script src="/js/app.min.js?v=1510" defer></script>
+    <script src="/socket.io/socket.io.js?v=1512" defer></script>
+    <script src="/js/idb-store.min.js?v=1512" defer></script>
+    <script src="/js/push-client.min.js?v=1512" defer></script>
+    <script src="/js/app.min.js?v=1512" defer></script>
   </body>
 
 </html>
