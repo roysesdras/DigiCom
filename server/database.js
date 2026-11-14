@@ -1770,13 +1770,20 @@ async function getAllUsersForAdmin() {
 }
 
 async function getAdminMetrics() {
+  const isPg = Boolean(pgPool);
+  const todayCondition = isPg
+    ? `timestamp >= CURRENT_DATE`
+    : `datetime(timestamp) >= datetime('now', 'start of day')`;
+
+  const parseCount = (row) => (row && row.total != null ? (parseInt(row.total, 10) || 0) : 0);
+
   const userCount = await get(`SELECT COUNT(*) as total FROM users WHERE COALESCE(is_banned, 0) = 0`);
   const bannedCount = await get(`SELECT COUNT(*) as total FROM users WHERE is_banned = 1`);
   const salonCount = await get(`SELECT COUNT(*) as total FROM salons WHERE id NOT LIKE 'test_salon_%'`);
   const totalSalonsRaw = await get(`SELECT COUNT(*) as total FROM salons`);
   
   const msgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE (deleted_scope IS NULL OR deleted_scope != 'all')`);
-  const todayMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE (deleted_scope IS NULL OR deleted_scope != 'all') AND datetime(timestamp) >= datetime('now', 'start of day')`);
+  const todayMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE (deleted_scope IS NULL OR deleted_scope != 'all') AND ${todayCondition}`);
   
   const directMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE channel_type IN ('direct', 'private') AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
   const salonMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE channel_type = 'salon' AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
@@ -1785,16 +1792,16 @@ async function getAdminMetrics() {
   const sosTicketsCount = await get(`SELECT COUNT(DISTINCT CASE WHEN sender_id = 'admin' OR sender_id LIKE 'admin_%' THEN receiver_id ELSE sender_id END) as total FROM messages WHERE channel_type = 'support' AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
 
   return {
-    total_users: userCount ? userCount.total : 0,
-    banned_users: bannedCount ? bannedCount.total : 0,
-    total_salons: salonCount ? salonCount.total : 0,
-    total_salons_raw: totalSalonsRaw ? totalSalonsRaw.total : 0,
-    total_messages: msgCount ? msgCount.total : 0,
-    today_messages: todayMsgCount ? todayMsgCount.total : 0,
-    direct_messages: directMsgCount ? directMsgCount.total : 0,
-    salon_messages: salonMsgCount ? salonMsgCount.total : 0,
-    support_messages: supportMsgCount ? supportMsgCount.total : 0,
-    sos_tickets_count: sosTicketsCount ? sosTicketsCount.total : 0
+    total_users: parseCount(userCount),
+    banned_users: parseCount(bannedCount),
+    total_salons: parseCount(salonCount),
+    total_salons_raw: parseCount(totalSalonsRaw),
+    total_messages: parseCount(msgCount),
+    today_messages: parseCount(todayMsgCount),
+    direct_messages: parseCount(directMsgCount),
+    salon_messages: parseCount(salonMsgCount),
+    support_messages: parseCount(supportMsgCount),
+    sos_tickets_count: parseCount(sosTicketsCount)
   };
 }
 
@@ -2127,9 +2134,9 @@ async function getDirectFiles(user1Id, user2Id) {
       const mime = String(parsed.fileType || parsed.mimeType || '').toLowerCase();
 
       if (typeof url === 'string') {
-        if (mime.startsWith('image/') || url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i)) mediaType = 'image';
+        if (mediaType === 'audio' || mediaType === 'voice' || mime.startsWith('audio/') || url.includes('_voice_') || url.match(/\.(mp3|wav|ogg|m4a|weba|aac)$/i)) mediaType = 'audio';
+        else if (mime.startsWith('image/') || url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i)) mediaType = 'image';
         else if (mime.startsWith('video/') || url.match(/\.(mp4|webm|mov|mkv)$/i)) mediaType = 'video';
-        else if (mime.startsWith('audio/') || url.match(/\.(mp3|wav|ogg|m4a|weba)$/i) || mediaType === 'audio') mediaType = 'audio';
         else mediaType = 'file';
       }
 

@@ -4603,6 +4603,7 @@ function setupEventListeners() {
       if (rowEl) {
         rowEl.id = realMsgId;
         rowEl.dataset.msgId = realMsgId;
+        rowEl._msgContent = finalContent;
         const spinner = rowEl.querySelector('.optimistic-upload-spinner');
         if (spinner) spinner.remove();
 
@@ -8641,11 +8642,8 @@ function selectContact(contact) {
       avatarEl.textContent = initial;
     }
     avatarEl.style.cursor = 'pointer';
-    avatarEl.title = 'Voir la photo de profil';
-    avatarEl.onclick = (e) => {
-      e.stopPropagation();
-      window.openAvatarPreviewDialog(contact.display_name || contact.username, avUrl || '', initial, 'contact', contact.id, e);
-    };
+    avatarEl.removeAttribute('title');
+    avatarEl.onclick = null;
   }
   const nameEl = document.getElementById('active-contact-name');
   if (nameEl) {
@@ -8655,6 +8653,11 @@ function selectContact(contact) {
   if (statusEl) {
     statusEl.textContent = '';
     statusEl.style.display = 'none';
+  }
+  const headerInfo = document.getElementById('active-contact-info');
+  if (headerInfo) {
+    headerInfo.title = 'Cliquez pour voir les médias et documents partagés';
+    headerInfo.style.cursor = 'pointer';
   }
   updateActiveContactStatus();
 
@@ -8956,24 +8959,43 @@ window.startReply = function (msgId, senderName, content) {
     previewText = String(content || '');
   }
 
-  // If no mediaUrl directly in parsed, try to look up in DOM message row
+  // If no mediaUrl directly in parsed (or if it is an expired optimistic blob URL), try to look up in active state or DOM message row
   if (msgId) {
+    if (!mediaUrl || mediaUrl.startsWith('blob:')) {
+      const activeList = (state.activeContact ? state.directMessages[state.activeContact.id] : state.activeSalon ? state.salonMessages[state.activeSalon.id] : []) || [];
+      const found = activeList.find(m => m.id === msgId);
+      if (found && found.content) {
+        let fContent = typeof found.content === 'object' ? found.content : null;
+        if (!fContent && typeof found.content === 'string') {
+          try { fContent = JSON.parse(found.content); } catch (e) { }
+        }
+        if (fContent && fContent.url && !String(fContent.url).startsWith('blob:')) {
+          mediaUrl = fContent.url;
+          if (fContent.type && contentType === 'text') contentType = fContent.type;
+        }
+      }
+    }
     const row = document.getElementById(msgId) || document.querySelector(`[data-msg-id="${msgId}"]`);
     if (row) {
-      if (!mediaUrl) {
+      if (!mediaUrl || mediaUrl.startsWith('blob:')) {
         const img = row.querySelector('.chat-image-card img');
         if (img && img.src) {
-          mediaUrl = img.src;
+          mediaUrl = img.getAttribute('src') || img.src;
           if (contentType === 'text') contentType = 'image';
         }
+        const stickerImg = row.querySelector('.chat-sticker-card img');
+        if (stickerImg && stickerImg.src) {
+          mediaUrl = stickerImg.getAttribute('src') || stickerImg.src;
+          if (contentType === 'text') contentType = 'sticker';
+        }
         const vid = row.querySelector('.chat-video-card video');
-        if (vid && vid.src) {
-          mediaUrl = vid.src;
+        if (vid && (vid.src || vid.currentSrc)) {
+          mediaUrl = vid.getAttribute('src') || vid.currentSrc || vid.src;
           if (contentType === 'text') contentType = 'video';
         }
         const linkImg = row.querySelector('.link-preview-image');
         if (linkImg && linkImg.src) {
-          mediaUrl = linkImg.src;
+          mediaUrl = linkImg.getAttribute('src') || linkImg.src;
           if (contentType === 'text') contentType = 'link';
         }
       }
@@ -9010,13 +9032,52 @@ window.startReply = function (msgId, senderName, content) {
   const replySender = document.getElementById('reply-sender-name');
   const replyText = document.getElementById('reply-text-preview');
   const replyThumbWrapper = document.getElementById('reply-thumb-wrapper');
-  const replyThumbImg = document.getElementById('reply-thumb-img');
+
+  const renderReplyBarThumb = (type, rawUrl) => {
+    if (!replyThumbWrapper) return;
+    const safeUrl = sanitizeMediaUrl(rawUrl);
+    const isVid = type === 'video' || (safeUrl && /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(safeUrl));
+    if (safeUrl && isVid) {
+      const vidSrc = escapeHtml(safeUrl.includes('#') ? safeUrl : `${safeUrl}#t=0.1`);
+      replyThumbWrapper.innerHTML = `
+        <video src="${vidSrc}" muted playsinline preload="metadata" onloadedmetadata="try{if(this.currentTime===0)this.currentTime=0.1;}catch(e){}" onerror="this.style.display='none'"></video>
+        <div class="quoted-video-play-badge">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+        </div>
+      `;
+      replyThumbWrapper.style.display = 'flex';
+    } else if (safeUrl && (type === 'image' || type === 'sticker' || type === 'link')) {
+      replyThumbWrapper.innerHTML = `<img id="reply-thumb-img" src="${escapeHtml(safeUrl)}" alt="" onerror="this.parentElement.style.display='none'">`;
+      replyThumbWrapper.style.display = 'flex';
+    } else if (type === 'file') {
+      replyThumbWrapper.innerHTML = `
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+        </svg>
+      `;
+      replyThumbWrapper.style.display = 'flex';
+    } else if (type === 'audio') {
+      replyThumbWrapper.innerHTML = `
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+          <line x1="12" y1="19" x2="12" y2="23"></line>
+          <line x1="8" y1="23" x2="16" y2="23"></line>
+        </svg>
+      `;
+      replyThumbWrapper.style.display = 'flex';
+    } else {
+      replyThumbWrapper.style.display = 'none';
+      replyThumbWrapper.innerHTML = `<img id="reply-thumb-img" src="" alt="">`;
+    }
+  };
 
   if (replyBar && replySender && replyText) {
     replySender.textContent = `Répondre à ${state.replyingTo.senderName}`;
 
     let iconSvg = '';
-    if (contentType === 'image') {
+    if (contentType === 'image' || contentType === 'sticker') {
       iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
     } else if (contentType === 'video') {
       iconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
@@ -9030,15 +9091,7 @@ window.startReply = function (msgId, senderName, content) {
 
     replyText.innerHTML = `${iconSvg}<span>${escapeHtml(state.replyingTo.previewText)}</span>`;
 
-    if (replyThumbWrapper && replyThumbImg) {
-      if (mediaUrl && (contentType === 'image' || contentType === 'video' || contentType === 'link')) {
-        replyThumbImg.src = mediaUrl;
-        replyThumbWrapper.style.display = 'flex';
-      } else {
-        replyThumbWrapper.style.display = 'none';
-        replyThumbImg.src = '';
-      }
-    }
+    renderReplyBarThumb(contentType, mediaUrl);
 
     // Dynamic resolution if preview is cached in Promise
     const targetRow = msgId ? (document.getElementById(msgId) || document.querySelector(`[data-msg-id="${msgId}"]`)) : null;
@@ -9051,10 +9104,7 @@ window.startReply = function (msgId, senderName, content) {
           if (cData.image && !state.replyingTo.mediaUrl) {
             state.replyingTo.mediaUrl = cData.image;
             state.replyingTo.type = 'link';
-            if (replyThumbWrapper && replyThumbImg) {
-              replyThumbImg.src = cData.image;
-              replyThumbWrapper.style.display = 'flex';
-            }
+            renderReplyBarThumb('link', cData.image);
             updated = true;
           }
           if (cData.title && (!state.replyingTo.previewText || state.replyingTo.previewText.startsWith('http'))) {
@@ -9088,9 +9138,10 @@ window.cancelReply = function () {
   const replyBar = document.getElementById('chat-reply-bar');
   if (replyBar) replyBar.style.display = 'none';
   const replyThumbWrapper = document.getElementById('reply-thumb-wrapper');
-  const replyThumbImg = document.getElementById('reply-thumb-img');
-  if (replyThumbWrapper) replyThumbWrapper.style.display = 'none';
-  if (replyThumbImg) replyThumbImg.src = '';
+  if (replyThumbWrapper) {
+    replyThumbWrapper.style.display = 'none';
+    replyThumbWrapper.innerHTML = `<img id="reply-thumb-img" src="" alt="">`;
+  }
 };
 
 window.scrollToMessage = function (targetMsgId) {
@@ -10079,8 +10130,8 @@ function createMessageRowElement(msg, isSos = false) {
     let replyType = parsedContent.replyTo.type || 'text';
     let replyMediaUrl = parsedContent.replyTo.mediaUrl || parsedContent.replyTo.url || '';
 
-    // If no mediaUrl directly in replyTo, search for it in current messages or DOM
-    if (!replyMediaUrl && parsedContent.replyTo.id) {
+    // If no mediaUrl directly in replyTo (or if it is an expired optimistic blob URL), search for it in current messages or DOM
+    if ((!replyMediaUrl || replyMediaUrl.startsWith('blob:')) && parsedContent.replyTo.id) {
       const activeList = (state.activeContact ? state.directMessages[state.activeContact.id] : state.activeSalon ? state.salonMessages[state.activeSalon.id] : []) || [];
       const found = activeList.find(m => m.id === parsedContent.replyTo.id);
       if (found && found.content) {
@@ -10089,26 +10140,31 @@ function createMessageRowElement(msg, isSos = false) {
           try { fContent = JSON.parse(found.content); } catch (e) { }
         }
         if (fContent) {
-          if (fContent.url) replyMediaUrl = fContent.url;
+          if (fContent.url && !String(fContent.url).startsWith('blob:')) replyMediaUrl = fContent.url;
           if (fContent.type) replyType = fContent.type;
         }
       }
-      if (!replyMediaUrl) {
+      if (!replyMediaUrl || replyMediaUrl.startsWith('blob:')) {
         const origRow = document.getElementById(parsedContent.replyTo.id) || document.querySelector(`[data-msg-id="${parsedContent.replyTo.id}"]`);
         if (origRow) {
           const imgEl = origRow.querySelector('.chat-image-card img');
           if (imgEl && imgEl.src) {
-            replyMediaUrl = imgEl.src;
+            replyMediaUrl = imgEl.getAttribute('src') || imgEl.src;
             replyType = 'image';
           }
+          const stickerEl = origRow.querySelector('.chat-sticker-card img');
+          if (stickerEl && stickerEl.src) {
+            replyMediaUrl = stickerEl.getAttribute('src') || stickerEl.src;
+            replyType = 'sticker';
+          }
           const vidEl = origRow.querySelector('.chat-video-card video');
-          if (vidEl && vidEl.src) {
-            replyMediaUrl = vidEl.src;
+          if (vidEl && (vidEl.src || vidEl.currentSrc)) {
+            replyMediaUrl = vidEl.getAttribute('src') || vidEl.currentSrc || vidEl.src;
             replyType = 'video';
           }
           const linkImg = origRow.querySelector('.link-preview-image');
           if (linkImg && linkImg.src) {
-            replyMediaUrl = linkImg.src;
+            replyMediaUrl = linkImg.getAttribute('src') || linkImg.src;
             if (replyType === 'text') replyType = 'link';
           }
         }
@@ -10125,7 +10181,7 @@ function createMessageRowElement(msg, isSos = false) {
     }
 
     let mediaIconSvg = '';
-    if (replyType === 'image') {
+    if (replyType === 'image' || replyType === 'sticker') {
       mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
     } else if (replyType === 'video') {
       mediaIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: -2px; flex-shrink: 0;"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
@@ -10138,10 +10194,22 @@ function createMessageRowElement(msg, isSos = false) {
     }
 
     let thumbHtml = '';
-    if (replyMediaUrl && (replyType === 'image' || replyType === 'video' || replyType === 'link')) {
+    const safeReplyUrl = sanitizeMediaUrl(replyMediaUrl);
+    const isVideoReply = replyType === 'video' || (safeReplyUrl && /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(safeReplyUrl));
+    if (safeReplyUrl && isVideoReply) {
+      const escapedVidUrl = escapeHtml(safeReplyUrl.includes('#') ? safeReplyUrl : `${safeReplyUrl}#t=0.1`);
+      thumbHtml = `
+        <div class="quoted-media-thumb quoted-video-thumb">
+          <video src="${escapedVidUrl}" muted playsinline preload="metadata" onloadedmetadata="try{if(this.currentTime===0)this.currentTime=0.1;}catch(e){}" onerror="this.style.display='none'"></video>
+          <div class="quoted-video-play-badge">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+          </div>
+        </div>
+      `;
+    } else if (safeReplyUrl && (replyType === 'image' || replyType === 'sticker' || replyType === 'link')) {
       thumbHtml = `
         <div class="quoted-media-thumb">
-          <img src="${escapeHtml(sanitizeMediaUrl(replyMediaUrl))}" alt="Aperçu" loading="lazy">
+          <img src="${escapeHtml(safeReplyUrl)}" alt="" loading="lazy" onerror="this.parentElement.style.display='none'">
         </div>
       `;
     } else if (replyType === 'file') {
@@ -10150,6 +10218,17 @@ function createMessageRowElement(msg, isSos = false) {
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+        </div>
+      `;
+    } else if (replyType === 'audio') {
+      thumbHtml = `
+        <div class="quoted-media-thumb quoted-file-thumb">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+            <line x1="8" y1="23" x2="16" y2="23"></line>
           </svg>
         </div>
       `;
@@ -14005,12 +14084,15 @@ function createMessageRowElement(msg, isSos = false) {
     }
   }
 
-  // Attach listener to active contact header avatar to open Salon info if active
+  // Attach listener to active contact header avatar/name to open Salon info or 1-on-1 Shared Files modal
   const activeContactHeaderUser = document.getElementById('active-contact-info');
   if (activeContactHeaderUser) {
+    activeContactHeaderUser.style.cursor = 'pointer';
     activeContactHeaderUser.addEventListener('click', () => {
       if (state.activeSalon) {
         openSalonInfoModal(state.activeSalon.id);
+      } else if (state.activeContact) {
+        openDirectFilesModal();
       }
     });
   }
@@ -16494,7 +16576,14 @@ function createMessageRowElement(msg, isSos = false) {
   async function openDirectFilesModal() {
     if (!state.activeContact) return;
     const modal = document.getElementById('modal-direct-files');
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+      const titleEl = modal.querySelector('.modal-title-group h3');
+      const cName = state.activeContact.display_name || state.activeContact.displayName || state.activeContact.username || '';
+      if (titleEl) {
+        titleEl.textContent = cName ? `Documents & Médias — ${cName}` : 'Coffre-fort Documents & Médias';
+      }
+      modal.style.display = 'flex';
+    }
 
     try {
       const res = await authFetch(`/api/direct/files?contactId=${state.activeContact.id}`);
@@ -16528,6 +16617,35 @@ function createMessageRowElement(msg, isSos = false) {
     return `${(num / (1024 * 1024)).toFixed(1)} Mo`;
   }
 
+  function getFileDateGroupKey(timestamp) {
+    if (!timestamp) return { key: 'unknown', label: 'Date inconnue', sortTime: 0 };
+    const d = new Date(timestamp);
+    if (isNaN(d.getTime())) return { key: 'unknown', label: 'Date inconnue', sortTime: 0 };
+
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const itemDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const diffDays = Math.round((today - itemDate) / (1000 * 60 * 60 * 24));
+
+    if (diffDays === 0) {
+      return { key: 'today', label: "Aujourd'hui", sortTime: today.getTime() };
+    } else if (diffDays === 1) {
+      return { key: 'yesterday', label: 'Hier', sortTime: today.getTime() - 86400000 };
+    } else if (diffDays < 7 && diffDays > 1) {
+      return { key: 'this_week', label: 'Cette semaine', sortTime: today.getTime() - (diffDays * 86400000) };
+    } else if (d.getFullYear() === now.getFullYear()) {
+      const monthName = d.toLocaleDateString('fr-FR', { month: 'long' });
+      const capitalized = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+      const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+      return { key: `m_${d.getFullYear()}_${d.getMonth()}`, label: capitalized, sortTime: monthStart };
+    } else {
+      const monthYear = d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+      const capitalized = monthYear.charAt(0).toUpperCase() + monthYear.slice(1);
+      const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+      return { key: `my_${d.getFullYear()}_${d.getMonth()}`, label: capitalized, sortTime: monthStart };
+    }
+  }
+
   function renderDirectFiles() {
     const container = document.getElementById('list-direct-files');
     if (!container) return;
@@ -16541,8 +16659,8 @@ function createMessageRowElement(msg, isSos = false) {
       const mType = f.media_type || f.file_type || 'file';
       if (mType === 'sticker' || url.includes('/img/stickers/')) return false;
 
-      const isImgOrVid = ['image', 'video'].includes(mType) || Boolean(url.match(/\.(jpg|jpeg|png|webp|gif|svg|mp4|webm|mov|mkv)$/i));
-      const isAud = ['audio', 'voice'].includes(mType) || Boolean(url.match(/\.(mp3|wav|ogg|m4a|weba)$/i));
+      const isAud = ['audio', 'voice'].includes(mType) || url.includes('_voice_') || Boolean(url.match(/\.(mp3|wav|ogg|m4a|weba|aac)$/i));
+      const isImgOrVid = !isAud && (['image', 'video'].includes(mType) || Boolean(url.match(/\.(jpg|jpeg|png|webp|gif|svg|mp4|webm|mov|mkv)$/i)));
 
       // Type filter
       if (filter === 'doc' && (isImgOrVid || isAud)) return false;
@@ -16559,56 +16677,128 @@ function createMessageRowElement(msg, isSos = false) {
 
     if (filtered.length === 0) {
       container.innerHTML = `
-      <div style="grid-column: 1 / -1; text-align: center; color: #64748b; padding: 2.5rem 1rem; font-size: 0.85rem;">
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 0.75rem; opacity: 0.5;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-        <p>Aucun document ou média trouvé pour ce filtre.<br>Les photos, fichiers et audios partagés apparaîtront ici automatiquement.</p>
+      <div class="direct-files-empty">
+        <div class="direct-files-empty-icon">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </div>
+        <h4>Aucun document ou média</h4>
+        <p>Les photos, vidéos, documents et notes vocales partagés s'afficheront ici automatiquement regroupés par date.</p>
       </div>
     `;
       return;
     }
 
-    container.innerHTML = filtered.map(f => {
-      const url = f.media_url || f.file_url || '';
-      const isImg = (f.media_type === 'image') || url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i);
-      const isVideo = (f.media_type === 'video') || url.match(/\.(mp4|webm|mov)$/i);
-      const isAudio = ['audio', 'voice'].includes(f.media_type) || url.match(/\.(mp3|wav|ogg|m4a|weba)$/i);
-      const isPdf = url.match(/\.pdf$/i) || f.file_type === 'pdf';
-      const dateObj = new Date(f.timestamp || f.created_at);
-      const dateStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
-      const displayName = f.file_name || f.text || (url ? url.split('/').pop() : 'Fichier');
-      const sizeStr = f.file_size ? ` • ${formatFileSizeHuman(f.file_size)}` : '';
+    // Sort by date descending (newest first)
+    filtered.sort((a, b) => {
+      const timeA = new Date(a.timestamp || a.created_at || 0).getTime();
+      const timeB = new Date(b.timestamp || b.created_at || 0).getTime();
+      return timeB - timeA;
+    });
 
-      return `
-      <div class="direct-file-card" onclick="window.open('${escapeHtml(url)}', '_blank')">
-        ${isImg ? `
-          <img src="${escapeHtml(url)}" alt="" class="direct-file-preview-img" loading="lazy">
-        ` : `
-          <div class="direct-file-icon-box ${isPdf ? 'pdf-box' : (isVideo ? 'video-box' : (isAudio ? 'audio-box' : ''))}">
-            ${isAudio ? `
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
-            ` : isVideo ? `
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
-            ` : isPdf ? `
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: #f43f5e;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-            ` : `
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-            `}
+    // Group files by date
+    const groupsMap = new Map();
+    filtered.forEach(f => {
+      const dateInfo = getFileDateGroupKey(f.timestamp || f.created_at);
+      if (!groupsMap.has(dateInfo.key)) {
+        groupsMap.set(dateInfo.key, {
+          label: dateInfo.label,
+          sortTime: dateInfo.sortTime,
+          items: []
+        });
+      }
+      groupsMap.get(dateInfo.key).items.push(f);
+    });
+
+    const isMediaGrid = (filter === 'media');
+
+    let outputHtml = '';
+    groupsMap.forEach((group) => {
+      const count = group.items.length;
+      outputHtml += `
+      <div class="direct-files-date-section">
+        <div class="direct-files-date-header">
+          <div class="date-header-left">
+            <span class="date-header-title">${escapeHtml(group.label)}</span>
+            <span class="date-header-count">${count} élément${count > 1 ? 's' : ''}</span>
           </div>
-        `}
-        <span class="direct-file-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
-        <span class="direct-file-date">${dateStr}${sizeStr}</span>
-
-        <div class="direct-file-actions" onclick="event.stopPropagation()">
-          <button type="button" class="btn-file-icon-btn forward" onclick="window.openForwardFileModal('${f.id}', event)" title="Transférer à un contact ou salon">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 14 20 9 15 4"></polyline><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
-          </button>
-          <button type="button" class="btn-file-icon-btn delete" onclick="window.deleteDirectFile('${f.id}', event)" title="Supprimer ce document">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-          </button>
+          <div class="date-header-line"></div>
+        </div>
+        <div class="direct-files-subgrid ${isMediaGrid ? 'media-pure-grid' : ''}">
+          ${group.items.map(f => renderDirectFileCard(f, isMediaGrid)).join('')}
         </div>
       </div>
     `;
-    }).join('');
+    });
+
+    container.innerHTML = outputHtml;
+  }
+
+  function renderDirectFileCard(f, isPureMedia = false) {
+    const url = f.media_url || f.file_url || '';
+    const isAudio = ['audio', 'voice'].includes(f.media_type) || url.includes('_voice_') || Boolean(url.match(/\.(mp3|wav|ogg|m4a|weba|aac)$/i));
+    const isImg = !isAudio && ((f.media_type === 'image') || Boolean(url.match(/\.(jpg|jpeg|png|webp|gif|svg)$/i)));
+    const isVideo = !isAudio && !isImg && ((f.media_type === 'video') || Boolean(url.match(/\.(mp4|webm|mov|mkv)$/i)));
+    const isPdf = Boolean(url.match(/\.pdf$/i) || f.file_type === 'pdf');
+    const dateObj = new Date(f.timestamp || f.created_at);
+    const timeStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+    const displayName = f.file_name || f.text || (url ? url.split('/').pop() : 'Fichier');
+    const sizeStr = f.file_size ? formatFileSizeHuman(f.file_size) : '';
+    const safeUrlEsc = escapeHtml(url);
+    const safeNameEsc = escapeHtml(displayName).replace(/'/g, "\\'");
+    const cardClickAction = isImg
+      ? `if(typeof openLightbox==='function'){openLightbox('${safeUrlEsc}','${safeNameEsc}');}else{window.open('${safeUrlEsc}','_blank');}`
+      : `window.open('${safeUrlEsc}', '_blank')`;
+    const vidThumbUrl = safeUrlEsc.includes('#') ? safeUrlEsc : `${safeUrlEsc}#t=0.1`;
+
+    return `
+    <div class="direct-file-card ${isImg ? 'type-image' : ''} ${isVideo ? 'type-video' : ''}" onclick="${cardClickAction}">
+      <div class="direct-file-thumb-container">
+        ${isImg ? `
+          <img src="${safeUrlEsc}" alt="" class="direct-file-preview-img" loading="lazy">
+          <div class="media-type-badge photo">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+          </div>
+        ` : isVideo ? `
+          <video src="${vidThumbUrl}" muted playsinline preload="metadata" onloadedmetadata="try{if(this.currentTime===0)this.currentTime=0.1;}catch(e){}" class="direct-file-preview-video"></video>
+          <div class="media-video-overlay-badge">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+          </div>
+          <div class="media-type-badge video">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+          </div>
+        ` : `
+          <div class="direct-file-icon-box ${isPdf ? 'pdf-box' : (isAudio ? 'audio-box' : '')}">
+            ${isAudio ? `
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+            ` : isPdf ? `
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+            ` : `
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+            `}
+          </div>
+        `}
+      </div>
+
+      <div class="direct-file-info-block">
+        <span class="direct-file-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
+        <div class="direct-file-meta-row">
+          <span class="direct-file-time">${timeStr}</span>
+          ${sizeStr ? `<span class="direct-file-size">${sizeStr}</span>` : ''}
+        </div>
+      </div>
+
+      <div class="direct-file-actions" onclick="event.stopPropagation()">
+        <button type="button" class="btn-file-icon-btn forward" onclick="window.openForwardFileModal('${f.id}', event)" title="Transférer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 14 20 9 15 4"></polyline><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
+        </button>
+        <button type="button" class="btn-file-icon-btn delete" onclick="window.deleteDirectFile('${f.id}', event)" title="Supprimer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+        </button>
+      </div>
+    </div>
+  `;
   }
 
   window.currentForwardingFile = null;

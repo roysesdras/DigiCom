@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1498';
+const CACHE_NAME = 'digicom-pwa-v1506';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -89,7 +89,7 @@ async function trimMediaCache(maxItems = 150) {
         await cache.delete(keys[i]);
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 // Range 206 helper for offline audio/video streaming playback
@@ -220,8 +220,8 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(CACHE_NAME);
         const cachedHTML = (await cache.match(event.request, { ignoreSearch: true })) ||
-                           (await cache.match('/index.html')) ||
-                           (await cache.match('/'));
+          (await cache.match('/index.html')) ||
+          (await cache.match('/'));
 
         // Always revalidate in background asynchronously without blocking page render
         fetch(event.request).then(async (networkResponse) => {
@@ -242,10 +242,10 @@ self.addEventListener('fetch', (event) => {
           const netRes = await fetch(event.request);
           if (netRes && netRes.status === 200) {
             const c = await caches.open(CACHE_NAME);
-            c.put('/index.html', netRes.clone()).catch(() => {});
+            c.put('/index.html', netRes.clone()).catch(() => { });
             return netRes;
           }
-        } catch (e) {}
+        } catch (e) { }
 
         return new Response('Application hors-ligne', { status: 503, statusText: 'Offline' });
       })()
@@ -263,14 +263,14 @@ self.addEventListener('fetch', (event) => {
         // Robust fallback: match ignoring search params (?v=1497) or pathname
         if (!cachedResponse) {
           cachedResponse = (await cache.match(event.request, { ignoreSearch: true })) ||
-                           (await cache.match(url.pathname));
+            (await cache.match(url.pathname));
         }
 
         // Asynchronous background revalidation (never blocks the render thread)
         const fetchPromise = fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
-              cache.put(event.request, networkResponse.clone()).catch(() => {});
+              cache.put(event.request, networkResponse.clone()).catch(() => { });
             }
             return networkResponse;
           })
@@ -288,7 +288,7 @@ self.addEventListener('fetch', (event) => {
         try {
           const directRes = await fetch(event.request);
           if (directRes && directRes.status !== 0) return directRes;
-        } catch (e) {}
+        } catch (e) { }
 
         return new Response('Ressource indisponible hors-ligne', { status: 503, statusText: 'Offline' });
       } catch (err) {
@@ -380,7 +380,7 @@ async function isChatActivelyViewed(targetContactId, targetSalonId) {
           }, [channel.port2]);
         });
         if (isMatch) return true;
-      } catch (e) {}
+      } catch (e) { }
     }
   } catch (err) {
     console.warn('[SW] isChatActivelyViewed check error:', err);
@@ -456,7 +456,7 @@ self.addEventListener('push', (event) => {
               message: `Push notification suppressed: user is actively viewing chat (${targetContactId || targetSalonId})`,
               data: payloadData
             })
-          }).catch(() => {});
+          }).catch(() => { });
           return;
         }
       }
@@ -470,7 +470,7 @@ self.addEventListener('push', (event) => {
         const parsedB = JSON.parse(finalBody.trim());
         if (parsedB.type === 'sticker') finalBody = parsedB.name ? `Sticker · ${parsedB.name}` : 'Sticker';
         else if (parsedB.text) finalBody = parsedB.text;
-      } catch (e) {}
+      } catch (e) { }
     }
     let messageHistory = [finalBody];
     let messageCount = 1;
@@ -517,10 +517,10 @@ self.addEventListener('push', (event) => {
     let badgeUrl = '/img/badge-72.png';
     try {
       if (data.icon) iconUrl = new URL(data.icon, self.location.origin).href;
-    } catch (e) {}
+    } catch (e) { }
     try {
       if (data.badge) badgeUrl = new URL(data.badge, self.location.origin).href;
-    } catch (e) {}
+    } catch (e) { }
 
     const options = {
       body: finalBody,
@@ -550,7 +550,7 @@ self.addEventListener('push', (event) => {
 
     // App Badging API for PWA app icon on mobile / desktop
     if (self.navigator && 'setAppBadge' in self.navigator) {
-      self.navigator.setAppBadge().catch(() => {});
+      self.navigator.setAppBadge().catch(() => { });
     }
 
     try {
@@ -564,7 +564,7 @@ self.addEventListener('push', (event) => {
           message: `Notification shown: ${finalTitle} (${finalBody})`,
           data: { tag: notifTag, messageId: incomingMsgId, count: messageCount }
         })
-      }).catch(() => {});
+      }).catch(() => { });
     } catch (notifErr) {
       console.warn('[-] showNotification failed with options, trying safe fallback:', notifErr);
       try {
@@ -585,7 +585,7 @@ self.addEventListener('push', (event) => {
             message: `Notification fallback shown: ${finalTitle}`,
             data: { tag: notifTag }
           })
-        }).catch(() => {});
+        }).catch(() => { });
       } catch (fallbackErr) {
         console.error('[-] showNotification fallback error:', fallbackErr);
         fetch('/api/client-log', {
@@ -597,7 +597,7 @@ self.addEventListener('push', (event) => {
             message: `Notification failed: ${fallbackErr.message || fallbackErr}`,
             data: { error: String(fallbackErr) }
           })
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
   };
@@ -637,7 +637,7 @@ self.addEventListener('notificationclick', (event) => {
 
         const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of windowClients) {
-          try { client.postMessage({ type: 'INLINE_REPLY_SENT', payload }); } catch (e) {}
+          try { client.postMessage({ type: 'INLINE_REPLY_SENT', payload }); } catch (e) { }
         }
 
         // Keep notification alive and update conversation history so the user can continue sending more messages!
@@ -679,7 +679,7 @@ self.addEventListener('notificationclick', (event) => {
 
   // Clear App Badge when notification is clicked
   if (self.navigator && 'clearAppBadge' in self.navigator) {
-    self.navigator.clearAppBadge().catch(() => {});
+    self.navigator.clearAppBadge().catch(() => { });
   }
 
   // 2. Mark Read directly from notification button (disappears automatically in background)
@@ -706,7 +706,7 @@ self.addEventListener('notificationclick', (event) => {
         });
         const remaining = await self.registration.getNotifications();
         if ((!remaining || remaining.length === 0) && self.navigator && 'clearAppBadge' in self.navigator) {
-          self.navigator.clearAppBadge().catch(() => {});
+          self.navigator.clearAppBadge().catch(() => { });
         }
       } catch (err) {
         console.error('[-] SW Mark read error:', err);
@@ -749,8 +749,8 @@ self.addEventListener('notificationclick', (event) => {
         message: `Notification clicked: ${event.notification.title || ''} -> target: ${targetPath}`,
         data: notifData
       })
-    }).catch(() => {});
-  } catch (e) {}
+    }).catch(() => { });
+  } catch (e) { }
 
   const navPayload = {
     action: 'NAVIGATE_TO_SALON',
@@ -782,7 +782,7 @@ self.addEventListener('notificationclick', (event) => {
       if (matchingClients.length > 0) {
         // 1. Send navigation instruction to ALL open DigiCom tabs (visible or hidden)
         for (const client of matchingClients) {
-          try { client.postMessage(navPayload); } catch (e) {}
+          try { client.postMessage(navPayload); } catch (e) { }
         }
 
         // 2. Broadcast across BroadcastChannel as guaranteed redundancy
@@ -791,7 +791,7 @@ self.addEventListener('notificationclick', (event) => {
             const bc = new BroadcastChannel('digicom_nav_channel');
             bc.postMessage(navPayload);
             bc.close();
-          } catch (e) {}
+          } catch (e) { }
         }
 
         // 3. Focus existing client tab directly (no background reload)
@@ -896,7 +896,7 @@ self.addEventListener('periodicsync', (event) => {
               body: JSON.stringify({ subscription: sub.toJSON() })
             });
           }
-        } catch (e) {}
+        } catch (e) { }
       })()
     );
   }
@@ -939,16 +939,16 @@ self.addEventListener('message', (event) => {
           if (contactId) {
             const cStr = String(contactId);
             if (tag === `contact-${cStr}` || tag.includes(`contact-${cStr}`) ||
-                String(d.contactId) === cStr || String(d.senderId) === cStr ||
-                (d.url && d.url.includes(`contact=${cStr}`))) {
+              String(d.contactId) === cStr || String(d.senderId) === cStr ||
+              (d.url && d.url.includes(`contact=${cStr}`))) {
               shouldClose = true;
             }
           }
           if (salonId) {
             const sStr = String(salonId);
             if (tag === `salon-${sStr}` || tag.includes(`salon-${sStr}`) ||
-                String(d.salonId) === sStr ||
-                (d.url && d.url.includes(`salon=${sStr}`))) {
+              String(d.salonId) === sStr ||
+              (d.url && d.url.includes(`salon=${sStr}`))) {
               shouldClose = true;
             }
           }
@@ -957,7 +957,7 @@ self.addEventListener('message', (event) => {
             notif.close();
           }
         });
-      }).catch(() => {})
+      }).catch(() => { })
     );
   } else if (event.data.type === 'CLEAR_ACTIVE_CHAT') {
     self.currentActiveChat = { contactId: null, salonId: null, isVisible: false };
@@ -969,7 +969,7 @@ self.addEventListener('message', (event) => {
         const notifications = await self.registration.getNotifications();
         if (!notifications || notifications.length === 0) {
           if (self.navigator && 'clearAppBadge' in self.navigator) {
-            self.navigator.clearAppBadge().catch(() => {});
+            self.navigator.clearAppBadge().catch(() => { });
           }
           return;
         }
@@ -986,20 +986,20 @@ self.addEventListener('message', (event) => {
             const cStr = String(contactId);
             const cClean = cStr.replace(/^admin_/, '');
             if (tag === `contact-${cStr}` || tag.includes(`contact-${cStr}`) ||
-                tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
-                (cClean && tag.includes(cClean)) ||
-                String(d.contactId) === cStr || String(d.contactId) === cClean ||
-                String(d.senderId) === cStr || String(d.senderId) === cClean ||
-                (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))) {
+              tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
+              (cClean && tag.includes(cClean)) ||
+              String(d.contactId) === cStr || String(d.contactId) === cClean ||
+              String(d.senderId) === cStr || String(d.senderId) === cClean ||
+              (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))) {
               shouldClose = true;
             }
           }
           if (salonId) {
             const sStr = String(salonId);
             if (tag === `salon-${sStr}` || tag.includes(`salon-${sStr}`) ||
-                (sStr && tag.includes(sStr)) ||
-                String(d.salonId) === sStr ||
-                (d.url && d.url.includes(`salon=${sStr}`))) {
+              (sStr && tag.includes(sStr)) ||
+              String(d.salonId) === sStr ||
+              (d.url && d.url.includes(`salon=${sStr}`))) {
               shouldClose = true;
             }
           }
@@ -1011,7 +1011,7 @@ self.addEventListener('message', (event) => {
         const remaining = await self.registration.getNotifications();
         if (!remaining || remaining.length === 0) {
           if (self.navigator && 'clearAppBadge' in self.navigator) {
-            self.navigator.clearAppBadge().catch(() => {});
+            self.navigator.clearAppBadge().catch(() => { });
           }
         }
       } catch (err) {

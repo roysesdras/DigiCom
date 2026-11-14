@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1498" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1498">
+    <link rel="preload" href="/css/style.min.css?v=1506" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1506">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -43,7 +43,7 @@
         } else {
           document.documentElement.classList.add('app-launching');
         }
-      } catch (e) {}
+      } catch (e) { }
     </script>
   </head>
 
@@ -56,11 +56,14 @@
         <!-- Top App Title Bar (WhatsApp Style Header) -->
         <div class="sidebar-top-bar">
           <div class="sidebar-brand-wrapper" style="display: flex; align-items: center; gap: 0.6rem;">
-            <img src="/img/icon.webp" alt="DigiCom Logo" class="sidebar-app-logo" width="28" height="28" style="border-radius: 7px; object-fit: contain;">
+            <img src="/img/icon.webp" alt="DigiCom Logo" class="sidebar-app-logo" width="28" height="28"
+              style="border-radius: 7px; object-fit: contain;">
             <span class="sidebar-app-title">DigiCom</span>
           </div>
-          <button type="button" class="action-btn" id="btn-open-about-modal" onclick="window.openAboutModal()" title="Présentation de DigiCom" aria-label="Présentation de DigiCom">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="action-btn" id="btn-open-about-modal" onclick="window.openAboutModal()"
+            title="Présentation de DigiCom" aria-label="Présentation de DigiCom">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
               <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
             </svg>
@@ -79,10 +82,10 @@
               </svg>
               <input type="search" id="search-contacts-input" class="search-input" name="search_conversations"
                 placeholder="Rechercher une discussion..." autocomplete="off" autocorrect="off" autocapitalize="none"
-                spellcheck="false" inputmode="search" enterkeyhint="search"
-                data-form-type="other" data-1p-ignore="true" data-lpignore="true" data-bwignore="true"
-                aria-autocomplete="none">
-              <button type="button" class="search-clear-btn" id="btn-clear-search" style="display: none;" title="Effacer">
+                spellcheck="false" inputmode="search" enterkeyhint="search" data-form-type="other" data-1p-ignore="true"
+                data-lpignore="true" data-bwignore="true" aria-autocomplete="none">
+              <button type="button" class="search-clear-btn" id="btn-clear-search" style="display: none;"
+                title="Effacer">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                   stroke-linecap="round" stroke-linejoin="round">
                   <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -183,8 +186,8 @@
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
             </button>
-            <button type="button" class="action-btn" id="btn-push-toggle" title="Notifications Web Push"
-              aria-label="Notifications">
+            <button type="button" class="action-btn" id="btn-push-toggle" title="Activer les notifications Web Push"
+              aria-label="Notifications" style="display: none;">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
@@ -257,7 +260,8 @@
                     <span>Mon Profil &amp; Photo</span>
                   </span>
                   <span class="btn-item-info" data-info-key="profile" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -279,7 +283,8 @@
                       style="display: none;">0</span>
                   </span>
                   <span class="btn-item-info" data-info-key="contacts" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -299,7 +304,8 @@
                     <span>Gestion des membres</span>
                   </span>
                   <span class="btn-item-info" data-info-key="admin-manage" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -316,7 +322,8 @@
                     <span>Panneau d'administration</span>
                   </span>
                   <span class="btn-item-info" data-info-key="superadmin" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -324,7 +331,8 @@
                   </span>
                 </button>
 
-                <button type="button" class="dropdown-item" id="sidebar-menu-item-wallpaper" onclick="window.openWallpaperModal();">
+                <button type="button" class="dropdown-item" id="sidebar-menu-item-wallpaper"
+                  onclick="window.openWallpaperModal();">
                   <span class="dropdown-item-left">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                       stroke-linecap="round" stroke-linejoin="round">
@@ -335,12 +343,26 @@
                     <span>Fond d'écran du chat</span>
                   </span>
                   <span class="btn-item-info" data-info-key="wallpaper" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
                     </svg>
                   </span>
+                </button>
+
+                <button type="button" class="dropdown-item" id="sidebar-menu-item-push-toggle">
+                  <span class="dropdown-item-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                    <span id="sidebar-menu-push-label">Notifications</span>
+                  </span>
+                  <span id="sidebar-menu-push-status" class="dropdown-item-badge"
+                    style="background: rgba(16,185,129,0.18); color: #34d399; display: none;">Actives</span>
                 </button>
 
                 <button type="button" class="dropdown-item" id="sidebar-menu-item-push-privacy">
@@ -355,7 +377,8 @@
                     <span>Confidentialité notifications</span>
                   </span>
                   <span class="btn-item-info" data-info-key="push-privacy" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -373,7 +396,8 @@
                     <span>Code PIN de secours</span>
                   </span>
                   <span class="btn-item-info" data-info-key="set-pin" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -395,7 +419,8 @@
                     <span>Déconnexion</span>
                   </span>
                   <span class="btn-item-info" data-info-key="logout" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -408,8 +433,11 @@
         </footer>
 
         <!-- WhatsApp-style Floating Action Button (FAB) to Add Contacts / Share Link -->
-        <button type="button" class="sidebar-fab-add-contact" id="btn-fab-add-contact" onclick="window.openAddContactModal();" title="Partager &amp; se faire des amis" aria-label="Partager &amp; se faire des amis">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="sidebar-fab-add-contact" id="btn-fab-add-contact"
+          onclick="window.openAddContactModal();" title="Partager &amp; se faire des amis"
+          aria-label="Partager &amp; se faire des amis">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
             <circle cx="8.5" cy="7" r="4"></circle>
             <line x1="20" y1="8" x2="20" y2="14"></line>
@@ -430,63 +458,75 @@
             </svg>
           </button>
 
-        <!-- Selection Mode Top Action Header (WhatsApp / Telegram style) -->
-        <div class="chat-selection-header" id="chat-selection-header" style="display: none;">
-          <div class="selection-left">
-            <button type="button" class="action-btn btn-close-selection" id="btn-close-selection" onclick="window.exitMessageSelection()" title="Annuler la sélection (Échap)">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-            <span class="selection-count" id="selection-count">1 sélectionné</span>
+          <!-- Selection Mode Top Action Header (WhatsApp / Telegram style) -->
+          <div class="chat-selection-header" id="chat-selection-header" style="display: none;">
+            <div class="selection-left">
+              <button type="button" class="action-btn btn-close-selection" id="btn-close-selection"
+                onclick="window.exitMessageSelection()" title="Annuler la sélection (Échap)">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+              <span class="selection-count" id="selection-count">1 sélectionné</span>
+            </div>
+
+            <div class="selection-actions">
+              <!-- Pin Button -->
+              <button type="button" class="action-btn btn-selection-action" id="btn-selection-pin"
+                onclick="window.handleHeaderPin()" title="Épingler le message">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="17" x2="12" y2="22"></line>
+                  <path d="M5 17h14l-1.5-6H6.5L5 17z"></path>
+                  <path d="M9 11V4a3 3 0 0 1 6 0v7"></path>
+                </svg>
+              </button>
+
+              <!-- Edit Button (Pencil) -->
+              <button type="button" class="action-btn btn-selection-action" id="btn-selection-edit"
+                onclick="window.handleHeaderEdit()" title="Modifier mon message (E)" style="display: none;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                </svg>
+              </button>
+
+              <!-- Forward Button -->
+              <button type="button" class="action-btn btn-selection-action" id="btn-selection-forward"
+                onclick="window.handleHeaderForward()" title="Transférer le message">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 14 20 9 15 4"></polyline>
+                  <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
+                </svg>
+              </button>
+
+              <!-- Copy Button -->
+              <button type="button" class="action-btn btn-selection-action" id="btn-selection-copy"
+                onclick="window.handleHeaderCopy()" title="Copier le message (Ctrl+C)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+              </button>
+
+              <!-- Delete Button (Red) -->
+              <button type="button" class="action-btn btn-selection-action danger" id="btn-selection-delete"
+                onclick="window.handleHeaderDelete()" title="Supprimer le message (Suppr)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </div>
           </div>
 
-          <div class="selection-actions">
-            <!-- Pin Button -->
-            <button type="button" class="action-btn btn-selection-action" id="btn-selection-pin" onclick="window.handleHeaderPin()" title="Épingler le message">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="12" y1="17" x2="12" y2="22"></line>
-                <path d="M5 17h14l-1.5-6H6.5L5 17z"></path>
-                <path d="M9 11V4a3 3 0 0 1 6 0v7"></path>
-              </svg>
-            </button>
-
-            <!-- Edit Button (Pencil) -->
-            <button type="button" class="action-btn btn-selection-action" id="btn-selection-edit" onclick="window.handleHeaderEdit()" title="Modifier mon message (E)" style="display: none;">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-              </svg>
-            </button>
-
-            <!-- Forward Button -->
-            <button type="button" class="action-btn btn-selection-action" id="btn-selection-forward" onclick="window.handleHeaderForward()" title="Transférer le message">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="15 14 20 9 15 4"></polyline>
-                <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
-              </svg>
-            </button>
-
-            <!-- Copy Button -->
-            <button type="button" class="action-btn btn-selection-action" id="btn-selection-copy" onclick="window.handleHeaderCopy()" title="Copier le message (Ctrl+C)">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-            </button>
-
-            <!-- Delete Button (Red) -->
-            <button type="button" class="action-btn btn-selection-action danger" id="btn-selection-delete" onclick="window.handleHeaderDelete()" title="Supprimer le message (Suppr)">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div class="chat-header-user" id="active-contact-info">
+          <div class="chat-header-user" id="active-contact-info">
             <div class="user-avatar-wrapper">
               <div class="user-avatar" id="active-contact-avatar">?</div>
               <span class="status-dot-overlay offline" id="active-contact-status-dot"></span>
@@ -500,7 +540,8 @@
           <div class="chat-header-actions" id="chat-header-actions">
 
             <!-- Salon Meeting Action Button (Visible only in active salon) -->
-            <div class="salon-meeting-btn-wrapper" id="salon-meeting-btn-wrapper" style="position: relative; display: inline-flex;">
+            <div class="salon-meeting-btn-wrapper" id="salon-meeting-btn-wrapper"
+              style="position: relative; display: inline-flex;">
               <button type="button" class="action-btn" id="btn-salon-meeting"
                 onclick="window.toggleSalonMeetingMenu && window.toggleSalonMeetingMenu(event);"
                 title="Options de réunion du salon" aria-label="Réunion de salon" style="display: none;">
@@ -513,9 +554,11 @@
 
               <!-- Salon Meeting Popover Menu (Direct vs Schedule) -->
               <div class="salon-meeting-dropdown-menu" id="salon-meeting-dropdown-menu" style="display: none;">
-                <button type="button" class="meeting-menu-item" onclick="window.startInstantSalonMeeting && window.startInstantSalonMeeting(); window.closeSalonMeetingMenu && window.closeSalonMeetingMenu();">
+                <button type="button" class="meeting-menu-item"
+                  onclick="window.startInstantSalonMeeting && window.startInstantSalonMeeting(); window.closeSalonMeetingMenu && window.closeSalonMeetingMenu();">
                   <span class="meeting-menu-icon instant">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <polygon points="23 7 16 12 23 17 23 7"></polygon>
                       <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                     </svg>
@@ -525,9 +568,11 @@
                     <span class="meeting-menu-sub">Démarrer immédiatement en direct</span>
                   </span>
                 </button>
-                <button type="button" class="meeting-menu-item" onclick="window.openScheduleMeetingModal && window.openScheduleMeetingModal(); window.closeSalonMeetingMenu && window.closeSalonMeetingMenu();">
+                <button type="button" class="meeting-menu-item"
+                  onclick="window.openScheduleMeetingModal && window.openScheduleMeetingModal(); window.closeSalonMeetingMenu && window.closeSalonMeetingMenu();">
                   <span class="meeting-menu-icon schedule">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
                       <line x1="16" y1="2" x2="16" y2="6"></line>
                       <line x1="8" y1="2" x2="8" y2="6"></line>
@@ -582,7 +627,8 @@
                     <span>Documents &amp; Fichiers du salon</span>
                   </span>
                   <span class="btn-item-info" data-info-key="files" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -604,7 +650,8 @@
                     <span>Participants du salon</span>
                   </span>
                   <span class="btn-item-info" data-info-key="members" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -635,7 +682,8 @@
                     <span>Panneau d'administration</span>
                   </span>
                   <span class="btn-item-info" data-info-key="superadmin" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -657,7 +705,8 @@
                     <span>Tâches du salon</span>
                   </span>
                   <span class="btn-item-info" data-info-key="salon-tasks" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -677,7 +726,8 @@
                     <span>Mode Annonces</span>
                   </span>
                   <span class="btn-item-info" data-info-key="salon-broadcast" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -697,7 +747,8 @@
                     <span>Recherche &amp; Filtres du salon</span>
                   </span>
                   <span class="btn-item-info" data-info-key="salon-search" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -716,7 +767,8 @@
                     <span>Registre des Décisions</span>
                   </span>
                   <span class="btn-item-info" data-info-key="salon-decisions" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -737,7 +789,8 @@
                     <span>Caisse &amp; Cotisations du salon</span>
                   </span>
                   <span class="btn-item-info" data-info-key="salon-caisse" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -761,7 +814,8 @@
                     <span>Micro-Contrat</span>
                   </span>
                   <span class="btn-item-info" data-info-key="direct-contract" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -783,7 +837,8 @@
                     <span>Échéances &amp; Agenda</span>
                   </span>
                   <span class="btn-item-info" data-info-key="direct-deadlines" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -802,7 +857,8 @@
                     <span>Épingles &amp; Masquage</span>
                   </span>
                   <span class="btn-item-info" data-info-key="direct-privacy" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -823,7 +879,8 @@
                     <span>Règlements</span>
                   </span>
                   <span class="btn-item-info" data-info-key="direct-payments" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -842,7 +899,8 @@
                     <span>Documents</span>
                   </span>
                   <span class="btn-item-info" data-info-key="direct-files" title="En savoir plus">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                      stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -863,10 +921,9 @@
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
             <input type="search" id="in-chat-search-input" name="in_chat_search"
-              placeholder="Rechercher dans cette discussion..." autocomplete="off" autocorrect="off" autocapitalize="none"
-              spellcheck="false" inputmode="search" enterkeyhint="search"
-              data-form-type="other" data-1p-ignore="true" data-lpignore="true" data-bwignore="true"
-              aria-autocomplete="none">
+              placeholder="Rechercher dans cette discussion..." autocomplete="off" autocorrect="off"
+              autocapitalize="none" spellcheck="false" inputmode="search" enterkeyhint="search" data-form-type="other"
+              data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none">
             <span class="in-chat-search-counter" id="in-chat-search-counter"></span>
             <button type="button" class="btn-search-nav" id="btn-search-prev"
               onclick="window.navigateInChatSearch && window.navigateInChatSearch(-1)" title="Précédent (Shift+Entrée)"
@@ -1025,9 +1082,11 @@
         <div class="composer-container" id="chat-input-area" style="display: none;">
           <!-- Clean, lightweight file inputs (prevents Samsung Galaxy OOM Intent crashes) -->
           <input type="file" id="file-input-media" style="display: none;" accept="image/*,video/*">
-          <input type="file" id="file-input-doc" style="display: none;" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,application/zip">
+          <input type="file" id="file-input-doc" style="display: none;"
+            accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,application/zip">
           <input type="file" id="file-input-audio" style="display: none;" accept="audio/*">
-          <input type="file" id="file-input" style="display: none;" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,image/*,video/*,audio/*,application/pdf">
+          <input type="file" id="file-input" style="display: none;"
+            accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,image/*,video/*,audio/*,application/pdf">
 
           <!-- Mentions / Tagging Autocomplete Popover -->
           <div class="mentions-popover" id="mentions-popover" style="display: none;">
@@ -1043,11 +1102,13 @@
           </div>
 
           <!-- WhatsApp-style Attachment Popover Menu (100% SVG, Zero Emoji) -->
-          <div class="composer-attachment-menu" id="composer-attachment-menu" style="display: none;" role="menu" aria-label="Menu des pièces jointes">
+          <div class="composer-attachment-menu" id="composer-attachment-menu" style="display: none;" role="menu"
+            aria-label="Menu des pièces jointes">
             <div class="attachment-menu-grid">
               <button type="button" class="attachment-menu-item" id="btn-attach-media" title="Photos et Vidéos">
                 <div class="attachment-item-icon icon-media">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect>
                     <circle cx="8.5" cy="8.5" r="1.5"></circle>
                     <polyline points="21 15 16 10 5 21"></polyline>
@@ -1058,7 +1119,8 @@
 
               <button type="button" class="attachment-menu-item" id="btn-attach-document" title="Document">
                 <div class="attachment-item-icon icon-document">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                     <polyline points="14 2 14 8 20 8"></polyline>
                     <line x1="16" y1="13" x2="8" y2="13"></line>
@@ -1071,7 +1133,8 @@
 
               <button type="button" class="attachment-menu-item" id="btn-attach-audio" title="Audio">
                 <div class="attachment-item-icon icon-audio">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
                     <path d="M9 18V5l12-2v13"></path>
                     <circle cx="6" cy="18" r="3"></circle>
                     <circle cx="18" cy="16" r="3"></circle>
@@ -1082,7 +1145,8 @@
 
               <button type="button" class="attachment-menu-item" id="btn-attach-poll" title="Sondage">
                 <div class="attachment-item-icon icon-poll">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
                     <line x1="18" y1="20" x2="18" y2="10"></line>
                     <line x1="12" y1="20" x2="12" y2="4"></line>
                     <line x1="6" y1="20" x2="6" y2="14"></line>
@@ -1101,7 +1165,7 @@
               <div class="reply-bar-preview" id="reply-text-preview">Aperçu du message...</div>
             </div>
             <div class="reply-bar-thumb-wrapper" id="reply-thumb-wrapper" style="display: none;">
-              <img id="reply-thumb-img" src="" alt="Aperçu">
+              <img id="reply-thumb-img" src="" alt="">
             </div>
             <button type="button" class="btn-cancel-reply" id="btn-cancel-reply" title="Annuler la réponse">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -1169,9 +1233,11 @@
 
               <textarea id="message-input" name="digicom_msg_body" class="composer-input"
                 placeholder="Écrivez votre message..." rows="1" spellcheck="false" autocomplete="on" autocorrect="on"
-                autocapitalize="sentences" data-1p-ignore="true" data-lpignore="true" data-form-type="other" inputmode="text"></textarea>
+                autocapitalize="sentences" data-1p-ignore="true" data-lpignore="true" data-form-type="other"
+                inputmode="text"></textarea>
 
-              <button type="button" class="composer-icon-btn" id="btn-attach" title="Joindre une photo, vidéo ou document">
+              <button type="button" class="composer-icon-btn" id="btn-attach"
+                title="Joindre une photo, vidéo ou document">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round">
                   <path
@@ -1243,7 +1309,8 @@
         <div class="ctx-actions-list">
           <div class="msg-context-item copy" id="ctx-action-copy">
             <div class="ctx-icon-badge copy">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
@@ -1253,7 +1320,8 @@
 
           <div class="msg-context-item edit" id="ctx-action-edit" style="display: none;">
             <div class="ctx-icon-badge edit">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round" stroke-linejoin="round">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
               </svg>
@@ -1263,7 +1331,8 @@
 
           <div class="msg-context-item pin" id="ctx-action-pin" style="display: none;">
             <div class="ctx-icon-badge pin">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round" stroke-linejoin="round">
                 <line x1="12" y1="17" x2="12" y2="22"></line>
                 <path d="M5 17h14l-1.5-6H6.5L5 17z"></path>
                 <path d="M9 11V4a3 3 0 0 1 6 0v7"></path>
@@ -1274,7 +1343,8 @@
 
           <div class="msg-context-item delete" id="ctx-action-delete" style="display: none;">
             <div class="ctx-icon-badge delete">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="3 6 5 6 21 6"></polyline>
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
               </svg>
@@ -1315,17 +1385,20 @@
     </div>
 
     <!-- MODAL: Contact Avatar Quick Preview (WhatsApp Style Profile Dialog) -->
-    <div class="avatar-dialog-backdrop" id="avatar-quick-dialog" style="display: none;" onclick="if(event.target===this) window.closeAvatarPreviewDialog();">
+    <div class="avatar-dialog-backdrop" id="avatar-quick-dialog" style="display: none;"
+      onclick="if(event.target===this) window.closeAvatarPreviewDialog();">
       <div class="avatar-dialog-card">
         <div class="avatar-dialog-header">
           <span class="avatar-dialog-name" id="avatar-dialog-title">Contact</span>
-          <button type="button" class="avatar-dialog-close-btn" onclick="window.closeAvatarPreviewDialog()" title="Fermer">✕</button>
+          <button type="button" class="avatar-dialog-close-btn" onclick="window.closeAvatarPreviewDialog()"
+            title="Fermer">✕</button>
         </div>
         <div class="avatar-dialog-photo-wrap" id="avatar-dialog-photo-box" onclick="window.zoomAvatarFull()">
           <img id="avatar-dialog-img" src="" alt="Avatar" class="avatar-dialog-img" style="display: none;">
           <div id="avatar-dialog-fallback" class="avatar-dialog-fallback" style="display: none;">?</div>
           <div class="avatar-dialog-zoom-hint" title="Agrandir en plein écran">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+              stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 3 21 3 21 9"></polyline>
               <polyline points="9 21 3 21 3 15"></polyline>
               <line x1="21" y1="3" x2="14" y2="10"></line>
@@ -1335,13 +1408,16 @@
         </div>
         <div class="avatar-dialog-actions">
           <button type="button" class="avatar-action-btn" id="avatar-action-chat" title="Envoyer un message">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
             </svg>
             <span>Message</span>
           </button>
-          <button type="button" class="avatar-action-btn" id="avatar-action-zoom" title="Voir en grand" onclick="window.zoomAvatarFull()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="avatar-action-btn" id="avatar-action-zoom" title="Voir en grand"
+            onclick="window.zoomAvatarFull()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               <line x1="11" y1="8" x2="11" y2="14"></line>
@@ -1473,14 +1549,16 @@
             <label for="register-username">Pseudo</label>
             <div class="register-username-wrap">
               <span class="register-at-prefix">@</span>
-              <input type="text" id="register-username" class="register-username-input" placeholder="john" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+              <input type="text" id="register-username" class="register-username-input" placeholder="john"
+                autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
             </div>
             <span class="input-help-text">Votre pseudo unique pour vous connecter et être ajouté (ex: john).</span>
           </div>
           <div class="input-field">
             <label for="register-password">Mot de passe <span class="field-req-tag">8 caractères minimum</span></label>
             <div class="password-input-wrapper">
-              <input type="password" id="register-password" placeholder="8 caractères minimum (ex: MonPass123)" autocomplete="new-password" minlength="8" required>
+              <input type="password" id="register-password" placeholder="8 caractères minimum (ex: MonPass123)"
+                autocomplete="new-password" minlength="8" required>
               <button type="button" class="password-toggle-btn" data-target="register-password"
                 title="Afficher le mot de passe" aria-label="Afficher le mot de passe">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1564,8 +1642,7 @@
           </p>
           <form id="form-forgot-step-1">
             <div class="input-field" style="margin-bottom: 1rem;">
-              <label
-                style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Pseudo
+              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Pseudo
                 (@pseudo)</label>
               <input type="text" id="forgot-username" placeholder="ex: john" autocomplete="username"
                 autocapitalize="none" required>
@@ -1831,7 +1908,8 @@
         <div class="modal-top">
           <div class="modal-title-with-icon">
             <div class="modal-icon-badge" style="background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
                 <circle cx="8.5" cy="8.5" r="1.5"></circle>
                 <polyline points="21 15 16 10 5 21"></polyline>
@@ -1842,26 +1920,33 @@
               <p class="modal-subtitle">Personnalisez l'arrière-plan de vos discussions</p>
             </div>
           </div>
-          <button type="button" class="btn-close-modal" onclick="window.closeModal('chat-wallpaper-modal')" title="Fermer">✕</button>
+          <button type="button" class="btn-close-modal" onclick="window.closeModal('chat-wallpaper-modal')"
+            title="Fermer">✕</button>
         </div>
 
         <div class="modal-body" style="padding: 1.1rem 1.25rem;">
           <!-- Presets -->
-          <label class="modal-section-label" style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Thèmes prédéfinis</label>
+          <label class="modal-section-label"
+            style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Thèmes
+            prédéfinis</label>
           <div class="wallpaper-presets-grid" id="wallpaper-presets-container">
-            <div class="wallpaper-preset-item active" data-preset="doodle-default" onclick="window.selectWallpaperPreset('doodle-default')">
+            <div class="wallpaper-preset-item active" data-preset="doodle-default"
+              onclick="window.selectWallpaperPreset('doodle-default')">
               <div class="wallpaper-preset-preview doodle-default-preview"></div>
               <span>Doodle Officiel</span>
             </div>
-            <div class="wallpaper-preset-item" data-preset="dark-pure" onclick="window.selectWallpaperPreset('dark-pure')">
+            <div class="wallpaper-preset-item" data-preset="dark-pure"
+              onclick="window.selectWallpaperPreset('dark-pure')">
               <div class="wallpaper-preset-preview dark-pure-preview"></div>
               <span>Sombre Épuré</span>
             </div>
-            <div class="wallpaper-preset-item" data-preset="night-gradient" onclick="window.selectWallpaperPreset('night-gradient')">
+            <div class="wallpaper-preset-item" data-preset="night-gradient"
+              onclick="window.selectWallpaperPreset('night-gradient')">
               <div class="wallpaper-preset-preview night-gradient-preview"></div>
               <span>Nuit Dégradé</span>
             </div>
-            <div class="wallpaper-preset-item" data-preset="emerald-doodle" onclick="window.selectWallpaperPreset('emerald-doodle')">
+            <div class="wallpaper-preset-item" data-preset="emerald-doodle"
+              onclick="window.selectWallpaperPreset('emerald-doodle')">
               <div class="wallpaper-preset-preview emerald-doodle-preview"></div>
               <span>Doodle Émeraude</span>
             </div>
@@ -1869,40 +1954,59 @@
 
           <!-- Custom Image Upload -->
           <div style="margin-top: 1.1rem;">
-            <label class="modal-section-label" style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Photo / Image Personnalisée</label>
-            <div class="wallpaper-upload-zone" id="wallpaper-drop-zone" onclick="document.getElementById('input-custom-wallpaper-file').click();">
-              <input type="file" id="input-custom-wallpaper-file" accept="image/*" style="display: none;" onchange="window.handleCustomWallpaperUpload(event)">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <label class="modal-section-label"
+              style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Photo
+              / Image Personnalisée</label>
+            <div class="wallpaper-upload-zone" id="wallpaper-drop-zone"
+              onclick="document.getElementById('input-custom-wallpaper-file').click();">
+              <input type="file" id="input-custom-wallpaper-file" accept="image/*" style="display: none;"
+                onchange="window.handleCustomWallpaperUpload(event)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="17 8 12 3 7 8"></polyline>
                 <line x1="12" y1="3" x2="12" y2="15"></line>
               </svg>
-              <span style="font-weight: 600; margin-top: 4px; font-size: 0.82rem;">Importer une image depuis votre appareil</span>
-              <span style="font-size: 0.7rem; color: var(--text-dim); margin-top: 2px;">Compressée automatiquement (WebP ~120 Ko) - Stockée localement</span>
+              <span style="font-weight: 600; margin-top: 4px; font-size: 0.82rem;">Importer une image depuis votre
+                appareil</span>
+              <span style="font-size: 0.7rem; color: var(--text-dim); margin-top: 2px;">Compressée automatiquement (WebP
+                ~120 Ko) - Stockée localement</span>
             </div>
-            <div id="wallpaper-custom-preview-row" style="display: none; align-items: center; justify-content: space-between; margin-top: 0.6rem; background: var(--bg-tertiary, #222e35); padding: 0.5rem 0.75rem; border-radius: 8px;">
+            <div id="wallpaper-custom-preview-row"
+              style="display: none; align-items: center; justify-content: space-between; margin-top: 0.6rem; background: var(--bg-tertiary, #222e35); padding: 0.5rem 0.75rem; border-radius: 8px;">
               <div style="display: flex; align-items: center; gap: 8px;">
-                <img id="wallpaper-custom-preview-img" style="width: 38px; height: 38px; object-fit: cover; border-radius: 6px;" alt="Aperçu">
-                <span style="font-size: 0.8rem; color: var(--text-main); font-weight: 500;">Image personnelle active</span>
+                <img id="wallpaper-custom-preview-img"
+                  style="width: 38px; height: 38px; object-fit: cover; border-radius: 6px;" alt="Aperçu">
+                <span style="font-size: 0.8rem; color: var(--text-main); font-weight: 500;">Image personnelle
+                  active</span>
               </div>
-              <button type="button" class="btn-danger-outline" style="font-size: 0.72rem; padding: 4px 8px;" onclick="window.removeCustomWallpaper();">Supprimer</button>
+              <button type="button" class="btn-danger-outline" style="font-size: 0.72rem; padding: 4px 8px;"
+                onclick="window.removeCustomWallpaper();">Supprimer</button>
             </div>
           </div>
 
           <!-- Dim Slider -->
           <div style="margin-top: 1.1rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
-              <label class="modal-section-label" style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; margin: 0;">Assombrissement du fond</label>
+              <label class="modal-section-label"
+                style="font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; margin: 0;">Assombrissement
+                du fond</label>
               <span id="wallpaper-opacity-val" style="font-size: 0.8rem; color: #10b981; font-weight: 700;">82%</span>
             </div>
-            <input type="range" id="wallpaper-dim-slider" min="0" max="95" value="82" style="width: 100%; accent-color: #10b981; cursor: pointer;" oninput="window.updateWallpaperDimOpacity(this.value)">
-            <span style="font-size: 0.7rem; color: var(--text-dim); display: block; margin-top: 2px;">Ajustez l'assombrissement pour garantir une lisibilité optimale du texte.</span>
+            <input type="range" id="wallpaper-dim-slider" min="0" max="95" value="82"
+              style="width: 100%; accent-color: #10b981; cursor: pointer;"
+              oninput="window.updateWallpaperDimOpacity(this.value)">
+            <span style="font-size: 0.7rem; color: var(--text-dim); display: block; margin-top: 2px;">Ajustez
+              l'assombrissement pour garantir une lisibilité optimale du texte.</span>
           </div>
         </div>
 
-        <div class="modal-actions-row" style="padding: 0.85rem 1.25rem; border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));">
-          <button type="button" class="btn-secondary" style="font-size: 0.82rem; padding: 6px 12px;" onclick="window.resetWallpaperToDefault()">Réinitialiser</button>
-          <button type="button" class="btn-primary" style="font-size: 0.82rem; padding: 6px 16px;" onclick="window.closeModal('chat-wallpaper-modal')">Terminé</button>
+        <div class="modal-actions-row"
+          style="padding: 0.85rem 1.25rem; border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));">
+          <button type="button" class="btn-secondary" style="font-size: 0.82rem; padding: 6px 12px;"
+            onclick="window.resetWallpaperToDefault()">Réinitialiser</button>
+          <button type="button" class="btn-primary" style="font-size: 0.82rem; padding: 6px 16px;"
+            onclick="window.closeModal('chat-wallpaper-modal')">Terminé</button>
         </div>
       </div>
     </div>
@@ -1973,7 +2077,8 @@
               <span class="qr-user-label">Votre carte de contact :</span>
               <strong id="my-username-tag" class="qr-username-text">@...</strong>
             </div>
-            <p class="qr-subtitle">Copiez et partagez votre lien ou faites scanner le code QR pour vous connecter avec vos proches.
+            <p class="qr-subtitle">Copiez et partagez votre lien ou faites scanner le code QR pour vous connecter avec
+              vos proches.
             </p>
             <div class="qr-action-buttons">
               <button type="button" class="btn-copy-username" id="btn-copy-my-username" title="Copier mon pseudo">
@@ -2128,7 +2233,8 @@
         <div class="modal-top">
           <div class="modal-title-with-icon">
             <div class="modal-icon-badge" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
                 <line x1="16" y1="2" x2="16" y2="6"></line>
                 <line x1="8" y1="2" x2="8" y2="6"></line>
@@ -2137,41 +2243,60 @@
             </div>
             <div>
               <h3>Programmer une Réunion</h3>
-              <p class="modal-subtitle" style="font-size: 0.78rem; color: #94a3b8; margin: 2px 0 0 0;">Notification immédiate et rappel 15 min avant pour les membres</p>
+              <p class="modal-subtitle" style="font-size: 0.78rem; color: #94a3b8; margin: 2px 0 0 0;">Notification
+                immédiate et rappel 15 min avant pour les membres</p>
             </div>
           </div>
-          <button type="button" class="btn-close" onclick="window.closeScheduleMeetingModal && window.closeScheduleMeetingModal();" aria-label="Fermer">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="btn-close"
+            onclick="window.closeScheduleMeetingModal && window.closeScheduleMeetingModal();" aria-label="Fermer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </button>
         </div>
 
-        <form id="schedule-meeting-form" onsubmit="window.submitScheduleMeetingForm && window.submitScheduleMeetingForm(event);">
+        <form id="schedule-meeting-form"
+          onsubmit="window.submitScheduleMeetingForm && window.submitScheduleMeetingForm(event);">
           <div class="input-field" style="margin-bottom: 14px;">
-            <label for="schedule-meeting-title" style="display: block; font-size: 0.82rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Titre / Sujet de la réunion *</label>
-            <input type="text" id="schedule-meeting-title" class="modal-styled-input" placeholder="ex: Point d'avancement & Stratégie" required autocomplete="off" maxlength="120" style="width: 100%; box-sizing: border-box;">
+            <label for="schedule-meeting-title"
+              style="display: block; font-size: 0.82rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Titre /
+              Sujet de la réunion *</label>
+            <input type="text" id="schedule-meeting-title" class="modal-styled-input"
+              placeholder="ex: Point d'avancement & Stratégie" required autocomplete="off" maxlength="120"
+              style="width: 100%; box-sizing: border-box;">
           </div>
 
           <div class="input-field" style="margin-bottom: 14px;">
-            <label for="schedule-meeting-datetime" style="display: block; font-size: 0.82rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Date et Heure de début *</label>
-            <input type="datetime-local" id="schedule-meeting-datetime" class="modal-styled-input" required style="width: 100%; box-sizing: border-box;">
-            <div style="font-size: 0.74rem; color: #818cf8; margin-top: 5px; display: flex; align-items: center; gap: 4px;">
+            <label for="schedule-meeting-datetime"
+              style="display: block; font-size: 0.82rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Date et
+              Heure de début *</label>
+            <input type="datetime-local" id="schedule-meeting-datetime" class="modal-styled-input" required
+              style="width: 100%; box-sizing: border-box;">
+            <div
+              style="font-size: 0.74rem; color: #818cf8; margin-top: 5px; display: flex; align-items: center; gap: 4px;">
               <span>⏰ Rappel automatique envoyé en push 15 min avant le début</span>
             </div>
           </div>
 
           <div class="input-field" style="margin-bottom: 14px;">
-            <label for="schedule-meeting-desc" style="display: block; font-size: 0.82rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Ordre du jour / Notes (optionnel)</label>
-            <textarea id="schedule-meeting-desc" class="modal-styled-input" rows="3" placeholder="Points à aborder, ordre du jour, lien documents..." maxlength="500" style="width: 100%; box-sizing: border-box; resize: vertical; font-family: inherit;"></textarea>
+            <label for="schedule-meeting-desc"
+              style="display: block; font-size: 0.82rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Ordre du
+              jour / Notes (optionnel)</label>
+            <textarea id="schedule-meeting-desc" class="modal-styled-input" rows="3"
+              placeholder="Points à aborder, ordre du jour, lien documents..." maxlength="500"
+              style="width: 100%; box-sizing: border-box; resize: vertical; font-family: inherit;"></textarea>
           </div>
 
-          <div id="schedule-meeting-error" class="form-error-msg" style="display: none; margin-bottom: 12px; color: #ef4444; font-size: 0.8rem;"></div>
+          <div id="schedule-meeting-error" class="form-error-msg"
+            style="display: none; margin-bottom: 12px; color: #ef4444; font-size: 0.8rem;"></div>
 
           <div class="modal-actions-row">
-            <button type="button" class="btn-cancel-modal" onclick="window.closeScheduleMeetingModal && window.closeScheduleMeetingModal();">Annuler</button>
-            <button type="submit" class="btn-submit-modal" id="btn-submit-schedule-meeting" style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);">Programmer la réunion</button>
+            <button type="button" class="btn-cancel-modal"
+              onclick="window.closeScheduleMeetingModal && window.closeScheduleMeetingModal();">Annuler</button>
+            <button type="submit" class="btn-submit-modal" id="btn-submit-schedule-meeting"
+              style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);">Programmer la réunion</button>
           </div>
         </form>
       </div>
@@ -2437,7 +2562,8 @@
       <div class="feature-info-card" role="dialog" aria-modal="true" aria-labelledby="feature-info-title">
         <div class="feature-info-top">
           <div class="feature-info-icon-wrapper" id="feature-info-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"></circle>
               <line x1="12" y1="16" x2="12" y2="12"></line>
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -2448,7 +2574,8 @@
             <h3 id="feature-info-title">Nom de l'outil</h3>
           </div>
           <button type="button" class="feature-info-close" id="btn-close-feature-info" aria-label="Fermer">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -3327,8 +3454,8 @@
           <div class="forward-file-preview-banner" id="forward-file-preview-banner"></div>
           <input type="search" id="forward-search-input" name="forward_search" class="form-input-clean"
             placeholder="Rechercher un contact ou salon..." oninput="window.filterForwardDestinations(this.value)"
-            autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" inputmode="search" enterkeyhint="search"
-            data-form-type="other" data-1p-ignore="true" data-lpignore="true" data-bwignore="true"
+            autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" inputmode="search"
+            enterkeyhint="search" data-form-type="other" data-1p-ignore="true" data-lpignore="true" data-bwignore="true"
             aria-autocomplete="none">
           <div class="forward-destinations-list" id="forward-destinations-list"></div>
         </div>
@@ -3350,7 +3477,8 @@
             </svg>
             <h3 id="share-target-modal-title">Partager sur DigiCom</h3>
           </div>
-          <button type="button" class="btn-close-modal" onclick="window.closeShareTargetModal && window.closeShareTargetModal()">
+          <button type="button" class="btn-close-modal"
+            onclick="window.closeShareTargetModal && window.closeShareTargetModal()">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
               stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -3361,10 +3489,11 @@
         <div class="modal-body">
           <div id="share-target-preview-box" style="margin-bottom: 0.75rem;"></div>
           <input type="text" id="share-target-caption-input" class="form-input-clean"
-            placeholder="Ajouter un message ou une légende (optionnel)..."
-            style="margin-bottom: 0.65rem;" autocomplete="off">
+            placeholder="Ajouter un message ou une légende (optionnel)..." style="margin-bottom: 0.65rem;"
+            autocomplete="off">
           <input type="search" id="share-target-search-input" class="form-input-clean"
-            placeholder="Envoyer à un contact ou salon..." oninput="window.filterShareTargetDestinations && window.filterShareTargetDestinations(this.value)"
+            placeholder="Envoyer à un contact ou salon..."
+            oninput="window.filterShareTargetDestinations && window.filterShareTargetDestinations(this.value)"
             autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <div class="forward-destinations-list" id="share-target-destinations-list"></div>
         </div>
@@ -3467,16 +3596,21 @@
             </div>
           </div>
 
-          <div class="profile-form-group" style="margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid rgba(255,255,255,0.08);">
-            <label for="select-profile-privacy-last-seen" style="font-weight: 600;">Visibilité de ma présence ("En ligne le...")</label>
+          <div class="profile-form-group"
+            style="margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid rgba(255,255,255,0.08);">
+            <label for="select-profile-privacy-last-seen" style="font-weight: 600;">Visibilité de ma présence ("En ligne
+              le...")</label>
             <div class="profile-input-wrapper" style="margin-top: 0.35rem;">
-              <select id="select-profile-privacy-last-seen" class="form-input-clean" style="cursor: pointer; width: 100%; background: #111b21; color: #f8fafc; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.88rem;">
+              <select id="select-profile-privacy-last-seen" class="form-input-clean"
+                style="cursor: pointer; width: 100%; background: #111b21; color: #f8fafc; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.88rem;">
                 <option value="contacts" selected>Mes contacts uniquement (Par défaut)</option>
                 <option value="everyone">Tout le monde</option>
                 <option value="nobody">Personne (Mode Anonyme)</option>
               </select>
             </div>
-            <small class="profile-field-hint" style="display: block; margin-top: 0.35rem; color: #8696a0; font-size: 0.78rem;">Définit qui peut voir votre heure de dernière connexion lorsqu'elle s'affiche sous votre nom.</small>
+            <small class="profile-field-hint"
+              style="display: block; margin-top: 0.35rem; color: #8696a0; font-size: 0.78rem;">Définit qui peut voir
+              votre heure de dernière connexion lorsqu'elle s'affiche sous votre nom.</small>
           </div>
 
           <div class="profile-footer-actions">
@@ -3525,26 +3659,34 @@
     </div>
 
     <!-- About DigiCom Modal (Fiche de Présentation) -->
-    <div class="modal-backdrop" id="modal-about-digicom" style="display: none;" onclick="if(event.target===this)window.closeAboutModal();">
+    <div class="modal-backdrop" id="modal-about-digicom" style="display: none;"
+      onclick="if(event.target===this)window.closeAboutModal();">
       <div class="modal-card about-modal-card">
-        <div class="modal-header about-modal-header" style="justify-content: center !important; text-align: center; padding-top: 1.8rem; padding-bottom: 1rem; margin-bottom: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.08);">
-          <h3 style="margin: 0; font-size: 1.25rem; font-weight: 700; color: #e9edef; text-align: center; width: 100%;">À propos de DigiCom</h3>
+        <div class="modal-header about-modal-header"
+          style="justify-content: center !important; text-align: center; padding-top: 1.8rem; padding-bottom: 1rem; margin-bottom: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.08);">
+          <h3 style="margin: 0; font-size: 1.25rem; font-weight: 700; color: #e9edef; text-align: center; width: 100%;">
+            À propos de DigiCom</h3>
         </div>
 
         <div class="about-modal-body">
           <div class="about-section about-intro-section" style="gap: 1.15rem; padding-top: 0.25rem;">
             <p style="margin: 0; font-size: 0.95rem; line-height: 1.65; color: #e9edef;">
-              <strong>DigiCom</strong> est pensée pour celles et ceux qui construisent des projets sérieux et veulent préserver l'intimité de leurs échanges. Loin du bruit permanent des réseaux, du buzz et des statuts éphémères.
+              <strong>DigiCom</strong> est pensée pour celles et ceux qui construisent des projets sérieux et veulent
+              préserver l'intimité de leurs échanges. Loin du bruit permanent des réseaux, du buzz et des statuts
+              éphémères.
             </p>
 
-            <div style="background: rgba(37, 211, 102, 0.08); border-left: 3px solid #25d366; border-radius: 6px; padding: 0.85rem 1rem;">
+            <div
+              style="background: rgba(37, 211, 102, 0.08); border-left: 3px solid #25d366; border-radius: 6px; padding: 0.85rem 1rem;">
               <p style="margin: 0; font-size: 0.95rem; line-height: 1.65; color: #e9edef; font-weight: 500;">
-                L'Afrique n'a pas besoin de plus de distraction. Elle a besoin de concentration et d'outils souverains qui protègent son temps et ses données.
+                L'Afrique n'a pas besoin de plus de distraction. Elle a besoin de concentration et d'outils souverains
+                qui protègent son temps et ses données.
               </p>
             </div>
 
             <p style="margin: 0; font-size: 0.92rem; line-height: 1.65; color: #aebac1;">
-              <strong>DigiCom</strong> offre un espace épuré, confidentiel et sans distraction sur smartphone, tablette et ordinateur.
+              <strong>DigiCom</strong> offre un espace épuré, confidentiel et sans distraction sur smartphone, tablette
+              et ordinateur.
             </p>
           </div>
 
@@ -3553,7 +3695,8 @@
             <div class="about-grid">
               <div class="about-item">
                 <span class="about-item-title">Données sous contrôle exclusif</span>
-                <p>Tous les messages, fichiers multimédias et flux vocaux sont stockés et hébergés sur un serveur privé dédié.</p>
+                <p>Tous les messages, fichiers multimédias et flux vocaux sont stockés et hébergés sur un serveur privé
+                  dédié.</p>
               </div>
               <div class="about-item">
                 <span class="about-item-title">Confidentialité par défaut</span>
@@ -3561,11 +3704,13 @@
               </div>
               <div class="about-item">
                 <span class="about-item-title">Fonctionnement hors-ligne</span>
-                <p>Vos discussions et répertoires restent accessibles sans connexion Internet grâce au stockage local sécurisé.</p>
+                <p>Vos discussions et répertoires restent accessibles sans connexion Internet grâce au stockage local
+                  sécurisé.</p>
               </div>
               <div class="about-item">
                 <span class="about-item-title">Sobriété et rapidité</span>
-                <p>Interface ultra-légère assurant un chargement instantané tout en préservant la mémoire de votre appareil.</p>
+                <p>Interface ultra-légère assurant un chargement instantané tout en préservant la mémoire de votre
+                  appareil.</p>
               </div>
             </div>
           </div>
@@ -3573,37 +3718,51 @@
           <div class="about-section">
             <h4 class="about-section-title">Discussions Privées (1-à-1)</h4>
             <ul class="about-features-list">
-              <li><strong>Messagerie instantanée directe :</strong> Envoi instantané avec horodatage et accusés précis (envoyé, distribué, lu).</li>
-              <li><strong>Notes vocales haute définition :</strong> Enregistrement avec pré-écoute, contrôle de vitesse de lecture et onde dynamique.</li>
-              <li><strong>Partage de médias optimisé :</strong> Photos, vidéos et documents avec compression automatique locale pour préserver la bande passante.</li>
-              <li><strong>Discrétion renforcée :</strong> Rappel et suppression de messages pour tous en temps réel, masquage d'écran anti-regards indiscrets.</li>
+              <li><strong>Messagerie instantanée directe :</strong> Envoi instantané avec horodatage et accusés précis
+                (envoyé, distribué, lu).</li>
+              <li><strong>Notes vocales haute définition :</strong> Enregistrement avec pré-écoute, contrôle de vitesse
+                de lecture et onde dynamique.</li>
+              <li><strong>Partage de médias optimisé :</strong> Photos, vidéos et documents avec compression automatique
+                locale pour préserver la bande passante.</li>
+              <li><strong>Discrétion renforcée :</strong> Rappel et suppression de messages pour tous en temps réel,
+                masquage d'écran anti-regards indiscrets.</li>
             </ul>
           </div>
 
           <div class="about-section">
             <h4 class="about-section-title">Salons Collaboratifs de Groupe</h4>
             <ul class="about-features-list">
-              <li><strong>Espaces d'équipe ou familiaux :</strong> Salons thématiques fermés avec gouvernance claire (créateur, administrateurs et membres).</li>
-              <li><strong>Délégation du rôle d'administrateur :</strong> Le créateur ou l'administrateur du salon peut aussi déléguer le rôle d'administrateur à un membre pour l'aider à modérer et gérer le salon.</li>
-              <li><strong>Gestion des tâches (Kanban) :</strong> Attribution de tâches, suivi des étapes (À faire, En cours, Terminé) avec alertes automatiques.</li>
-              <li><strong>Visioconférences collectives :</strong> Réunions vidéo de groupe d'un seul clic, sans lien externe ni inscription tierce.</li>
-              <li><strong>Registre des Décisions :</strong> Mémorisation officielle des accords et validations prises par le groupe.</li>
-              <li><strong>Caisse & Trésorerie :</strong> Journal de transparence financière pour suivre cotisations et dépenses collectives.</li>
-              <li><strong>Coffre-fort documentaire :</strong> Répertoire centralisé de tous les fichiers et pièces jointes échangés.</li>
+              <li><strong>Espaces d'équipe ou familiaux :</strong> Salons thématiques fermés avec gouvernance claire
+                (créateur, administrateurs et membres).</li>
+              <li><strong>Délégation du rôle d'administrateur :</strong> Le créateur ou l'administrateur du salon peut
+                aussi déléguer le rôle d'administrateur à un membre pour l'aider à modérer et gérer le salon.</li>
+              <li><strong>Gestion des tâches (Kanban) :</strong> Attribution de tâches, suivi des étapes (À faire, En
+                cours, Terminé) avec alertes automatiques.</li>
+              <li><strong>Visioconférences collectives :</strong> Réunions vidéo de groupe d'un seul clic, sans lien
+                externe ni inscription tierce.</li>
+              <li><strong>Registre des Décisions :</strong> Mémorisation officielle des accords et validations prises
+                par le groupe.</li>
+              <li><strong>Caisse & Trésorerie :</strong> Journal de transparence financière pour suivre cotisations et
+                dépenses collectives.</li>
+              <li><strong>Coffre-fort documentaire :</strong> Répertoire centralisé de tous les fichiers et pièces
+                jointes échangés.</li>
             </ul>
           </div>
 
           <div class="about-section">
             <h4 class="about-section-title">Connexions & Sécurité</h4>
             <ul class="about-features-list">
-              <li><strong>Connexion simplifiée :</strong> Ajout par QR Code, par pseudonyme ou par partage de lien d'invitation direct.</li>
-              <li><strong>Code PIN de secours :</strong> Verrouillage supplémentaire sur l'appareil pour protéger l'accès à vos discussions.</li>
+              <li><strong>Connexion simplifiée :</strong> Ajout par QR Code, par pseudonyme ou par partage de lien
+                d'invitation direct.</li>
+              <li><strong>Code PIN de secours :</strong> Verrouillage supplémentaire sur l'appareil pour protéger
+                l'accès à vos discussions.</li>
             </ul>
           </div>
         </div>
 
         <div class="modal-footer about-modal-footer">
-          <button type="button" class="btn-contract-btn btn-contract-accept-lg" onclick="window.closeAboutModal()" style="width: 100%;">
+          <button type="button" class="btn-contract-btn btn-contract-accept-lg" onclick="window.closeAboutModal()"
+            style="width: 100%;">
             <span>Fermer la présentation</span>
           </button>
         </div>
@@ -3611,7 +3770,8 @@
     </div>
 
     <!-- In-Chat Salon Meeting Floating Window (Approche B / Document PiP) -->
-    <div id="salon-floating-meeting" class="salon-floating-meeting" style="display: none;" role="region" aria-label="Réunion de salon en direct">
+    <div id="salon-floating-meeting" class="salon-floating-meeting" style="display: none;" role="region"
+      aria-label="Réunion de salon en direct">
       <div class="salon-meeting-header" id="salon-meeting-drag-handle">
         <div class="salon-meeting-header-title">
           <span class="salon-meeting-live-pulse" aria-hidden="true"></span>
@@ -3619,21 +3779,31 @@
         </div>
         <div class="salon-meeting-controls">
           <!-- Document Picture-in-Picture Button (Chrome / Edge / SAW style) -->
-          <button type="button" class="meeting-ctrl-btn" id="btn-meeting-doc-pip" onclick="window.toggleDocumentPiP && window.toggleDocumentPiP()" title="Ouvrir en fenêtre externe détachée (Picture-in-Picture)" aria-label="Picture-in-Picture" style="display: none;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="meeting-ctrl-btn" id="btn-meeting-doc-pip"
+            onclick="window.toggleDocumentPiP && window.toggleDocumentPiP()"
+            title="Ouvrir en fenêtre externe détachée (Picture-in-Picture)" aria-label="Picture-in-Picture"
+            style="display: none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <rect x="2" y="3" width="20" height="14" rx="2"></rect>
               <rect x="12" y="9" width="8" height="6" rx="1"></rect>
             </svg>
           </button>
           <!-- Minimize to floating pill -->
-          <button type="button" class="meeting-ctrl-btn" id="btn-meeting-minimize" onclick="window.minimizeSalonMeeting && window.minimizeSalonMeeting()" title="Réduire en pastille" aria-label="Réduire en pastille">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="meeting-ctrl-btn" id="btn-meeting-minimize"
+            onclick="window.minimizeSalonMeeting && window.minimizeSalonMeeting()" title="Réduire en pastille"
+            aria-label="Réduire en pastille">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
           </button>
           <!-- Maximize / Restore Toggle -->
-          <button type="button" class="meeting-ctrl-btn" id="btn-meeting-expand" onclick="window.toggleExpandSalonMeeting && window.toggleExpandSalonMeeting()" title="Agrandir / Réduire la taille" aria-label="Agrandir / Réduire">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="meeting-ctrl-btn" id="btn-meeting-expand"
+            onclick="window.toggleExpandSalonMeeting && window.toggleExpandSalonMeeting()"
+            title="Agrandir / Réduire la taille" aria-label="Agrandir / Réduire">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 3 21 3 21 9"></polyline>
               <polyline points="9 21 3 21 3 15"></polyline>
               <line x1="21" y1="3" x2="14" y2="10"></line>
@@ -3641,8 +3811,11 @@
             </svg>
           </button>
           <!-- Close / Hang up button (Hôte termine pour tous, participant quitte) -->
-          <button type="button" class="meeting-ctrl-btn danger" id="btn-meeting-close" onclick="window.closeSalonMeeting && window.closeSalonMeeting()" title="Quitter la réunion" aria-label="Quitter">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="meeting-ctrl-btn danger" id="btn-meeting-close"
+            onclick="window.closeSalonMeeting && window.closeSalonMeeting()" title="Quitter la réunion"
+            aria-label="Quitter">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -3655,11 +3828,16 @@
     </div>
 
     <!-- Minimized Floating Pill (When meeting is minimized to keep chatting easily) -->
-    <div id="salon-meeting-pill" class="salon-meeting-pill" style="display: none;" onclick="window.restoreSalonMeeting && window.restoreSalonMeeting()" role="button" tabindex="0" aria-label="Agrandir la réunion">
+    <div id="salon-meeting-pill" class="salon-meeting-pill" style="display: none;"
+      onclick="window.restoreSalonMeeting && window.restoreSalonMeeting()" role="button" tabindex="0"
+      aria-label="Agrandir la réunion">
       <span class="salon-meeting-live-pulse" aria-hidden="true"></span>
       <span class="salon-meeting-pill-text" id="salon-meeting-pill-text">Réunion en cours</span>
-      <button type="button" class="salon-meeting-pill-hangup" onclick="event.stopPropagation(); window.closeSalonMeeting && window.closeSalonMeeting();" title="Quitter la réunion" aria-label="Quitter">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <button type="button" class="salon-meeting-pill-hangup"
+        onclick="event.stopPropagation(); window.closeSalonMeeting && window.closeSalonMeeting();"
+        title="Quitter la réunion" aria-label="Quitter">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" stroke-linejoin="round">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
@@ -3676,8 +3854,11 @@
     </div>
 
     <!-- Sleek Floating iOS Safari Install Banner -->
-    <div id="ios-install-banner" class="ios-install-banner" role="dialog" aria-label="Installer DigiCom sur l'écran d'accueil" style="display: none;">
-      <button type="button" class="ios-banner-close" onclick="window.dismissIosInstallBanner && window.dismissIosInstallBanner()" aria-label="Fermer" title="Fermer">✕</button>
+    <div id="ios-install-banner" class="ios-install-banner" role="dialog"
+      aria-label="Installer DigiCom sur l'écran d'accueil" style="display: none;">
+      <button type="button" class="ios-banner-close"
+        onclick="window.dismissIosInstallBanner && window.dismissIosInstallBanner()" aria-label="Fermer"
+        title="Fermer">✕</button>
       <div class="ios-banner-top">
         <img src="/img/icon-192.webp" alt="DigiCom" class="ios-banner-icon" width="30" height="30">
         <div class="ios-banner-info">
@@ -3688,7 +3869,8 @@
       <div class="ios-banner-instruction">
         <span>Touchez</span>
         <span class="ios-instruction-badge">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
             <polyline points="16 6 12 2 8 6"></polyline>
             <line x1="12" y1="2" x2="12" y2="15"></line>
@@ -3697,7 +3879,8 @@
         </span>
         <span>puis</span>
         <span class="ios-instruction-badge">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
@@ -3708,22 +3891,24 @@
     </div>
 
     <!-- Simple Custom Confirmation Modal (Zero SVG, Zero Emoji, Pure Native Style) -->
-    <div class="confirm-dialog-backdrop" id="custom-confirm-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="confirm-dialog-backdrop" id="custom-confirm-modal" style="display: none;" role="dialog"
+      aria-modal="true" aria-labelledby="confirm-modal-title">
       <div class="confirm-dialog-card">
         <h3 class="confirm-dialog-title" id="confirm-modal-title">Confirmation</h3>
         <p class="confirm-dialog-text" id="confirm-modal-text">Voulez-vous continuer ?</p>
         <div class="confirm-dialog-actions">
           <button type="button" class="confirm-btn confirm-btn-cancel" id="confirm-modal-btn-cancel">Annuler</button>
-          <button type="button" class="confirm-btn confirm-btn-confirm" id="confirm-modal-btn-confirm">Supprimer</button>
+          <button type="button" class="confirm-btn confirm-btn-confirm"
+            id="confirm-modal-btn-confirm">Supprimer</button>
         </div>
       </div>
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1498" defer></script>
-    <script src="/js/idb-store.min.js?v=1498" defer></script>
-    <script src="/js/push-client.min.js?v=1498" defer></script>
-    <script src="/js/app.min.js?v=1498" defer></script>
+    <script src="/socket.io/socket.io.js?v=1506" defer></script>
+    <script src="/js/idb-store.min.js?v=1506" defer></script>
+    <script src="/js/push-client.min.js?v=1506" defer></script>
+    <script src="/js/app.min.js?v=1506" defer></script>
   </body>
 
 </html>

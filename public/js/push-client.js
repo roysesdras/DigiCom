@@ -36,7 +36,7 @@ class DigiPushClient {
       try {
         this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1489');
         console.log('[+] Service Worker registered with scope:', this.swRegistration.scope);
-        try { await this.swRegistration.update(); } catch (e) {}
+        try { await this.swRegistration.update(); } catch (e) { }
 
         if (this.swRegistration && 'periodicSync' in this.swRegistration) {
           try {
@@ -48,7 +48,7 @@ class DigiPushClient {
                 });
               }
             }
-          } catch (e) {}
+          } catch (e) { }
         }
 
         const existingSubscription = await this.swRegistration.pushManager.getSubscription();
@@ -106,7 +106,7 @@ class DigiPushClient {
       // 3. Unsubscribe any existing stale subscription to force fresh key match
       const existing = await this.swRegistration.pushManager.getSubscription();
       if (existing) {
-        try { await existing.unsubscribe(); } catch (e) {}
+        try { await existing.unsubscribe(); } catch (e) { }
       }
 
       // 4. Subscribe with PushManager
@@ -128,6 +128,9 @@ class DigiPushClient {
       if (syncRes.ok) {
         this.isSubscribed = true;
         console.log('[+] Web Push subscription successfully activated on server for user:', userId);
+        if (typeof window.syncPushBellUI === 'function') {
+          window.syncPushBellUI(true);
+        }
         const pushBtn = document.getElementById('btn-push-toggle');
         if (pushBtn) pushBtn.classList.add('active');
         return true;
@@ -183,7 +186,7 @@ class DigiPushClient {
         }
         if (!matches) {
           console.log('[*] VAPID key mismatch detected. Unsubscribing stale subscription...');
-          try { await subscription.unsubscribe(); } catch (e) {}
+          try { await subscription.unsubscribe(); } catch (e) { }
           subscription = null;
         }
       }
@@ -207,6 +210,9 @@ class DigiPushClient {
         if (syncRes.ok) {
           this.isSubscribed = true;
           console.log('[+] Web Push subscription auto-synced seamlessly on startup!');
+          if (typeof window.syncPushBellUI === 'function') {
+            window.syncPushBellUI(true);
+          }
           const pushBtn = document.getElementById('btn-push-toggle');
           if (pushBtn) pushBtn.classList.add('active');
           return true;
@@ -214,6 +220,9 @@ class DigiPushClient {
       }
     } catch (err) {
       console.warn('[-] Silent Web Push autoSync background warning:', err.message);
+    }
+    if (typeof window.syncPushBellUI === 'function') {
+      window.syncPushBellUI(false);
     }
     return false;
   }
@@ -223,7 +232,7 @@ class DigiPushClient {
       if (!this.swRegistration && ('serviceWorker' in navigator)) {
         try {
           this.swRegistration = await navigator.serviceWorker.ready;
-        } catch (e) {}
+        } catch (e) { }
       }
       if (this.swRegistration && this.swRegistration.pushManager) {
         const subscription = await this.swRegistration.pushManager.getSubscription();
@@ -233,11 +242,14 @@ class DigiPushClient {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ endpoint: endpoint })
-          }).catch(() => {});
-          await subscription.unsubscribe().catch(() => {});
+          }).catch(() => { });
+          await subscription.unsubscribe().catch(() => { });
         }
       }
       this.isSubscribed = false;
+      if (typeof window.syncPushBellUI === 'function') {
+        window.syncPushBellUI(false);
+      }
       console.log('[+] Web Push subscription unsubscribed clean.');
       return true;
     } catch (err) {

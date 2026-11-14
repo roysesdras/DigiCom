@@ -33,14 +33,14 @@ async function runPushHygiene() {
     const orphansDeleted = (orphanRes && orphanRes.changes) || 0;
     console.log(`[+] Souscriptions orphelines supprimées : ${orphansDeleted}`);
 
-    // Étape 2/4 : Dédoublonnage des appareils par utilisateur (garde le plus récent par utilisateur)
-    console.log('[*] Étape 2/4 : Dédoublonnage des appareils par utilisateur...');
+    // Étape 2/4 : Dédoublonnage des endpoints identiques (tout en conservant tous les appareils actifs de l'utilisateur)
+    console.log('[*] Étape 2/4 : Dédoublonnage des endpoints en double...');
     const dupRes = await db.run(`
       DELETE FROM push_subscriptions
       WHERE id NOT IN (
         SELECT MAX(id)
         FROM push_subscriptions
-        GROUP BY user_id
+        GROUP BY user_id, endpoint
       )
     `);
     const duplicatesPruned = (dupRes && dupRes.changes) || 0;
