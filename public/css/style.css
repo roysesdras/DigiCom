@@ -4808,24 +4808,27 @@ input[type="search"] {
     will-change: transform, opacity;
   }
 
-  /* Default State on Mobile: Show Contacts List */
+  /* Default State on Mobile: Show Contacts List (Android Fragment Stack) */
   .bento-sidebar {
     display: flex;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
     opacity: 1;
+    filter: brightness(1);
     z-index: 10;
     pointer-events: auto;
-    transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.36s ease;
+    will-change: transform, filter;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .bento-chat {
     display: flex;
-    transform: translateX(100%);
-    opacity: 0;
+    transform: translate3d(100%, 0, 0);
+    opacity: 1;
     z-index: 20;
     pointer-events: none;
-    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.5);
-    transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.36s ease;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.62);
+    will-change: transform;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Disable transitions while app is launching to avoid any blank slide animation */
@@ -4836,17 +4839,18 @@ input[type="search"] {
     transition: none !important;
   }
 
-  /* Active Chat State on Mobile: Slide Chat in smoothly, sidebar retreats with parallax */
+  /* Active Chat State on Mobile: Solid Activity Slide-In, sidebar retreats with parallax dim */
   html.mobile-chat-open .bento-sidebar,
   body.mobile-chat-open .bento-sidebar {
-    transform: translateX(-18%);
-    opacity: 0.85;
+    transform: translate3d(-24%, 0, 0);
+    opacity: 1;
+    filter: brightness(0.72);
     pointer-events: none;
   }
 
   html.mobile-chat-open .bento-chat,
   body.mobile-chat-open .bento-chat {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
     opacity: 1;
     pointer-events: auto;
   }
@@ -13363,6 +13367,36 @@ mark.chat-search-match.current-active {
   line-height: 1.45;
   color: #94a3b8;
   word-break: break-word;
+  white-space: pre-line;
+}
+
+.confirm-dialog-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(11, 20, 26, 0.9);
+  color: #e9edef;
+  border-radius: 10px;
+  padding: 0.68rem 0.85rem;
+  font-size: 0.95rem;
+  font-family: inherit;
+  margin: -0.35rem 0 1.15rem 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: box-shadow 0.18s ease;
+}
+
+.confirm-dialog-input:focus {
+  box-shadow: inset 0 0 0 1.5px #00a884;
+}
+
+.confirm-dialog-input.is-code {
+  font-family: monospace;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: #34d399;
+  text-align: center;
+  background: rgba(16, 185, 129, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.35);
 }
 
 .confirm-dialog-actions {
@@ -13664,6 +13698,198 @@ mark.chat-search-match.current-active {
 }
 
 /* =========================================================
+   NATIVE ANDROID DOCUMENT BOTTOM SHEET (ZERO CHROME TAB)
+   ========================================================= */
+.native-doc-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  z-index: 10050;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  animation: confirmFadeIn 0.16s ease-out;
+}
+
+.native-doc-sheet {
+  width: 100%;
+  max-width: 480px;
+  background: #141e24;
+  border-radius: 22px 22px 0 0;
+  padding: 0.65rem 1.2rem 1.45rem;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.65);
+  box-sizing: border-box;
+  animation: docSheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 769px) {
+  .native-doc-backdrop {
+    align-items: center;
+    padding: 1.5rem;
+  }
+
+  .native-doc-sheet {
+    border-radius: 20px;
+    padding: 1.1rem 1.35rem 1.35rem;
+  }
+}
+
+@keyframes docSheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+.native-doc-drag-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 0 auto 0.9rem;
+}
+
+.native-doc-header {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.15rem;
+}
+
+.native-doc-badge {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.native-doc-badge.type-pdf {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.native-doc-badge.type-word {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+.native-doc-badge.type-excel {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.native-doc-badge.type-archive {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.native-doc-ext {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+  text-transform: uppercase;
+}
+
+.native-doc-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.native-doc-title {
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.2rem;
+}
+
+.native-doc-meta {
+  font-size: 0.82rem;
+  color: #94a3b8;
+}
+
+.native-doc-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: #94a3b8;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.native-doc-text-preview {
+  max-height: 210px;
+  overflow-y: auto;
+  background: rgba(9, 15, 20, 0.85);
+  color: #cbd5e1;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  font-family: monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0 0 1.1rem 0;
+}
+
+.native-doc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.native-doc-btn {
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  border: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.native-doc-btn:active {
+  transform: scale(0.98);
+}
+
+.native-doc-btn-primary {
+  background: linear-gradient(135deg, #00a884 0%, #007a60 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 168, 132, 0.35);
+}
+
+.native-doc-btn-secondary {
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+}
+
+/* =========================================================
    NATIVE ANDROID VIDEO BUBBLE & LIGHTBOX PLAYER (ZERO CHROME UI)
    ========================================================= */
 .chat-video-card {
@@ -13910,3 +14136,366 @@ mark.chat-search-match.current-active {
   border-color: rgba(16, 185, 129, 0.45);
   color: #34d399;
 }
+
+/* =========================================================
+   NATIVE ANDROID DOCUMENT BOTTOM SHEET (ZERO CHROME TAB)
+   ========================================================= */
+.native-doc-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  z-index: 10050;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  animation: confirmFadeIn 0.16s ease-out;
+}
+
+.native-doc-sheet {
+  width: 100%;
+  max-width: 480px;
+  background: #141e24;
+  border-radius: 22px 22px 0 0;
+  padding: 0.65rem 1.2rem 1.45rem;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.65);
+  box-sizing: border-box;
+  animation: docSheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 769px) {
+  .native-doc-backdrop {
+    align-items: center;
+    padding: 1.5rem;
+  }
+
+  .native-doc-sheet {
+    border-radius: 20px;
+    padding: 1.1rem 1.35rem 1.35rem;
+  }
+}
+
+@keyframes docSheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+.native-doc-drag-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 0 auto 0.9rem;
+}
+
+.native-doc-header {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.15rem;
+}
+
+.native-doc-badge {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.native-doc-badge.type-pdf {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.native-doc-badge.type-word {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+.native-doc-badge.type-excel {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.native-doc-badge.type-archive {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.native-doc-ext {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+  text-transform: uppercase;
+}
+
+.native-doc-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.native-doc-title {
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.2rem;
+}
+
+.native-doc-meta {
+  font-size: 0.82rem;
+  color: #94a3b8;
+}
+
+.native-doc-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: #94a3b8;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.native-doc-text-preview {
+  max-height: 210px;
+  overflow-y: auto;
+  background: rgba(9, 15, 20, 0.85);
+  color: #cbd5e1;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  font-family: monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0 0 1.1rem 0;
+}
+
+.native-doc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.native-doc-btn {
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  border: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.native-doc-btn:active {
+  transform: scale(0.98);
+}
+
+.native-doc-btn-primary {
+  background: linear-gradient(135deg, #00a884 0%, #007a60 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 168, 132, 0.35);
+}
+
+.native-doc-btn-secondary {
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+}
+
+
+/* =========================================================
+   GLOBAL NATIVE ANDROID LONG-PRESS & CALLOUT SUPPRESSION
+   ========================================================= */
+body,
+img,
+video,
+audio,
+a,
+button,
+.contact-card,
+.salon-card,
+.direct-file-card,
+.drawer-file-card,
+.lightbox-backdrop,
+.native-doc-backdrop,
+.confirm-dialog-backdrop {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.confirm-dialog-input,
+.native-doc-text-preview {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
+}
+
+/* =========================================================
+   ÉTAPE 7: NATIVE ANDROID TRANSITIONS, RIPPLE & SKELETON SHIMMER
+   ========================================================= */
+@keyframes androidModalPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.modal-backdrop .glass-modal,
+.modal-backdrop .modal-card,
+.confirm-dialog-card {
+  animation: androidModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+/* Tactile Press Feedback (Android Material Ripple Feel) */
+.contact-item,
+.salon-item,
+.drawer-file-item,
+.direct-file-card {
+  transition: transform 0.12s cubic-bezier(0.2, 0, 0, 1), background-color 0.15s ease;
+}
+
+.contact-item:active,
+.salon-item:active,
+.drawer-file-item:active,
+.direct-file-card:active {
+  transform: scale(0.985);
+}
+
+/* Native Shimmer Keyframes */
+@keyframes nativeAndroidShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.native-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.10) 50%,
+    rgba(255, 255, 255, 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: nativeAndroidShimmer 1.35s infinite linear;
+  border-radius: 10px;
+}
+
+.skeleton-chat-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 14px;
+  width: 100%;
+  margin-top: auto;
+  pointer-events: none;
+}
+
+.skeleton-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: rgba(30, 41, 59, 0.48);
+  max-width: 72%;
+}
+
+.skeleton-bubble.is-in {
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+}
+
+.skeleton-bubble.is-out {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: rgba(0, 92, 75, 0.28);
+}
+
+.skeleton-line {
+  height: 10px;
+  border-radius: 6px;
+}
+
+.skeleton-line.w-40 { width: 84px; }
+.skeleton-line.w-60 { width: 140px; }
+.skeleton-line.w-80 { width: 195px; }
+.skeleton-line.w-90 { width: 225px; }
+
+.skeleton-files-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  width: 100%;
+}
+
+.skeleton-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.skeleton-file-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.skeleton-file-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.skeleton-poll-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  min-width: 210px;
+}
+

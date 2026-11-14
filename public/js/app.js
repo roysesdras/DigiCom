@@ -411,10 +411,174 @@ function saveActiveDraft() {
 }
 window.saveActiveDraft = saveActiveDraft;
 
+let isHandlingAndroidBackPop = false;
+
+// --- ÉTAPE 7: Native Android Shimmer Skeletons ---
+window.buildChatFeedSkeleton = function () {
+  return `<div class="skeleton-chat-feed" aria-hidden="true">
+    <div class="skeleton-bubble is-in"><div class="skeleton-line w-80 native-skeleton-shimmer"></div><div class="skeleton-line w-40 native-skeleton-shimmer"></div></div>
+    <div class="skeleton-bubble is-out"><div class="skeleton-line w-60 native-skeleton-shimmer"></div></div>
+    <div class="skeleton-bubble is-in"><div class="skeleton-line w-90 native-skeleton-shimmer"></div><div class="skeleton-line w-60 native-skeleton-shimmer"></div></div>
+    <div class="skeleton-bubble is-out"><div class="skeleton-line w-80 native-skeleton-shimmer"></div><div class="skeleton-line w-40 native-skeleton-shimmer"></div></div>
+    <div class="skeleton-bubble is-in"><div class="skeleton-line w-60 native-skeleton-shimmer"></div></div>
+  </div>`;
+};
+
+window.buildFilesListSkeleton = function (count = 4) {
+  let rows = "";
+  for (let i = 0; i < count; i++) {
+    rows += `<div class="skeleton-file-row"><div class="skeleton-file-icon native-skeleton-shimmer"></div><div class="skeleton-file-meta"><div class="skeleton-line w-80 native-skeleton-shimmer"></div><div class="skeleton-line w-40 native-skeleton-shimmer"></div></div></div>`;
+  }
+  return `<div class="skeleton-files-stack" aria-hidden="true">${rows}</div>`;
+};
+
+window.buildPollSkeleton = function () {
+  return `<div class="skeleton-poll-card" aria-hidden="true"><div class="skeleton-line w-80 native-skeleton-shimmer"></div><div class="skeleton-line w-90 native-skeleton-shimmer" style="height:26px;"></div><div class="skeleton-line w-90 native-skeleton-shimmer" style="height:26px;"></div></div>`;
+};
+
+// Global Native Android Guard: Suppress Chrome browser long-press contextmenu & drag ghost on all non-input UI elements
+document.addEventListener('contextmenu', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) {
+    e.preventDefault();
+    return;
+  }
+  // Allow native Paste / Cut / Copy menu inside text inputs & textareas
+  if (t.closest('input, textarea, [contenteditable="true"]')) {
+    return;
+  }
+  // Always suppress Chrome native "Open in new tab / Download image" popup
+  e.preventDefault();
+}, false);
+
+document.addEventListener('dragstart', (e) => {
+  const t = e.target;
+  if (t && t.closest && !t.closest('input, textarea, [contenteditable="true"]')) {
+    e.preventDefault();
+  }
+}, false);
+
+function pushAndroidBackState(layer) {
+  if (isHandlingAndroidBackPop) return;
+  try {
+    if (window.history && window.history.pushState) {
+      const curState = window.history.state || {};
+      if (layer === 'mobile-chat' && curState.digicomLayer === 'mobile-chat') {
+        return;
+      }
+      window.history.pushState({ digicomLayer: layer, ts: Date.now() }, document.title, window.location.pathname + window.location.search);
+    }
+  } catch (e) { }
+}
+window.pushAndroidBackState = pushAndroidBackState;
+
+window.addEventListener('popstate', () => {
+  isHandlingAndroidBackPop = true;
+  try {
+    // 1. Custom Confirmation / Prompt Modal
+    const confirmModal = document.getElementById('custom-confirm-modal');
+    if (confirmModal && confirmModal.style.display !== 'none') {
+      const cancelBtn = document.getElementById('confirm-modal-btn-cancel');
+      const confirmBtn = document.getElementById('confirm-modal-btn-confirm');
+      if (cancelBtn && cancelBtn.style.display !== 'none') cancelBtn.click();
+      else if (confirmBtn) confirmBtn.click();
+      else confirmModal.style.display = 'none';
+      return;
+    }
+
+    // 2. Native Document Bottom Sheet
+    const docModal = document.getElementById('native-doc-modal');
+    if (docModal && docModal.style.display !== 'none') {
+      if (typeof window.closeNativeDocumentSheet === 'function') window.closeNativeDocumentSheet();
+      else docModal.style.display = 'none';
+      return;
+    }
+
+    // 3. Image / Video Lightbox
+    const lightbox = document.getElementById('image-lightbox');
+    if (lightbox && lightbox.style.display !== 'none') {
+      if (typeof window.closeLightbox === 'function') window.closeLightbox();
+      else lightbox.style.display = 'none';
+      return;
+    }
+
+    // 4. Avatar Preview Dialog
+    const avatarDialog = document.getElementById('avatar-preview-dialog');
+    if (avatarDialog && avatarDialog.style.display !== 'none') {
+      if (typeof window.closeAvatarPreviewDialog === 'function') window.closeAvatarPreviewDialog();
+      else avatarDialog.style.display = 'none';
+      return;
+    }
+
+    // 5. Context menus, dropdowns, attachment & emoji popovers
+    const popovers = [
+      'msg-context-menu',
+      'conversation-context-menu',
+      'chat-more-dropdown',
+      'sidebar-more-dropdown',
+      'composer-attachment-menu',
+      'emoji-picker-popover'
+    ];
+    for (const pid of popovers) {
+      const el = document.getElementById(pid);
+      if (el && el.style.display !== 'none' && el.offsetParent !== null) {
+        el.style.display = 'none';
+        return;
+      }
+    }
+
+    // 6. Salon Files Drawer Overlay
+    const salonDrawer = document.getElementById('salon-files-drawer-overlay');
+    if (salonDrawer && salonDrawer.style.display !== 'none') {
+      salonDrawer.style.display = 'none';
+      return;
+    }
+
+    // 7. Any open Modal or Drawer Backdrop (except auth modals when logged out)
+    const openModals = Array.from(document.querySelectorAll('.modal-backdrop, .drawer-backdrop')).filter(m => {
+      if (m.style.display === 'none' || !m.style.display) return false;
+      if (!state.user && (m.id === 'login-modal' || m.id === 'register-modal')) return false;
+      return true;
+    });
+    if (openModals.length > 0) {
+      const topModal = openModals[openModals.length - 1];
+      topModal.style.display = 'none';
+      return;
+    }
+
+    // 8. In-Chat Search Bar
+    const inChatSearch = document.getElementById('in-chat-search-bar');
+    if (inChatSearch && inChatSearch.style.display !== 'none') {
+      if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
+      else inChatSearch.style.display = 'none';
+      return;
+    }
+
+    // 9. Active Mobile Chat -> Return to Conversations List
+    if (isMobileChatOpen()) {
+      const btnBack = document.getElementById('btn-back-to-contacts');
+      if (btnBack) {
+        btnBack.click();
+      } else {
+        closeMobileChat();
+      }
+      return;
+    }
+  } finally {
+    setTimeout(() => {
+      isHandlingAndroidBackPop = false;
+    }, 30);
+  }
+});
+
 function openMobileChat() {
+  const wasOpen = isMobileChatOpen();
   document.body.classList.add('mobile-chat-open');
   if (document.documentElement) {
     document.documentElement.classList.add('mobile-chat-open');
+  }
+  if (!wasOpen) {
+    pushAndroidBackState('mobile-chat');
   }
 }
 
@@ -1507,8 +1671,13 @@ function initSocket() {
   });
 
   state.socket.on('force_disconnect', (data) => {
-    alert(data && data.reason ? data.reason : 'Votre connexion a été interrompue par l\'administration.');
-    window.location.reload();
+    const reasonMsg = data && data.reason ? data.reason : 'Votre connexion a été interrompue par l\'administration.';
+    if (typeof showInAppToast === 'function') {
+      showInAppToast({ title: 'Session interrompue', body: reasonMsg, type: 'private' });
+    }
+    if (typeof window.performSeamlessLogoutReset === 'function') {
+      window.performSeamlessLogoutReset();
+    }
   });
 
   state.socket.on('auth_error', (err) => {
@@ -5742,6 +5911,47 @@ function setupEventListeners() {
 
   // Logout
   const logoutBtn = document.getElementById('btn-logout');
+  window.performSeamlessLogoutReset = function () {
+    try {
+      if (state.socket) {
+        state.socket.disconnect();
+        state.socket = null;
+      }
+    } catch (e) { }
+
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('digicom_')) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach(k => localStorage.removeItem(k));
+    } catch (e) { }
+    try { sessionStorage.clear(); } catch (e) { }
+
+    state.user = null;
+    state.contacts = [];
+    state.salons = [];
+    state.activeContact = null;
+    state.activeSalon = null;
+    state.activeSupportSession = null;
+    isAppInitialized = false;
+
+    ['all-list', 'contacts-list', 'salons-list', 'archived-list', 'support-list', 'messages-container'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = '';
+    });
+
+    const mainChat = document.getElementById('main-chat');
+    if (mainChat) mainChat.classList.remove('mobile-active');
+    document.documentElement.classList.remove('mobile-chat-open');
+
+    if (typeof hideModals === 'function') hideModals();
+    if (typeof showModal === 'function') showModal('login-modal');
+  };
+
   if (logoutBtn) {
     logoutBtn.addEventListener('click', async () => {
       if (typeof dismissPushNotificationForChat === 'function') {
@@ -5761,20 +5971,7 @@ function setupEventListeners() {
         await authFetch('/api/logout', { method: 'POST' });
       } catch (e) { }
 
-      // Completely wipe all DigiCom storage keys to guarantee isolation
-      try {
-        const keysToRemove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('digicom_')) {
-            keysToRemove.push(k);
-          }
-        }
-        keysToRemove.forEach(k => localStorage.removeItem(k));
-      } catch (e) { }
-      try { sessionStorage.clear(); } catch (e) { }
-
-      window.location.reload();
+      window.performSeamlessLogoutReset();
     });
   }
 
@@ -8860,7 +9057,7 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
   }
 
   if (feed && (!state.directMessages[targetUserId] || state.directMessages[targetUserId].length === 0)) {
-    feed.innerHTML = '<div style="margin: auto; color: var(--text-dim); font-size: 0.85rem; text-align: center;">Chargement de vos messages...</div>';
+    feed.innerHTML = typeof window.buildChatFeedSkeleton === 'function' ? window.buildChatFeedSkeleton() : '';
   }
 
   try {
@@ -9177,7 +9374,7 @@ window.scrollToMessage = function (targetMsgId) {
   }
 };
 
-// Global Native-Style Confirmation Dialog (Zero SVG, Zero Emoji, Pure In-App Modal)
+// Global Native-Style Confirmation, Prompt & Alert Dialogs (Zero Chrome System Popups)
 window.showConfirmDialog = function ({
   title = 'Confirmation',
   message = 'Voulez-vous continuer ?',
@@ -9189,18 +9386,26 @@ window.showConfirmDialog = function ({
     const backdrop = document.getElementById('custom-confirm-modal');
     const titleEl = document.getElementById('confirm-modal-title');
     const textEl = document.getElementById('confirm-modal-text');
+    const inputEl = document.getElementById('confirm-modal-input');
     const btnCancel = document.getElementById('confirm-modal-btn-cancel');
     const btnConfirm = document.getElementById('confirm-modal-btn-confirm');
 
     if (!backdrop || !btnConfirm || !btnCancel) {
-      resolve(confirm(message));
+      resolve(false);
       return;
     }
 
     if (titleEl) titleEl.textContent = title;
     if (textEl) textEl.textContent = message;
+    if (inputEl) {
+      inputEl.style.display = 'none';
+      inputEl.value = '';
+      inputEl.classList.remove('is-code');
+      inputEl.readOnly = false;
+    }
+    btnCancel.style.display = cancelText === null ? 'none' : 'inline-flex';
     btnConfirm.textContent = confirmText;
-    btnCancel.textContent = cancelText;
+    if (cancelText !== null) btnCancel.textContent = cancelText;
 
     if (danger) {
       btnConfirm.className = 'confirm-btn confirm-btn-confirm';
@@ -9209,6 +9414,9 @@ window.showConfirmDialog = function ({
     }
 
     backdrop.style.display = 'flex';
+    if (navigator.vibrate) {
+      try { navigator.vibrate(10); } catch (e) { }
+    }
 
     function cleanup(result) {
       backdrop.style.display = 'none';
@@ -9249,6 +9457,139 @@ window.showConfirmDialog = function ({
     document.addEventListener('keydown', onKeyDown);
   });
 };
+
+window.showPromptDialog = function ({
+  title = 'Saisie requise',
+  message = '',
+  defaultValue = '',
+  placeholder = '',
+  confirmText = 'Valider',
+  cancelText = 'Annuler',
+  danger = false,
+  readOnly = false,
+  isCode = false,
+  copyOnConfirm = false
+} = {}) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('custom-confirm-modal');
+    const titleEl = document.getElementById('confirm-modal-title');
+    const textEl = document.getElementById('confirm-modal-text');
+    const inputEl = document.getElementById('confirm-modal-input');
+    const btnCancel = document.getElementById('confirm-modal-btn-cancel');
+    const btnConfirm = document.getElementById('confirm-modal-btn-confirm');
+
+    if (!backdrop || !btnConfirm || !btnCancel || !inputEl) {
+      resolve(null);
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = title;
+    if (textEl) textEl.textContent = message;
+
+    inputEl.style.display = 'block';
+    inputEl.value = defaultValue || '';
+    inputEl.placeholder = placeholder || '';
+    inputEl.readOnly = Boolean(readOnly);
+    if (isCode) {
+      inputEl.classList.add('is-code');
+    } else {
+      inputEl.classList.remove('is-code');
+    }
+
+    btnCancel.style.display = 'inline-flex';
+    btnCancel.textContent = cancelText;
+    btnConfirm.textContent = confirmText;
+    btnConfirm.className = danger ? 'confirm-btn confirm-btn-confirm' : 'confirm-btn confirm-btn-primary';
+
+    backdrop.style.display = 'flex';
+    setTimeout(() => {
+      try {
+        inputEl.focus();
+        if (defaultValue) inputEl.select();
+      } catch (e) { }
+    }, 40);
+
+    function cleanup(result) {
+      backdrop.style.display = 'none';
+      inputEl.style.display = 'none';
+      inputEl.classList.remove('is-code');
+      inputEl.readOnly = false;
+      btnConfirm.removeEventListener('click', onConfirm);
+      btnCancel.removeEventListener('click', onCancel);
+      backdrop.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKeyDown);
+      resolve(result);
+    }
+
+    function onConfirm(e) {
+      e.stopPropagation();
+      const val = inputEl.value;
+      if (copyOnConfirm && val && navigator.clipboard) {
+        navigator.clipboard.writeText(val).then(() => {
+          if (typeof showInAppToast === 'function') {
+            showInAppToast({ title: 'Code copié !', body: `Le code ${val} est dans le presse-papiers.`, type: 'private' });
+          }
+        }).catch(() => { });
+      }
+      cleanup(val);
+    }
+
+    function onCancel(e) {
+      e.stopPropagation();
+      cleanup(null);
+    }
+
+    function onBackdrop(e) {
+      if (e.target === backdrop) {
+        cleanup(null);
+      }
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        cleanup(null);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        onConfirm(e);
+      }
+    }
+
+    btnConfirm.addEventListener('click', onConfirm);
+    btnCancel.addEventListener('click', onCancel);
+    backdrop.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKeyDown);
+  });
+};
+
+window.nativeAlert = function (message, customTitle = '') {
+  const text = String(message || '').trim();
+  if (!text) return;
+
+  // Multi-line or long instructions open the native Material Dialog with a single "Compris" button
+  if (text.includes('\n') || text.length > 115) {
+    window.showConfirmDialog({
+      title: customTitle || 'Information',
+      message: text,
+      confirmText: 'Compris',
+      cancelText: null,
+      danger: false
+    });
+    return;
+  }
+
+  const isSuccess = /succès|copié|créé|supprimé|activé|diffusée|désactivé|mis à jour|enregistré/i.test(text);
+  const isError = /erreur|impossible|refusé|invalide|incorrect|échec|vide|requis|maximum/i.test(text);
+  const autoTitle = customTitle || (isSuccess ? 'Succès' : (isError ? 'Attention' : 'DigiCom'));
+
+  if (typeof showInAppToast === 'function') {
+    showInAppToast({
+      title: autoTitle,
+      body: text,
+      type: isError ? 'support' : 'private'
+    });
+  }
+};
+window.alert = window.nativeAlert;
 
 window.deleteMessage = async function (msgId, skipConfirm = false) {
   if (!msgId) return;
@@ -10767,7 +11108,7 @@ function createMessageRowElement(msg, isSos = false) {
     `;
     } else if (msg.pollId || (parsedContent && parsedContent.pollId)) {
       const pollId = msg.pollId || parsedContent.pollId;
-      bodyHtml = `<div class="poll-container-placeholder" id="poll-container-${pollId}">Chargement du sondage...</div>`;
+      bodyHtml = `<div class="poll-container-placeholder" id="poll-container-${pollId}">${typeof window.buildPollSkeleton === 'function' ? window.buildPollSkeleton() : ''}</div>`;
       setTimeout(() => loadAndRenderPollCard(pollId), 50);
     } else {
       if (parsedContent && typeof parsedContent.text === 'string') {
@@ -11277,6 +11618,184 @@ function createMessageRowElement(msg, isSos = false) {
     }
   };
 
+  // Native background Blob download helper (Zero page navigation, zero Chrome top loading bar, zero external tab)
+  window.triggerNativeDownload = async function (url, fileName, event) {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    const cleanUrl = String(url || '').replace(/#t=[0-9.]+$/, '');
+    if (!cleanUrl || cleanUrl === '#' || cleanUrl.endsWith('/#')) return;
+    const safeName = fileName || cleanUrl.split('/').pop().split('?')[0] || ('fichier_' + Date.now());
+
+    try {
+      const res = await fetch(cleanUrl, { credentials: 'include' });
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = blobUrl;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(blobUrl);
+      }, 2000);
+      if (typeof showInAppToast === 'function') {
+        showInAppToast({ title: 'Téléchargement terminé', body: safeName, type: 'private' });
+      }
+    } catch (e) {
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = cleanUrl;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+  };
+
+  window.closeNativeDocumentSheet = function () {
+    const modal = document.getElementById('native-doc-modal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.openNativeDocumentSheet = async function (url, fileName, fileSizeStr = '', event = null) {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
+      return;
+    }
+    const cleanUrl = String(url || '').replace(/#t=[0-9.]+$/, '');
+    if (!cleanUrl) return;
+    ensureLightboxNativeGestures();
+    resetLightboxTransform();
+    pushAndroidBackState('video-lightbox');
+
+    const modal = document.getElementById('native-doc-modal');
+    const badgeEl = document.getElementById('native-doc-badge');
+    const extEl = document.getElementById('native-doc-ext');
+    const titleEl = document.getElementById('native-doc-title');
+    const metaEl = document.getElementById('native-doc-meta');
+    const previewEl = document.getElementById('native-doc-text-preview');
+    const btnShare = document.getElementById('btn-native-doc-share');
+    const btnShareLabel = document.getElementById('btn-native-doc-share-label');
+    const btnDownload = document.getElementById('btn-native-doc-download');
+
+    if (!modal) {
+      window.triggerNativeDownload(cleanUrl, fileName, event);
+      return;
+    }
+
+    const safeName = fileName || cleanUrl.split('/').pop().split('?')[0] || 'Document';
+    const extMatch = safeName.match(/\.([a-z0-9]{1,6})$/i) || cleanUrl.match(/\.([a-z0-9]{1,6})(\?|$)/i);
+    const ext = extMatch ? extMatch[1].toUpperCase() : 'DOC';
+
+    if (titleEl) titleEl.textContent = safeName;
+    if (extEl) extEl.textContent = ext;
+    if (badgeEl) {
+      badgeEl.className = 'native-doc-badge';
+      if (ext === 'PDF') badgeEl.classList.add('type-pdf');
+      else if (['DOC', 'DOCX', 'RTF', 'ODT'].includes(ext)) badgeEl.classList.add('type-word');
+      else if (['XLS', 'XLSX', 'CSV', 'ODS'].includes(ext)) badgeEl.classList.add('type-excel');
+      else if (['ZIP', 'RAR', '7Z', 'TAR', 'GZ'].includes(ext)) badgeEl.classList.add('type-archive');
+    }
+
+    const typeLabelMap = {
+      PDF: 'Document PDF',
+      DOC: 'Document Word',
+      DOCX: 'Document Word',
+      XLS: 'Feuille Excel',
+      XLSX: 'Feuille Excel',
+      CSV: 'Tableau CSV',
+      PPT: 'Présentation',
+      PPTX: 'Présentation',
+      TXT: 'Fichier Texte',
+      ZIP: 'Archive compressée',
+      RAR: 'Archive compressée'
+    };
+    const typeDesc = typeLabelMap[ext] || `Fichier ${ext}`;
+    if (metaEl) {
+      metaEl.textContent = fileSizeStr ? `${typeDesc} • ${fileSizeStr}` : typeDesc;
+    }
+
+    if (previewEl) {
+      previewEl.style.display = 'none';
+      previewEl.textContent = '';
+      if (['TXT', 'CSV', 'JSON', 'MD', 'LOG'].includes(ext)) {
+        fetch(cleanUrl, { credentials: 'include' })
+          .then(r => r.ok ? r.text() : '')
+          .then(txt => {
+            if (txt && previewEl) {
+              previewEl.textContent = txt.slice(0, 4000);
+              previewEl.style.display = 'block';
+            }
+          })
+          .catch(() => { });
+      }
+    }
+
+    if (btnShareLabel) btnShareLabel.textContent = 'Ouvrir / Partager avec…';
+
+    if (btnShare) {
+      btnShare.onclick = async (ev) => {
+        ev.stopPropagation();
+        const origLabel = btnShareLabel ? btnShareLabel.textContent : 'Ouvrir / Partager avec…';
+        try {
+          if (btnShareLabel) btnShareLabel.textContent = 'Préparation…';
+          const res = await fetch(cleanUrl, { credentials: 'include' });
+          if (!res.ok) throw new Error('Fetch error');
+          const blob = await res.blob();
+          const mime = blob.type || (ext === 'PDF' ? 'application/pdf' : 'application/octet-stream');
+          const fileObj = new File([blob], safeName, { type: mime });
+          if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+            await navigator.share({
+              files: [fileObj],
+              title: safeName
+            });
+            window.closeNativeDocumentSheet();
+            return;
+          }
+          if (navigator.share) {
+            await navigator.share({
+              title: safeName,
+              url: new URL(cleanUrl, window.location.origin).href
+            });
+            window.closeNativeDocumentSheet();
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            if (btnShareLabel) btnShareLabel.textContent = origLabel;
+            return;
+          }
+        } finally {
+          if (btnShareLabel) btnShareLabel.textContent = origLabel;
+        }
+        window.triggerNativeDownload(cleanUrl, safeName);
+        window.closeNativeDocumentSheet();
+      };
+    }
+
+    if (btnDownload) {
+      btnDownload.onclick = (ev) => {
+        ev.stopPropagation();
+        window.triggerNativeDownload(cleanUrl, safeName, ev);
+        window.closeNativeDocumentSheet();
+      };
+    }
+
+    modal.style.display = 'flex';
+    pushAndroidBackState('doc-sheet');
+    if (navigator.vibrate) {
+      try { navigator.vibrate(10); } catch (e) { }
+    }
+  };
+
   window.handleFileCardClick = function (event, cardEl) {
     if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       if (event) { event.preventDefault(); event.stopPropagation(); }
@@ -11284,34 +11803,25 @@ function createMessageRowElement(msg, isSos = false) {
     }
     const url = cardEl.dataset.url;
     const fn = cardEl.dataset.fn || 'Document';
+    const sizeEl = cardEl.querySelector('.file-size');
+    const sizeStr = sizeEl ? sizeEl.textContent.trim() : '';
     if (!url) return;
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fn;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    window.openNativeDocumentSheet(url, fn, sizeStr, event);
   };
 
   window.handleMediaDownload = function (event, btnEl) {
-    if (event) event.stopPropagation();
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       return;
     }
     const parentCard = btnEl.closest('.chat-file-card') || btnEl.closest('.chat-image-card') || btnEl.closest('.chat-video-card');
-    const url = (parentCard && parentCard.dataset.url) || (btnEl.parentElement && btnEl.parentElement.href) || (btnEl.dataset && btnEl.dataset.url);
-    const fn = (parentCard && parentCard.dataset.fn) || 'Fichier';
+    const url = (parentCard && parentCard.dataset.url) || (btnEl && btnEl.href) || (btnEl.parentElement && btnEl.parentElement.href) || (btnEl.dataset && btnEl.dataset.url);
+    const fn = (parentCard && parentCard.dataset.fn) || (btnEl && btnEl.download) || 'Fichier';
     if (url) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fn;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      window.triggerNativeDownload(url, fn, event);
     }
     if (btnEl) {
       btnEl.classList.add('downloaded');
@@ -11631,6 +12141,214 @@ function createMessageRowElement(msg, isSos = false) {
     updateAudioProgress(audioId);
   };
 
+  let lbScale = 1;
+  let lbPanX = 0;
+  let lbPanY = 0;
+
+  function resetLightboxTransform() {
+    lbScale = 1;
+    lbPanX = 0;
+    lbPanY = 0;
+    const lightbox = document.getElementById('image-lightbox');
+    const img = document.getElementById('lightbox-img');
+    const vidWrapper = document.getElementById('lightbox-video-wrapper');
+    if (lightbox) {
+      lightbox.style.backgroundColor = '';
+      lightbox.style.transition = '';
+    }
+    if (img) {
+      img.style.transition = '';
+      img.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+    }
+    if (vidWrapper) {
+      vidWrapper.style.transition = '';
+      vidWrapper.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+    }
+  }
+
+  function ensureLightboxNativeGestures() {
+    const lightbox = document.getElementById('image-lightbox');
+    const img = document.getElementById('lightbox-img');
+    const vidWrapper = document.getElementById('lightbox-video-wrapper');
+    if (!lightbox || lightbox._nativeGesturesAttached) return;
+    lightbox._nativeGesturesAttached = true;
+
+    let startX = 0;
+    let startY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let isSwipingDismiss = false;
+    let isPanningZoom = false;
+    let isPinching = false;
+    let initialPinchDist = 0;
+    let initialPinchScale = 1;
+    let lastTapTime = 0;
+    let swipeStartTime = 0;
+    let currentDy = 0;
+
+    const getActiveTarget = () => {
+      if (vidWrapper && vidWrapper.style.display !== 'none') return vidWrapper;
+      return img;
+    };
+
+    const getTouchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    lightbox.addEventListener('touchstart', (e) => {
+      if (e.target && (e.target.closest('.native-video-controls') || e.target.closest('.lightbox-header-actions'))) {
+        return;
+      }
+
+      if (e.touches.length === 2 && img && img.style.display !== 'none') {
+        isPinching = true;
+        isSwipingDismiss = false;
+        isPanningZoom = false;
+        initialPinchDist = getTouchDist(e.touches[0], e.touches[1]);
+        initialPinchScale = lbScale;
+        img.style.transition = 'none';
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const touch = e.touches[0];
+        const now = Date.now();
+
+        // Double-tap zoom on image
+        if (img && img.style.display !== 'none' && (now - lastTapTime < 280)) {
+          e.preventDefault();
+          lastTapTime = 0;
+          img.style.transition = 'transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1)';
+          if (lbScale > 1.05) {
+            lbScale = 1;
+            lbPanX = 0;
+            lbPanY = 0;
+          } else {
+            lbScale = 2.4;
+            const rect = img.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            lbPanX = (centerX - touch.clientX) * 0.8;
+            lbPanY = (centerY - touch.clientY) * 0.8;
+          }
+          img.style.transform = `translate3d(${lbPanX}px, ${lbPanY}px, 0px) scale(${lbScale})`;
+          return;
+        }
+        lastTapTime = now;
+
+        startX = touch.clientX;
+        startY = touch.clientY;
+        startPanX = lbPanX;
+        startPanY = lbPanY;
+        swipeStartTime = now;
+        currentDy = 0;
+
+        if (lbScale > 1.02 && img && img.style.display !== 'none') {
+          isPanningZoom = true;
+          isSwipingDismiss = false;
+          img.style.transition = 'none';
+        } else {
+          isPanningZoom = false;
+          isSwipingDismiss = true;
+          const targetEl = getActiveTarget();
+          if (targetEl) targetEl.style.transition = 'none';
+          lightbox.style.transition = 'none';
+        }
+      }
+    }, { passive: false });
+
+    lightbox.addEventListener('touchmove', (e) => {
+      if (isPinching && e.touches.length === 2 && img) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        if (initialPinchDist > 0) {
+          lbScale = Math.max(0.85, Math.min(4.2, initialPinchScale * (dist / initialPinchDist)));
+          img.style.transform = `translate3d(${lbPanX}px, ${lbPanY}px, 0px) scale(${lbScale})`;
+        }
+        return;
+      }
+
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+
+      if (isPanningZoom && img) {
+        e.preventDefault();
+        const maxPanX = (window.innerWidth * (lbScale - 1)) * 0.6;
+        const maxPanY = (window.innerHeight * (lbScale - 1)) * 0.6;
+        lbPanX = Math.max(-maxPanX, Math.min(maxPanX, startPanX + dx));
+        lbPanY = Math.max(-maxPanY, Math.min(maxPanY, startPanY + dy));
+        img.style.transform = `translate3d(${lbPanX}px, ${lbPanY}px, 0px) scale(${lbScale})`;
+        return;
+      }
+
+      if (isSwipingDismiss && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        e.preventDefault();
+        currentDy = dy;
+        const targetEl = getActiveTarget();
+        const shrink = Math.max(0.78, 1 - Math.abs(dy) / 1100);
+        const alpha = Math.max(0.18, 0.92 - Math.abs(dy) / 360);
+        if (targetEl) {
+          targetEl.style.transform = `translate3d(${dx * 0.25}px, ${dy}px, 0px) scale(${shrink})`;
+        }
+        lightbox.style.backgroundColor = `rgba(0, 0, 0, ${alpha.toFixed(2)})`;
+      }
+    }, { passive: false });
+
+    const onTouchEnd = () => {
+      if (isPinching && img) {
+        isPinching = false;
+        if (lbScale < 1.05) {
+          lbScale = 1;
+          lbPanX = 0;
+          lbPanY = 0;
+          img.style.transition = 'transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1)';
+          img.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+        }
+        return;
+      }
+
+      if (isPanningZoom) {
+        isPanningZoom = false;
+        return;
+      }
+
+      if (isSwipingDismiss) {
+        isSwipingDismiss = false;
+        const elapsed = Math.max(1, Date.now() - swipeStartTime);
+        const velocityY = Math.abs(currentDy) / elapsed;
+        const shouldClose = Math.abs(currentDy) > 90 || (Math.abs(currentDy) > 45 && velocityY > 0.55);
+        const targetEl = getActiveTarget();
+
+        if (shouldClose) {
+          const exitY = currentDy >= 0 ? window.innerHeight : -window.innerHeight;
+          if (targetEl) {
+            targetEl.style.transition = 'transform 0.17s ease-out';
+            targetEl.style.transform = `translate3d(0px, ${exitY}px, 0px) scale(0.76)`;
+          }
+          lightbox.style.transition = 'background-color 0.17s ease-out';
+          lightbox.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+          if (navigator.vibrate) {
+            try { navigator.vibrate(8); } catch (e) { }
+          }
+          setTimeout(() => {
+            window.closeLightbox();
+          }, 165);
+        } else if (Math.abs(currentDy) > 0) {
+          if (targetEl) {
+            targetEl.style.transition = 'transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1)';
+            targetEl.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+          }
+          lightbox.style.transition = 'background-color 0.22s ease';
+          lightbox.style.backgroundColor = '';
+        }
+        currentDy = 0;
+      }
+    };
+
+    lightbox.addEventListener('touchend', onTouchEnd);
+    lightbox.addEventListener('touchcancel', onTouchEnd);
+  }
+
   window.closeLightbox = function () {
     const lightbox = document.getElementById('image-lightbox');
     const vidWrapper = document.getElementById('lightbox-video-wrapper');
@@ -11640,6 +12358,7 @@ function createMessageRowElement(msg, isSos = false) {
       vid.removeAttribute('src');
       try { vid.load(); } catch (e) { }
     }
+    resetLightboxTransform();
     if (vidWrapper) vidWrapper.style.display = 'none';
     if (lightbox) lightbox.style.display = 'none';
   };
@@ -11648,6 +12367,9 @@ function createMessageRowElement(msg, isSos = false) {
     if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       return;
     }
+    ensureLightboxNativeGestures();
+    resetLightboxTransform();
+    pushAndroidBackState('lightbox');
     const lightbox = document.getElementById('image-lightbox');
     const img = document.getElementById('lightbox-img');
     const vidWrapper = document.getElementById('lightbox-video-wrapper');
@@ -12559,6 +13281,9 @@ function createMessageRowElement(msg, isSos = false) {
         avatarInitial: initial,
         isOnline,
         isActive,
+        avatarInitial: initial,
+        isOnline,
+        isActive,
         unreadCount,
         categoryTag: 'SOS',
         categoryClass: 'support',
@@ -12800,7 +13525,16 @@ function createMessageRowElement(msg, isSos = false) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erreur lors de la génération du code');
 
-      prompt(`Code d'assistance temporaire généré pour @${username} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
+      await window.showPromptDialog({
+        title: `Code temporaire (@${username})`,
+        message: 'Ce code à 6 chiffres est valable 15 minutes. Transmettez-le en privé à l\'utilisateur :',
+        defaultValue: data.tempCode,
+        readOnly: true,
+        isCode: true,
+        copyOnConfirm: true,
+        confirmText: 'Copier le code',
+        cancelText: 'Fermer'
+      });
       loadAdminResetRequests();
     } catch (err) {
       alert(err.message);
@@ -12815,7 +13549,16 @@ function createMessageRowElement(msg, isSos = false) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erreur lors de la génération du code');
 
-      prompt(`Code d'assistance temporaire généré pour @${username} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
+      await window.showPromptDialog({
+        title: `Code temporaire (@${username})`,
+        message: 'Ce code à 6 chiffres est valable 15 minutes. Transmettez-le en privé à l\'utilisateur :',
+        defaultValue: data.tempCode,
+        readOnly: true,
+        isCode: true,
+        copyOnConfirm: true,
+        confirmText: 'Copier le code',
+        cancelText: 'Fermer'
+      });
       loadAdminResetRequests();
     } catch (err) {
       alert(err.message);
@@ -12839,7 +13582,14 @@ function createMessageRowElement(msg, isSos = false) {
   };
 
   window.deleteUser = async function (userId, name) {
-    if (!confirm(`Voulez-vous vraiment supprimer définitivement le contact "${name}" et toutes ses discussions ?`)) {
+    const confirmed = await window.showConfirmDialog({
+      title: 'Supprimer le contact ?',
+      message: `Voulez-vous vraiment supprimer définitivement le contact "${name}" et toutes ses discussions ?`,
+      confirmText: 'Supprimer',
+      cancelText: 'Annuler',
+      danger: true
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -12905,7 +13655,13 @@ function createMessageRowElement(msg, isSos = false) {
       syncRegisterInviteBanner();
     }
     const modal = document.getElementById(id);
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+      const wasVisible = modal.style.display === 'flex' || modal.style.display === 'block';
+      modal.style.display = 'flex';
+      if (!wasVisible && id !== 'login-modal' && id !== 'register-modal') {
+        pushAndroidBackState(`modal:${id}`);
+      }
+    }
   }
 
   function hideModals() {
@@ -13555,7 +14311,9 @@ function createMessageRowElement(msg, isSos = false) {
 
     pag.hasMore = true;
     pag.isLoading = false;
-    feed.innerHTML = '';
+    feed.innerHTML = (!state.salonMessages[salonId] || state.salonMessages[salonId].length === 0) && typeof window.buildChatFeedSkeleton === 'function'
+      ? window.buildChatFeedSkeleton()
+      : '';
 
     try {
       const res = await authFetch(`/api/salons/${salonId}/messages?limit=20`);
@@ -13893,7 +14651,13 @@ function createMessageRowElement(msg, isSos = false) {
           if (removePhotoBtn) {
             removePhotoBtn.onclick = async (e) => {
               e.stopPropagation();
-              if (!confirm('Supprimer la photo de ce Salon ?')) return;
+              const ok = await window.showConfirmDialog({
+                title: 'Supprimer la photo ?',
+                message: 'Voulez-vous supprimer la photo de ce Salon ?',
+                confirmText: 'Supprimer',
+                danger: true
+              });
+              if (!ok) return;
               try {
                 removePhotoBtn.textContent = 'Suppression...';
                 const delRes = await authFetch(`/api/salons/${salonId}/avatar`, { method: 'DELETE' });
@@ -14070,7 +14834,13 @@ function createMessageRowElement(msg, isSos = false) {
         if (deleteBtn) {
           deleteBtn.style.display = isCurrentUserCreator ? 'flex' : 'none';
           deleteBtn.onclick = async () => {
-            if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement le Salon "${formatSalonName(salon.name)}" ? Tous les messages seront effacés.`)) {
+            const ok = await window.showConfirmDialog({
+              title: 'Supprimer le Salon ?',
+              message: `Êtes-vous sûr de vouloir supprimer définitivement le Salon "${formatSalonName(salon.name)}" ? Tous les messages seront effacés.`,
+              confirmText: 'Supprimer',
+              danger: true
+            });
+            if (ok) {
               try {
                 const delRes = await authFetch(`/api/salons/${salonId}`, { method: 'DELETE' });
                 if (delRes.ok) {
@@ -14093,7 +14863,13 @@ function createMessageRowElement(msg, isSos = false) {
         if (leaveBtn) {
           leaveBtn.style.display = !isCurrentUserCreator ? 'flex' : 'none';
           leaveBtn.onclick = async () => {
-            if (confirm(`Êtes-vous sûr de vouloir quitter le Salon "${formatSalonName(salon.name)}" ?`)) {
+            const ok = await window.showConfirmDialog({
+              title: 'Quitter le Salon ?',
+              message: `Êtes-vous sûr de vouloir quitter le Salon "${formatSalonName(salon.name)}" ?`,
+              confirmText: 'Quitter',
+              danger: true
+            });
+            if (ok) {
               try {
                 leaveBtn.disabled = true;
                 const res = await authFetch(`/api/salons/${salonId}/members/${state.user ? state.user.id : ''}`, { method: 'DELETE' });
@@ -14239,7 +15015,13 @@ function createMessageRowElement(msg, isSos = false) {
                 btnPromote.onclick = async () => {
                   const targetName = btnPromote.getAttribute('data-name');
                   const targetId = btnPromote.getAttribute('data-user-id');
-                  if (confirm(`Nommer "${targetName}" Administrateur délégué de ce salon ?\n\nIl aura accès aux Tâches, Décisions, Annonces et à la Caisse pour vous assister.`)) {
+                  const ok = await window.showConfirmDialog({
+                    title: 'Nommer Administrateur délégué ?',
+                    message: `Nommer "${targetName}" Administrateur délégué de ce salon ?\n\nIl aura accès aux Tâches, Décisions, Annonces et à la Caisse pour vous assister.`,
+                    confirmText: 'Nommer Admin',
+                    danger: false
+                  });
+                  if (ok) {
                     try {
                       const res = await authFetch(`/api/salons/${salonId}/members/${targetId}/role`, {
                         method: 'PUT',
@@ -14266,7 +15048,13 @@ function createMessageRowElement(msg, isSos = false) {
                 btnDemote.onclick = async () => {
                   const targetName = btnDemote.getAttribute('data-name');
                   const targetId = btnDemote.getAttribute('data-user-id');
-                  if (confirm(`Rétrograder "${targetName}" au rang de simple participant ?`)) {
+                  const ok = await window.showConfirmDialog({
+                    title: 'Rétrograder le membre ?',
+                    message: `Rétrograder "${targetName}" au rang de simple participant ?`,
+                    confirmText: 'Rétrograder',
+                    danger: true
+                  });
+                  if (ok) {
                     try {
                       const res = await authFetch(`/api/salons/${salonId}/members/${targetId}/role`, {
                         method: 'PUT',
@@ -14325,7 +15113,13 @@ function createMessageRowElement(msg, isSos = false) {
                 btnBlock.onclick = async () => {
                   const targetName = btnBlock.getAttribute('data-name');
                   const targetId = btnBlock.getAttribute('data-user-id');
-                  if (confirm(`Bloquer "${targetName}" ? Il ne pourra plus envoyer de messages dans ce Salon.`)) {
+                  const ok = await window.showConfirmDialog({
+                    title: 'Bloquer ce membre ?',
+                    message: `Bloquer "${targetName}" ? Il ne pourra plus envoyer de messages dans ce Salon.`,
+                    confirmText: 'Bloquer',
+                    danger: true
+                  });
+                  if (ok) {
                     try {
                       const blkRes = await authFetch(`/api/salons/${salonId}/members/${targetId}/block`, {
                         method: 'POST',
@@ -14366,7 +15160,13 @@ function createMessageRowElement(msg, isSos = false) {
                 btnRemove.onclick = async () => {
                   const targetName = btnRemove.getAttribute('data-name');
                   const targetId = btnRemove.getAttribute('data-user-id');
-                  if (confirm(`Retirer définitivement "${targetName}" de ce Salon ?`)) {
+                  const ok = await window.showConfirmDialog({
+                    title: 'Retirer du Salon ?',
+                    message: `Retirer définitivement "${targetName}" de ce Salon ?`,
+                    confirmText: 'Retirer',
+                    danger: true
+                  });
+                  if (ok) {
                     try {
                       const remRes = await authFetch(`/api/salons/${salonId}/members/${targetId}`, {
                         method: 'DELETE'
@@ -14416,7 +15216,7 @@ function createMessageRowElement(msg, isSos = false) {
     const drawerOverlay = document.getElementById('salon-files-drawer-overlay');
     const filesList = document.getElementById('salon-files-list');
     if (drawerOverlay) drawerOverlay.style.display = 'flex';
-    if (filesList) filesList.innerHTML = '<div class="drawer-empty-state">Chargement des fichiers...</div>';
+    if (filesList) filesList.innerHTML = typeof window.buildFilesListSkeleton === 'function' ? window.buildFilesListSkeleton(5) : '';
 
     try {
       const res = await authFetch(`/api/salons/${state.activeSalon.id}/files`);
@@ -14470,13 +15270,15 @@ function createMessageRowElement(msg, isSos = false) {
       const fname = f.file_name || f.content || 'Fichier';
       const fsize = f.file_size ? (Math.round(f.file_size / 1024) + ' Ko') : '';
       const dateStr = new Date(f.timestamp).toLocaleDateString('fr-FR');
+      const safeFileUrlJs = escapeHtml(f.file_url).replace(/'/g, "\\'");
+      const safeFileNameJs = escapeHtml(fname).replace(/'/g, "\\'");
       return `
       <div class="drawer-file-card">
         <div class="drawer-file-info">
           <div class="drawer-file-name" title="${escapeHtml(fname)}">${escapeHtml(fname)}</div>
           <div class="drawer-file-meta">${escapeHtml(f.sender_name)} • ${dateStr} ${fsize ? '• ' + fsize : ''}</div>
         </div>
-        <a href="${escapeHtml(f.file_url)}" download="${escapeHtml(fname)}" target="_blank" rel="noopener" class="btn-lightbox-download" style="padding:6px 10px; font-size:0.75rem; border-radius:6px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.3); color:#10b981; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
+        <a href="${escapeHtml(f.file_url)}" download="${escapeHtml(fname)}" onclick="if(window.triggerNativeDownload){window.triggerNativeDownload('${safeFileUrlJs}','${safeFileNameJs}',event);return false;}" class="btn-lightbox-download" style="padding:6px 10px; font-size:0.75rem; border-radius:6px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.3); color:#10b981; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -15676,7 +16478,13 @@ function createMessageRowElement(msg, isSos = false) {
       ? 'Activer le mode Annonces ? Seuls les administrateurs pourront publier dans ce salon.'
       : 'Désactiver le mode Annonces ? Tous les membres pourront à nouveau publier.';
 
-    if (!confirm(confirmMsg)) return;
+    const ok = await window.showConfirmDialog({
+      title: newBroadcast ? 'Activer le mode Annonces ?' : 'Désactiver le mode Annonces ?',
+      message: confirmMsg,
+      confirmText: newBroadcast ? 'Activer' : 'Désactiver',
+      danger: false
+    });
+    if (!ok) return;
 
     try {
       const res = await authFetch(`/api/salons/${salonId}/broadcast`, {
@@ -15824,7 +16632,13 @@ function createMessageRowElement(msg, isSos = false) {
 
   async function deleteSalonDecision(decisionId) {
     if (!state.activeSalon) return;
-    if (!confirm('Voulez-vous vraiment supprimer cette décision du registre ?')) return;
+    const ok = await window.showConfirmDialog({
+      title: 'Supprimer la décision ?',
+      message: 'Voulez-vous vraiment supprimer cette décision du registre ?',
+      confirmText: 'Supprimer',
+      danger: true
+    });
+    if (!ok) return;
 
     try {
       const res = await authFetch(`/api/salons/${state.activeSalon.id}/decisions/${decisionId}`, {
@@ -16001,7 +16815,13 @@ function createMessageRowElement(msg, isSos = false) {
 
   async function deleteSalonTransaction(txId) {
     if (!state.activeSalon) return;
-    if (!confirm('Voulez-vous vraiment supprimer cette transaction ?')) return;
+    const ok = await window.showConfirmDialog({
+      title: 'Supprimer la transaction ?',
+      message: 'Voulez-vous vraiment supprimer cette transaction ?',
+      confirmText: 'Supprimer',
+      danger: true
+    });
+    if (!ok) return;
 
     try {
       const res = await authFetch(`/api/salons/${state.activeSalon.id}/finances/transactions/${txId}`, {
@@ -16490,7 +17310,13 @@ function createMessageRowElement(msg, isSos = false) {
   }
 
   async function deleteDirectContract(id) {
-    if (!confirm('Voulez-vous supprimer définitivement ce micro-contrat ?')) return;
+    const ok = await window.showConfirmDialog({
+      title: 'Supprimer le micro-contrat ?',
+      message: 'Voulez-vous supprimer définitivement ce micro-contrat ?',
+      confirmText: 'Supprimer',
+      danger: true
+    });
+    if (!ok) return;
     if (!state.activeContact) return;
     try {
       const res = await authFetch(`/api/direct/contracts/${id}?contactId=${state.activeContact.id}`, {
@@ -16520,12 +17346,30 @@ function createMessageRowElement(msg, isSos = false) {
     if (!state.activeContact) return;
     let note = '';
     if (action === 'adjust') {
-      note = prompt('Précisez les modifications souhaitées (ex: ajuster le tarif ou décaler la date) :');
+      note = await window.showPromptDialog({
+        title: 'Modifications souhaitées',
+        message: 'Précisez les modifications souhaitées (ex: ajuster le tarif ou décaler la date) :',
+        placeholder: 'Votre proposition...',
+        confirmText: 'Envoyer',
+        cancelText: 'Annuler'
+      });
       if (note === null) return;
     } else if (action === 'reject') {
-      if (!confirm('Êtes-vous certain de vouloir rejeter cette proposition de micro-contrat ?')) return;
+      const ok = await window.showConfirmDialog({
+        title: 'Rejeter la proposition ?',
+        message: 'Êtes-vous certain de vouloir rejeter cette proposition de micro-contrat ?',
+        confirmText: 'Rejeter',
+        danger: true
+      });
+      if (!ok) return;
     } else if (action === 'cancel') {
-      if (!confirm('Êtes-vous certain de vouloir annuler ce micro-contrat ?')) return;
+      const ok = await window.showConfirmDialog({
+        title: 'Annuler le micro-contrat ?',
+        message: 'Êtes-vous certain de vouloir annuler ce micro-contrat ?',
+        confirmText: 'Annuler le contrat',
+        danger: true
+      });
+      if (!ok) return;
     }
 
     try {
@@ -17054,11 +17898,12 @@ function createMessageRowElement(msg, isSos = false) {
     const sizeStr = f.file_size ? formatFileSizeHuman(f.file_size) : '';
     const safeUrlEsc = escapeHtml(url);
     const safeNameEsc = escapeHtml(displayName).replace(/'/g, "\\'");
+    const safeSizeEsc = escapeHtml(sizeStr).replace(/'/g, "\\'");
     const cardClickAction = isImg
-      ? `if(typeof openLightbox==='function'){openLightbox('${safeUrlEsc}','${safeNameEsc}');}else{window.open('${safeUrlEsc}','_blank');}`
+      ? `if(typeof openLightbox==='function'){openLightbox('${safeUrlEsc}','${safeNameEsc}');}`
       : (isVideo || isAudio)
-        ? `if(typeof openVideoLightbox==='function'){openVideoLightbox('${safeUrlEsc}','${safeNameEsc}',event);}else{window.open('${safeUrlEsc}','_blank');}`
-        : `window.open('${safeUrlEsc}', '_blank')`;
+        ? `if(typeof openVideoLightbox==='function'){openVideoLightbox('${safeUrlEsc}','${safeNameEsc}',event);}`
+        : `if(typeof openNativeDocumentSheet==='function'){openNativeDocumentSheet('${safeUrlEsc}','${safeNameEsc}','${safeSizeEsc}',event);}`;
     const vidThumbUrl = safeUrlEsc.includes('#') ? safeUrlEsc : `${safeUrlEsc}#t=0.1`;
 
     return `
@@ -17582,7 +18427,13 @@ function createMessageRowElement(msg, isSos = false) {
     window.closeConversationMenu();
 
     const confirmMsg = `Voulez-vous vraiment effacer l'historique de la discussion avec "${title}" ?`;
-    if (!confirm(confirmMsg)) return;
+    const ok = await window.showConfirmDialog({
+      title: 'Effacer la discussion ?',
+      message: confirmMsg,
+      confirmText: 'Effacer',
+      danger: true
+    });
+    if (!ok) return;
 
     try {
       let payload = {};

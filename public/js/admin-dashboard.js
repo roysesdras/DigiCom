@@ -819,7 +819,15 @@
 
   async function toggleBanUser(userId, currentBanState) {
     const actionName = currentBanState ? 'débannir' : 'bannir';
-    if (!confirm(`Voulez-vous vraiment ${actionName} cet utilisateur ?`)) return;
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+        title: `${currentBanState ? 'Débannir' : 'Bannir'} cet utilisateur ?`,
+        message: `Voulez-vous vraiment ${actionName} cet utilisateur ?`,
+        confirmText: currentBanState ? 'Débannir' : 'Bannir',
+        danger: !currentBanState
+      })
+      : false;
+    if (!ok) return;
 
     try {
       const res = await adminFetch('/api/admin/users/ban', {
@@ -841,12 +849,30 @@
   }
 
   async function nukeUser(userId, username) {
-    if (!confirm(`ATTENTION: Voulez-vous TOUT SUPPRIMER pour @${username} ?\n\nCela effacera définitivement le compte, TOUS ses messages envoyés/reçus et ses fichiers joints.`)) {
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+        title: `Purger @${username} ?`,
+        message: `ATTENTION: Voulez-vous TOUT SUPPRIMER pour @${username} ?\n\nCela effacera définitivement le compte, TOUS ses messages envoyés/reçus et ses fichiers joints.`,
+        confirmText: 'Continuer',
+        danger: true
+      })
+      : false;
+    if (!ok) {
       return;
     }
-    const confirmPrompt = prompt(`Pour confirmer la suppression totale (Nuke), saisissez le nom d'utilisateur "${username}" :`);
+    const confirmPrompt = window.showPromptDialog
+      ? await window.showPromptDialog({
+        title: 'Confirmation de purge totale',
+        message: `Saisissez le nom d'utilisateur "${username}" pour confirmer la suppression définitive :`,
+        placeholder: username,
+        confirmText: 'Purger définitivement',
+        danger: true
+      })
+      : null;
     if (confirmPrompt !== username) {
-      alert('Confirmation incorrecte. Annulation de la suppression.');
+      if (confirmPrompt !== null) {
+        alert('Confirmation incorrecte. Annulation de la suppression.');
+      }
       return;
     }
 
@@ -888,7 +914,15 @@
   }
 
   async function clearBroadcast() {
-    if (!confirm('Voulez-vous vraiment désactiver et archiver l\'annonce active pour tous les nouveaux arrivants ?')) return;
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+        title: 'Désactiver l\'annonce ?',
+        message: 'Voulez-vous vraiment désactiver et archiver l\'annonce active pour tous les nouveaux arrivants ?',
+        confirmText: 'Désactiver',
+        danger: true
+      })
+      : false;
+    if (!ok) return;
     try {
       const res = await adminFetch('/api/admin/announcements/clear', {
         method: 'POST'
@@ -1155,7 +1189,18 @@
             const res = await adminFetch(`/api/admin/users/${uid}/generate-reset-code`, { method: 'POST' });
             const data = await res.json();
             if (data.success) {
-              prompt(`Code d'assistance temporaire généré pour @${uname} (valable 15 minutes) :\nTransmettez ce code à l'utilisateur afin qu'il puisse débloquer son compte en privé :`, data.tempCode);
+              if (window.showPromptDialog) {
+                await window.showPromptDialog({
+                  title: `Code temporaire (@${uname})`,
+                  message: 'Ce code à 6 chiffres est valable 15 minutes. Transmettez-le en privé à l\'utilisateur :',
+                  defaultValue: data.tempCode,
+                  readOnly: true,
+                  isCode: true,
+                  copyOnConfirm: true,
+                  confirmText: 'Copier le code',
+                  cancelText: 'Fermer'
+                });
+              }
             } else {
               alert(data.error || 'Erreur lors de la génération du code');
             }

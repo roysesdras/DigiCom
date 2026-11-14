@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1513';
+const CACHE_NAME = 'digicom-pwa-v1520';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -14,6 +14,7 @@ const ASSETS_TO_CACHE = [
   '/js/push-client.min.js',
   '/js/guided-tour.min.js',
   '/js/app.min.js',
+  '/img/icon.webp',
   '/img/bubble.webp',
   '/img/bot.webp',
   '/img/logos_notif.png',
@@ -47,19 +48,67 @@ const ASSETS_TO_CACHE = [
   '/manifest.json'
 ];
 
+// Strip external Cloudflare beacon scripts from cached HTML so Chrome never blocks window.onload on external requests
+async function buildCleanHtmlResponse(res) {
+  if (!res) return null;
+  try {
+    const rawHtml = await res.clone().text();
+    const cleanHtml = rawHtml.replace(/<script[^>]*cloudflareinsights\.com[^>]*><\/script>/gi, '');
+    return new Response(cleanHtml, {
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache'
+      }
+    });
+  } catch (e) {
+    return res;
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
+    (async () => {
+      const newCache = await caches.open(CACHE_NAME);
+      // 1. Zero-gap seed: copy existing assets from previous digicom-pwa-* cache in < 5ms
+      try {
+        const allKeys = await caches.keys();
+        const prevCacheName = allKeys.reverse().find(k => k.startsWith('digicom-pwa-') && k !== CACHE_NAME);
+        if (prevCacheName) {
+          const prevCache = await caches.open(prevCacheName);
+          const prevRequests = await prevCache.keys();
+          await Promise.all(
+            prevRequests.map(async (req) => {
+              const match = await prevCache.match(req);
+              if (match) await newCache.put(req, match.clone());
+            })
+          );
+        }
+      } catch (e) { }
+
+      // 2. Refresh assets from network
       await Promise.all(
-        ASSETS_TO_CACHE.map((url) =>
-          cache.add(url).catch((err) => {
+        ASSETS_TO_CACHE.map(async (url) => {
+          try {
+            const res = await fetch(url, { cache: 'reload' });
+            if (res && res.status === 200) {
+              if (url === '/' || url === '/index.html') {
+                const clean = await buildCleanHtmlResponse(res);
+                await newCache.put(url, clean);
+              } else {
+                await newCache.put(url, res);
+              }
+            }
+          } catch (err) {
             console.warn(`[SW] Non-blocking cache skip for ${url}:`, err.message);
-          })
-        )
+          }
+        })
       );
-    })
+
+      await self.skipWaiting();
+    })()
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -200,6 +249,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Intercept Cloudflare Insights external beacon script in 0ms so Chrome Android never shows a top loading bar waiting for it
+  if (url.hostname.includes('cloudflareinsights.com')) {
+    event.respondWith(
+      new Response('/* noop */', {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'public, max-age=31536000, immutable'
+        }
+      })
+    );
+    return;
+  }
+
   // Bypass socket.io WebSocket polling/transports, API endpoints, uploads and native audio/video media streaming
   // Note: /socket.io/socket.io.js is allowed to be cached for instant 0ms offline launch
   if (
@@ -219,31 +282,37 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cachedHTML = (await cache.match(event.request, { ignoreSearch: true })) ||
+        let cachedHTML =
           (await cache.match('/index.html')) ||
-          (await cache.match('/'));
+          (await cache.match('/')) ||
+          (await cache.match(event.request, { ignoreSearch: true })) ||
+          (await caches.match('/index.html', { ignoreSearch: true })) ||
+          (await caches.match('/', { ignoreSearch: true }));
 
         // Always revalidate in background asynchronously without blocking page render
         fetch(event.request).then(async (networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
+            const cleanRes = await buildCleanHtmlResponse(networkResponse);
             const c = await caches.open(CACHE_NAME);
-            await c.put('/index.html', networkResponse.clone());
-            await c.put('/', networkResponse.clone());
+            await c.put('/index.html', cleanRes.clone());
+            await c.put('/', cleanRes.clone());
           }
         }).catch(() => null);
 
-        // Instant launch from local cache (< 5ms)
+        // Instant launch from local cache (< 2ms) with guaranteed non-redirected status
         if (cachedHTML) {
-          return cachedHTML;
+          return await buildCleanHtmlResponse(cachedHTML);
         }
 
         // First launch fallback: wait for network
         try {
           const netRes = await fetch(event.request);
           if (netRes && netRes.status === 200) {
+            const cleanRes = await buildCleanHtmlResponse(netRes);
             const c = await caches.open(CACHE_NAME);
-            c.put('/index.html', netRes.clone()).catch(() => { });
-            return netRes;
+            c.put('/index.html', cleanRes.clone()).catch(() => { });
+            c.put('/', cleanRes.clone()).catch(() => { });
+            return cleanRes;
           }
         } catch (e) { }
 
@@ -258,25 +327,26 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       try {
         const cache = await caches.open(CACHE_NAME);
-        // Try exact match first
-        let cachedResponse = await cache.match(event.request);
-        // Robust fallback: match ignoring search params (?v=1497) or pathname
-        if (!cachedResponse) {
-          cachedResponse = (await cache.match(event.request, { ignoreSearch: true })) ||
-            (await cache.match(url.pathname));
-        }
+        // Try exact match first, then ignoreSearch in active cache, then across all caches (zero network wait on version bump)
+        let cachedResponse =
+          (await cache.match(event.request)) ||
+          (await cache.match(event.request, { ignoreSearch: true })) ||
+          (await cache.match(url.pathname)) ||
+          (await caches.match(event.request, { ignoreSearch: true })) ||
+          (await caches.match(url.pathname, { ignoreSearch: true }));
 
         // Asynchronous background revalidation (never blocks the render thread)
         const fetchPromise = fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               cache.put(event.request, networkResponse.clone()).catch(() => { });
+              cache.put(url.pathname, networkResponse.clone()).catch(() => { });
             }
             return networkResponse;
           })
           .catch(() => null);
 
-        // Instant response from cache (< 5ms) - kills Chrome's top loading bar
+        // Instant response from cache (< 2ms) - kills Chrome's top loading bar
         if (cachedResponse) {
           return cachedResponse;
         }
