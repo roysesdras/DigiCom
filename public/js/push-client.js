@@ -34,7 +34,7 @@ class DigiPushClient {
       }
 
       try {
-        this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1489');
+        this.swRegistration = await navigator.serviceWorker.register('/sw.js?v=1522');
         console.log('[+] Service Worker registered with scope:', this.swRegistration.scope);
         try { await this.swRegistration.update(); } catch (e) { }
 
@@ -87,7 +87,11 @@ class DigiPushClient {
         console.warn('[-] Notification permission was not granted:', permission);
         const isNative = typeof window.Capacitor !== 'undefined' || window.isNativeApp;
         if (!isNative) {
-          alert("Chrome a suspendu ou bloqué les notifications pour ce site.\n\nPour les réactiver facilement :\n1. Cliquez sur le cadenas 🔒 (ou icône de réglages) à côté de l'URL dans Chrome.\n2. Allez dans 'Autorisations' -> 'Notifications'.\n3. Changez sur 'Autoriser' puis rafraîchissez la page.");
+          if (typeof window.showToast === 'function') {
+            window.showToast("Notifications bloquées dans le navigateur. Cliquez sur le cadenas 🔒 pour autoriser.", "error");
+          } else {
+            console.warn("Chrome a suspendu ou bloqué les notifications pour ce site.");
+          }
         } else {
           console.warn('[-] Permission de notification non accordée dans l\'application native.');
         }

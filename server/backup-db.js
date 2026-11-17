@@ -62,7 +62,18 @@ function runRsync(args) {
   });
 }
 
-function createPostgresDump(targetPath) {
+function ensurePgDumpAvailable() {
+  return new Promise((resolve) => {
+    execFile('which', ['pg_dump'], (err) => {
+      if (!err) return resolve();
+      console.warn('[*] pg_dump not found in PATH, installing postgresql-client automatically...');
+      execFile('apk', ['add', '--no-cache', 'postgresql-client'], () => resolve());
+    });
+  });
+}
+
+async function createPostgresDump(targetPath) {
+  await ensurePgDumpAvailable();
   return new Promise((resolve, reject) => {
     try {
       const u = new URL(process.env.DATABASE_URL);

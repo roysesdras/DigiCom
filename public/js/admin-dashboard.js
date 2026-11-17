@@ -841,10 +841,10 @@
         await fetchMetrics();
         renderAdminContent();
       } else {
-        alert(data.error || 'Erreur lors du bannissement');
+        if (window.showToast) window.showToast(data.error || 'Erreur lors du bannissement', 'error');
       }
     } catch (e) {
-      alert('Erreur réseau');
+      if (window.showToast) window.showToast('Erreur réseau', 'error');
     }
   }
 
@@ -871,7 +871,7 @@
       : null;
     if (confirmPrompt !== username) {
       if (confirmPrompt !== null) {
-        alert('Confirmation incorrecte. Annulation de la suppression.');
+        if (window.showToast) window.showToast('Confirmation incorrecte. Annulation de la suppression.', 'error');
       }
       return;
     }
@@ -880,15 +880,15 @@
       const res = await adminFetch(`/api/admin/users/nuke/${userId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
-        alert('Utilisateur et l\'intégralité de son historique purgés avec succès.');
+        if (window.showToast) window.showToast('Utilisateur et historique purgés avec succès.', 'success');
         await fetchUsers();
         await fetchMetrics();
         renderAdminContent();
       } else {
-        alert(data.error || 'Erreur lors de la purge');
+        if (window.showToast) window.showToast(data.error || 'Erreur lors de la purge', 'error');
       }
     } catch (e) {
-      alert('Erreur réseau');
+      if (window.showToast) window.showToast('Erreur réseau', 'error');
     }
   }
 
@@ -901,15 +901,15 @@
       });
       const data = await res.json();
       if (data.success) {
-        alert('Annonce diffusée en direct et par notification Push à tous les membres.');
+        if (window.showToast) window.showToast('Annonce diffusée en direct et par notification Push.', 'success');
         const txt = document.getElementById('broadcast-text');
         if (txt) txt.value = '';
         renderAdminContent();
       } else {
-        alert(data.error || 'Erreur lors de l\'envoi');
+        if (window.showToast) window.showToast(data.error || 'Erreur lors de l\'envoi', 'error');
       }
     } catch (e) {
-      alert('Erreur réseau');
+      if (window.showToast) window.showToast('Erreur réseau', 'error');
     }
   }
 

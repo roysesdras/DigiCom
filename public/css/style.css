@@ -4790,6 +4790,7 @@ input[type="search"] {
     overflow: hidden;
     width: 100%;
     height: 100%;
+    background: var(--bg-surface);
   }
 
   .bento-sidebar,
@@ -4802,7 +4803,9 @@ input[type="search"] {
     max-width: 100% !important;
     height: 100%;
     border-radius: 0;
-    border: none;
+    border: none !important;
+    border-right: none !important;
+    box-shadow: none !important;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
     will-change: transform, opacity;
@@ -4816,19 +4819,22 @@ input[type="search"] {
     filter: brightness(1);
     z-index: 10;
     pointer-events: auto;
+    border-right: none !important;
+    box-shadow: none !important;
     will-change: transform, filter;
     transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .bento-chat {
     display: flex;
-    transform: translate3d(100%, 0, 0);
-    opacity: 1;
+    transform: translate3d(calc(100% + 50px), 0, 0);
+    opacity: 0;
+    visibility: hidden;
     z-index: 20;
     pointer-events: none;
-    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.62);
-    will-change: transform;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: none !important;
+    will-change: transform, opacity, visibility;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, visibility 0.24s;
   }
 
   /* Disable transitions while app is launching to avoid any blank slide animation */
@@ -4852,7 +4858,9 @@ input[type="search"] {
   body.mobile-chat-open .bento-chat {
     transform: translate3d(0, 0, 0);
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.62) !important;
   }
 
   html.mobile-chat-open .btn-back,
@@ -13311,7 +13319,7 @@ mark.chat-search-match.current-active {
   display: none;
   align-items: center;
   justify-content: center;
-  z-index: 10000;
+  z-index: 9999999 !important;
   padding: 1.25rem;
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
