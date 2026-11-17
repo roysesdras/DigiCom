@@ -81,8 +81,8 @@ public class LauncherActivity
             mWasShareIntent = true;
             mIsProcessingShare = true;
 
-            capturedTitle = incomingIntent.getStringExtra(Intent.EXTRA_SUBJECT);
-            capturedText = incomingIntent.getStringExtra(Intent.EXTRA_TEXT);
+            capturedTitle = extractSharedTitle(incomingIntent);
+            capturedText = extractSharedTextOrUrl(incomingIntent);
             capturedShareFiles = captureSharedStreamsImmediately(incomingIntent);
 
             // Prevent androidbrowserhelper's super.onCreate() from calling restartInNewTask(),
@@ -132,8 +132,8 @@ public class LauncherActivity
             mTwaLaunched = false;
             mWasShareIntent = true;
             mIsProcessingShare = true;
-            String title = intent.getStringExtra(Intent.EXTRA_SUBJECT);
-            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            String title = extractSharedTitle(intent);
+            String text = extractSharedTextOrUrl(intent);
             List<StagedFile> files = captureSharedStreamsImmediately(intent);
             stageShareAndLaunchAsync(files, title, text);
         } else if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
@@ -326,6 +326,75 @@ public class LauncherActivity
         return Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
     }
 
+    private String extractSharedTitle(Intent intent) {
+        if (intent == null) return null;
+        try {
+            CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+            if (cs != null && cs.length() > 0) {
+                return cs.toString().trim();
+            }
+            cs = intent.getCharSequenceExtra(Intent.EXTRA_TITLE);
+            if (cs != null && cs.length() > 0) {
+                return cs.toString().trim();
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private String extractSharedTextOrUrl(Intent intent) {
+        if (intent == null) return null;
+        try {
+            // 1. Extra Text (as CharSequence to avoid ClassCastException with SpannableString from Chrome)
+            CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (cs != null && cs.length() > 0) {
+                String s = cs.toString().trim();
+                if (!s.isEmpty()) return s;
+            }
+
+            // 2. HTML Text
+            String html = intent.getStringExtra(Intent.EXTRA_HTML_TEXT);
+            if (html != null && !html.trim().isEmpty()) {
+                return html.trim();
+            }
+
+            // 3. Intent Data URL (e.g. "Partager le lien" in browsers sets intent.setData(uri))
+            Uri dataUri = intent.getData();
+            if (dataUri != null) {
+                String dataStr = dataUri.toString().trim();
+                if (!dataStr.isEmpty()) return dataStr;
+            }
+
+            // 4. ClipData Items (text or web URIs)
+            ClipData clipData = intent.getClipData();
+            if (clipData != null) {
+                for (int i = 0; i < clipData.getItemCount(); i++) {
+                    ClipData.Item item = clipData.getItemAt(i);
+                    if (item != null) {
+                        CharSequence itemText = item.getText();
+                        if (itemText != null && itemText.length() > 0) {
+                            String s = itemText.toString().trim();
+                            if (!s.isEmpty()) return s;
+                        }
+                        Uri itemUri = item.getUri();
+                        if (itemUri != null) {
+                            String scheme = itemUri.getScheme();
+                            if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                                return itemUri.toString().trim();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private boolean isFileOrContentUri(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        return "content".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme);
+    }
+
     private List<StagedFile> captureSharedStreamsImmediately(Intent intent) {
         List<StagedFile> result = new ArrayList<>();
         if (intent == null) {
@@ -337,14 +406,14 @@ public class LauncherActivity
         try {
             if (Intent.ACTION_SEND.equals(action)) {
                 Uri singleUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-                if (singleUri != null) {
+                if (singleUri != null && isFileOrContentUri(singleUri)) {
                     uris.add(singleUri);
                 }
             } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
                 ArrayList<Uri> multiUris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
                 if (multiUris != null) {
                     for (Uri u : multiUris) {
-                        if (u != null && !uris.contains(u)) {
+                        if (u != null && isFileOrContentUri(u) && !uris.contains(u)) {
                             uris.add(u);
                         }
                     }
@@ -357,7 +426,7 @@ public class LauncherActivity
                     ClipData.Item item = clipData.getItemAt(i);
                     if (item != null && item.getUri() != null) {
                         Uri u = item.getUri();
-                        if (!uris.contains(u)) {
+                        if (isFileOrContentUri(u) && !uris.contains(u)) {
                             uris.add(u);
                         }
                     }
@@ -513,7 +582,18 @@ public class LauncherActivity
                         writeFormField(out, boundary, "title", title.trim());
                     }
                     if (text != null && !text.trim().isEmpty()) {
-                        writeFormField(out, boundary, "text", text.trim());
+                        String t = text.trim();
+                        writeFormField(out, boundary, "text", t);
+                        if (t.matches("(?s).*https?://\\S+.*")) {
+                            if (t.matches("(?s)^https?://\\S+$")) {
+                                writeFormField(out, boundary, "url", t);
+                            } else {
+                                java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(t);
+                                if (m.find()) {
+                                    writeFormField(out, boundary, "url", m.group());
+                                }
+                            }
+                        }
                     }
 
                     if (files != null) {

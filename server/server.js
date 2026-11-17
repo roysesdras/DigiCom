@@ -4949,9 +4949,15 @@ function cleanupExpiredNativeShares() {
 }
 
 function processIncomingShareFilesAndFields(req, err) {
-  const title = (req.body && req.body.title) ? String(req.body.title) : '';
-  const text = (req.body && req.body.text) ? String(req.body.text) : '';
-  const url = (req.body && req.body.url) ? String(req.body.url) : '';
+  const title = (req.body && req.body.title) ? String(req.body.title).trim() : '';
+  let text = (req.body && req.body.text) ? String(req.body.text).trim() : '';
+  let url = (req.body && req.body.url) ? String(req.body.url).trim() : '';
+  if (!url && text) {
+    const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+    if (urlMatch) {
+      url = urlMatch[0];
+    }
+  }
   const files = [];
 
   if (!err && Array.isArray(req.files)) {
@@ -5045,11 +5051,25 @@ app.post('/api/native-share-stage', (req, res) => {
 app.get('/api/native-share-pending', (req, res) => {
   cleanupExpiredNativeShares();
   const clientIp = getClientIp(req);
-  const entry = pendingNativeSharesByIp.get(clientIp);
+  let entry = pendingNativeSharesByIp.get(clientIp);
+  let matchedKey = clientIp;
+  if (!entry && pendingNativeSharesByIp.size > 0) {
+    const now = Date.now();
+    for (const [ip, item] of pendingNativeSharesByIp.entries()) {
+      if (item && (now - item.createdAt) <= 45000) {
+        const ipPrefix = clientIp.split('.').slice(0, 3).join('.');
+        if (ip.startsWith(ipPrefix) || pendingNativeSharesByIp.size === 1) {
+          entry = item;
+          matchedKey = ip;
+          break;
+        }
+      }
+    }
+  }
   if (!entry) {
     return res.json({ pending: false });
   }
-  pendingNativeSharesByIp.delete(clientIp);
+  pendingNativeSharesByIp.delete(matchedKey);
   return res.json({
     pending: true,
     id: entry.id,

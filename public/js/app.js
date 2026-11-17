@@ -6990,6 +6990,37 @@ async function checkAndProcessSharedTarget() {
         }
       });
 
+      if (loadedFiles.length === 0 && serverFiles.length === 0 && combinedText) {
+        const isUrl = /https?:\/\/[^\s]+/i.test(combinedText);
+        let linkUrl = '';
+        if (isUrl) {
+          const m = combinedText.match(/https?:\/\/[^\s]+/i);
+          linkUrl = m ? m[0] : '';
+        }
+        let domain = '';
+        if (linkUrl) {
+          try { domain = new URL(linkUrl).hostname; } catch (e) { }
+        }
+        previewHtml = `
+          <div style="display:flex;align-items:flex-start;gap:12px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:12px;padding:12px;margin-bottom:8px;">
+            <div style="width:40px;height:40px;border-radius:10px;background:rgba(16,185,129,0.18);display:flex;align-items:center;justify-content:center;color:#10b981;flex-shrink:0;">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:600;font-size:0.9rem;color:#f8fafc;margin-bottom:2px;">
+                ${isUrl ? (domain || 'Lien Web') : 'Message partagé'}
+              </div>
+              <div style="font-size:0.8rem;color:#94a3b8;word-break:break-all;line-height:1.4;">
+                ${escapeHtml(combinedText)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       previewBox.innerHTML = previewHtml;
     }
 
@@ -7015,26 +7046,26 @@ async function checkAndProcessSharedTarget() {
   }
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.user) {
-    checkAndProcessSharedTarget();
+function scheduleShareTargetPolling() {
+  if (!state.user) return;
+  checkAndProcessSharedTarget();
+  [250, 600, 1200, 2200].forEach((delay) => {
     setTimeout(() => {
-      if (document.visibilityState === 'visible' && state.user) {
+      if (document.visibilityState === 'visible' && state.user && !pendingShareTargetPayload) {
         checkAndProcessSharedTarget();
       }
-    }, 750);
+    }, delay);
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    scheduleShareTargetPolling();
   }
 });
 
 window.addEventListener('focus', () => {
-  if (state.user) {
-    checkAndProcessSharedTarget();
-    setTimeout(() => {
-      if (state.user) {
-        checkAndProcessSharedTarget();
-      }
-    }, 750);
-  }
+  scheduleShareTargetPolling();
 });
 
 function renderShareTargetDestinations(query = '') {
