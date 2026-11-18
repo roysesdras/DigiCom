@@ -34,9 +34,15 @@
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {
             \"namespace\": \"web\",
+            \"site\": \"https://chat.digiroys.app\"
+        }
+    },
+    {
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {
+            \"namespace\": \"web\",
             \"site\": \"https://chat.digiroys.com\"
         }
     }]
-    
   </string>  
 </resources>

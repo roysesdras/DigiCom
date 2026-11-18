@@ -107,7 +107,7 @@ try {
         const encodedInvite = encodeURIComponent(cleanEarlyInvite);
         const referrerParam = encodeURIComponent('invite=' + cleanEarlyInvite);
         const playStoreUrl = `https://play.google.com/store/apps/details?id=com.digiroys.digicom&referrer=${referrerParam}`;
-        const appIntentUrl = `intent://chat.digiroys.com/?invite=${encodedInvite}&twa=1#Intent;scheme=https;package=com.digiroys.digicom;S.browser_fallback_url=${encodeURIComponent(playStoreUrl)};end`;
+        const appIntentUrl = `intent://${window.location.host}/?invite=${encodedInvite}&twa=1#Intent;scheme=https;package=com.digiroys.digicom;S.browser_fallback_url=${encodeURIComponent(playStoreUrl)};end`;
 
         try {
           window.location.replace(appIntentUrl);

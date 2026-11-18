@@ -1,6 +1,6 @@
 {
   "packageId": "com.digiroys.digicom",
-  "host": "chat.digiroys.com",
+  "host": "chat.digiroys.app",
   "name": "DigiCom",
   "launcherName": "DigiCom",
   "display": "standalone",
@@ -13,8 +13,8 @@
   "backgroundColor": "#070B0E",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "https://chat.digiroys.com/img/icon-512.png",
-  "maskableIconUrl": "https://chat.digiroys.com/img/maskable-icon-512.png",
+  "iconUrl": "https://chat.digiroys.app/img/icon-512.png",
+  "maskableIconUrl": "https://chat.digiroys.app/img/maskable-icon-512.png",
   "splashScreenFadeOutDuration": 1600,
   "signingKey": {
     "path": "./signing.keystore",
@@ -26,18 +26,18 @@
     {
       "name": "Discussions",
       "shortName": "Discussions",
-      "url": "https://chat.digiroys.com/",
-      "chosenIconUrl": "https://chat.digiroys.com/img/icon-192.png"
+      "url": "https://chat.digiroys.app/",
+      "chosenIconUrl": "https://chat.digiroys.app/img/icon-192.png"
     },
     {
       "name": "Salons Collaboratifs",
       "shortName": "Salons",
-      "url": "https://chat.digiroys.com/",
-      "chosenIconUrl": "https://chat.digiroys.com/img/icon-192.png"
+      "url": "https://chat.digiroys.app/",
+      "chosenIconUrl": "https://chat.digiroys.app/img/icon-192.png"
     }
   ],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://chat.digiroys.com/manifest.json",
+  "webManifestUrl": "https://chat.digiroys.app/manifest.json",
   "fallbackType": "webview",
   "features": {},
   "alphaDependencies": {
@@ -46,10 +46,10 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://chat.digiroys.com/",
+  "fullScopeUrl": "https://chat.digiroys.app/",
   "minSdkVersion": 24,
   "shareTarget": {
-    "action": "https://chat.digiroys.com/share-target",
+    "action": "https://chat.digiroys.app/share-target",
     "method": "POST",
     "enctype": "multipart/form-data",
     "params": {

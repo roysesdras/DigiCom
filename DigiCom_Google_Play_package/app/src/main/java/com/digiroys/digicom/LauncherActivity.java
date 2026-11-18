@@ -45,8 +45,8 @@ public class LauncherActivity
     private static final String PREFS_NAME = "digicom_referrer_prefs";
     private static final String KEY_REFERRER_CHECKED = "referrer_checked";
     private static final String KEY_PENDING_INVITE = "pending_invite";
-    private static final String TWA_ORIGIN = "https://chat.digiroys.com";
-    private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.com/api/native-share-stage";
+    private static final String TWA_ORIGIN = "https://chat.digiroys.app";
+    private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.app/api/native-share-stage";
     private static final int BG_DARK_COLOR = Color.parseColor("#070B0E");
 
     private boolean mTwaLaunched = false;
@@ -772,7 +772,7 @@ public class LauncherActivity
             if (decoded.contains("%")) {
                 decoded = URLDecoder.decode(decoded, "UTF-8");
             }
-            Uri dummyUri = Uri.parse("https://chat.digiroys.com/?" + decoded);
+            Uri dummyUri = Uri.parse("https://chat.digiroys.app/?" + decoded);
             String invite = dummyUri.getQueryParameter("invite");
             if (invite != null) {
                 invite = invite.trim().replaceAll("^@+", "");
@@ -788,7 +788,7 @@ public class LauncherActivity
     protected Uri getLaunchingUrl() {
         Uri uri = super.getLaunchingUrl();
         if (uri == null) {
-            uri = Uri.parse("https://chat.digiroys.com/");
+            uri = Uri.parse("https://chat.digiroys.app/");
         }
 
         Uri.Builder builder = uri.buildUpon();
