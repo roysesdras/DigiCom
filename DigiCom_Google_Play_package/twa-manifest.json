@@ -20,8 +20,8 @@
     "path": "./signing.keystore",
     "alias": "my-key-alias"
   },
-  "appVersionName": "1.0.1.6",
-  "appVersionCode": 17,
+  "appVersionName": "1.0.1.7",
+  "appVersionCode": 18,
   "shortcuts": [
     {
       "name": "Discussions",
