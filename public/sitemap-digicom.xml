@@ -1,38 +1,44 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
-        <loc>https://digicom.digiroys.com/</loc>
-        <lastmod>2026-09-30</lastmod>
+        <loc>https://digicom.digiroys.app/</loc>
+        <lastmod>2026-11-18</lastmod>
         <changefreq>daily</changefreq>
         <priority>1.0</priority>
     </url>
     <url>
-        <loc>https://digicom.digiroys.com/avis</loc>
-        <lastmod>2026-09-30</lastmod>
+        <loc>https://chat.digiroys.app/</loc>
+        <lastmod>2026-11-18</lastmod>
+        <changefreq>daily</changefreq>
+        <priority>1.0</priority>
+    </url>
+    <url>
+        <loc>https://digicom.digiroys.app/avis</loc>
+        <lastmod>2026-11-18</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.8</priority>
     </url>
     <url>
-        <loc>https://digicom.digiroys.com/suppression-compte</loc>
-        <lastmod>2026-10-07</lastmod>
+        <loc>https://digicom.digiroys.app/suppression-compte</loc>
+        <lastmod>2026-11-18</lastmod>
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
-        <loc>https://digicom.digiroys.com/conditions-utilisation</loc>
-        <lastmod>2026-11-10</lastmod>
+        <loc>https://digicom.digiroys.app/conditions-utilisation</loc>
+        <lastmod>2026-11-18</lastmod>
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
-        <loc>https://digicom.digiroys.com/politique-confidentialite</loc>
-        <lastmod>2026-11-11</lastmod>
+        <loc>https://digicom.digiroys.app/politique-confidentialite</loc>
+        <lastmod>2026-11-18</lastmod>
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
-        <loc>https://digicom.digiroys.com/mentions-legales</loc>
-        <lastmod>2026-11-11</lastmod>
+        <loc>https://digicom.digiroys.app/mentions-legales</loc>
+        <lastmod>2026-11-18</lastmod>
         <changefreq>monthly</changefreq>
         <priority>0.6</priority>
     </url>

@@ -1,6 +1,7 @@
-# Robots.txt for digicom.digiroys.com
+# Robots.txt for digicom.digiroys.app
 User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://digicom.digiroys.com/sitemap.xml
+Sitemap: https://digicom.digiroys.app/sitemap.xml
+Sitemap: https://chat.digiroys.app/sitemap.xml

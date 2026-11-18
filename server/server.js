@@ -397,29 +397,20 @@ function setStaticCacheHeaders(res, filePath) {
   }
 }
 
-// Dedicated Subdomain Showcase Handler for digicom.digiroys.com
+// Dedicated Subdomain Showcase Handler for digicom.digiroys.app / digiroys.app / digicom.digiroys.com
 app.use((req, res, next) => {
   const host = (req.hostname || req.headers.host || "").toLowerCase();
-  if (host.includes("digicom.digiroys.com")) {
+  const isShowcaseHost = host.includes("digicom.digiroys.app") ||
+                         host.includes("digicom.digiroys.com") ||
+                         host === "digiroys.app" ||
+                         host.endsWith(".digiroys.app") && !host.includes("chat.digiroys.app") && !host.includes("wari.") && !host.includes("meet.") ||
+                         host === "digiroys.com" ||
+                         host.endsWith(".digiroys.com") && !host.includes("chat.digiroys.com") && !host.includes("wari.") && !host.includes("meet.");
+
+  if (isShowcaseHost) {
     if (req.path === "/" || req.path === "/index.html") {
       res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
       return res.sendFile(path.join(__dirname, "..", "public", "landing.html"));
-    }
-    if (req.path === "/suppression-compte" || req.path === "/suppression-compte.html" || req.path === "/delete-account") {
-      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
-      return res.sendFile(path.join(__dirname, "..", "public", "suppression-compte.html"));
-    }
-    if (req.path === "/conditions-utilisation" || req.path === "/conditions-utilisation.html" || req.path === "/cgu" || req.path === "/terms") {
-      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
-      return res.sendFile(path.join(__dirname, "..", "public", "conditions-utilisation.html"));
-    }
-    if (req.path === "/politique-confidentialite" || req.path === "/politique-confidentialite.html" || req.path === "/privacy-policy" || req.path === "/privacy") {
-      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
-      return res.sendFile(path.join(__dirname, "..", "public", "politique-confidentialite.html"));
-    }
-    if (req.path === "/mentions-legales" || req.path === "/mentions-legales.html" || req.path === "/legal") {
-      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
-      return res.sendFile(path.join(__dirname, "..", "public", "mentions-legales.html"));
     }
     if (req.path === "/sitemap.xml") {
       res.setHeader("Content-Type", "application/xml; charset=UTF-8");
@@ -431,6 +422,12 @@ app.use((req, res, next) => {
       res.setHeader("Cache-Control", "public, max-age=86400");
       return res.sendFile(path.join(__dirname, "..", "public", "robots-digicom.txt"));
     }
+  }
+
+  // Explicit Landing Showcase routes accessible from any host (e.g. chat.digiroys.app/landing)
+  if (req.path === "/landing" || req.path === "/landing.html" || req.path === "/presentation" || req.path === "/vitrine") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "landing.html"));
   }
   if (req.path === "/DigiCom.apk") {
     const apkPath = path.join(__dirname, "..", "public", "DigiCom.apk");

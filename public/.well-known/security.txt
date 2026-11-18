@@ -1,6 +1,6 @@
-Contact: mailto:contact@digiroys.com
+Contact: mailto:contact@digiroys.app
 Expires: 2027-12-31T23:59:59.000Z
 Preferred-Languages: fr, en
-Canonical: https://chat.digiroys.com/.well-known/security.txt
-Policy: https://chat.digiroys.com/
-Acknowledgments: https://chat.digiroys.com/
+Canonical: https://chat.digiroys.app/.well-known/security.txt
+Policy: https://chat.digiroys.app/
+Acknowledgments: https://chat.digiroys.app/

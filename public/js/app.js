@@ -19501,7 +19501,10 @@ function createMessageRowElement(msg, isSos = false) {
     if (jitsiScriptLoadingPromise) return jitsiScriptLoadingPromise;
 
     jitsiScriptLoadingPromise = new Promise((resolve, reject) => {
-      const existing = document.querySelector('script[src*="meet.digiroys.com/external_api.js"]');
+      const meetDomain = (window.location && window.location.hostname && window.location.hostname.endsWith('.app'))
+        ? 'meet.digiroys.app'
+        : 'meet.digiroys.com';
+      const existing = document.querySelector('script[src*="/external_api.js"]');
       if (existing) {
         if (window.JitsiMeetExternalAPI) {
           resolve();
@@ -19512,16 +19515,16 @@ function createMessageRowElement(msg, isSos = false) {
         return;
       }
       const script = document.createElement('script');
-      script.src = 'https://meet.digiroys.com/external_api.js';
+      script.src = `https://${meetDomain}/external_api.js`;
       script.async = true;
       script.onload = () => {
-        console.log('[+] Jitsi external API loaded successfully.');
+        console.log('[+] Jitsi external API loaded successfully from ' + meetDomain);
         resolve();
       };
       script.onerror = (err) => {
-        console.error('[-] Failed to load Jitsi external API from meet.digiroys.com', err);
+        console.error('[-] Failed to load Jitsi external API from ' + meetDomain, err);
         jitsiScriptLoadingPromise = null;
-        reject(new Error('Impossible de joindre le serveur de réunion (meet.digiroys.com).'));
+        reject(new Error('Impossible de joindre le serveur de réunion (' + meetDomain + ').'));
       };
       document.head.appendChild(script);
     });
@@ -19677,7 +19680,9 @@ function createMessageRowElement(msg, isSos = false) {
         toolbarButtons.push('hangup');
       }
 
-      const domain = 'meet.digiroys.com';
+      const domain = (window.location && window.location.hostname && window.location.hostname.endsWith('.app'))
+        ? 'meet.digiroys.app'
+        : 'meet.digiroys.com';
       const options = {
         roomName: roomName,
         width: '100%',
