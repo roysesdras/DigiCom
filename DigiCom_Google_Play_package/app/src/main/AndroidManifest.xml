@@ -19,8 +19,7 @@
      to an Activity by ".MyActivity" instead of the full name. If more Activities are added to the
      application, the package attribute will need to reflect the correct path in order to use
      the abbreviated format. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.digiroys.digicom">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Permissions réseau, Wi-Fi et notifications -->
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -37,6 +36,12 @@
 
     <!-- Caméra (Visioconférence & Prise de photos) -->
     <uses-permission android:name="android.permission.CAMERA"/>
+
+    <!-- Déclarations de fonctionnalités matérielles facultatives (requis pour Google Play Store) -->
+    <!-- Permet l'installation universelle sur Téléphone, Tablette, Desktop, Chromebook et Android XR -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
