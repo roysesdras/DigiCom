@@ -438,6 +438,15 @@ app.use((req, res, next) => {
       return res.sendFile(apkPath);
     }
   }
+  if (req.path === "/DigiCom.aab" || req.path === "/app-release-bundle.aab") {
+    const aabPath = path.join(__dirname, "..", "public", "DigiCom.aab");
+    if (fs.existsSync(aabPath)) {
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", 'attachment; filename="DigiCom-release.aab"');
+      res.setHeader("Cache-Control", "no-cache");
+      return res.sendFile(aabPath);
+    }
+  }
   if (req.path === "/suppression-compte" || req.path === "/delete-account") {
     res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     return res.sendFile(path.join(__dirname, "..", "public", "suppression-compte.html"));
