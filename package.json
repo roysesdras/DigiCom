@@ -1,6 +1,6 @@
 {
   "name": "digicom-mobile",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "DigiCom Native Android App Container",
   "scripts": {
     "cap:sync": "cap sync",
