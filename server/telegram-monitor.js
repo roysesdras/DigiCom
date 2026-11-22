@@ -123,7 +123,7 @@ function checkAppHttp() {
             if (data.status === 'ok' || data.success) {
               return resolve({ ok: true, duration });
             }
-          } catch (e) {}
+          } catch (e) { }
         }
         resolve({ ok: false, statusCode: res.statusCode, duration });
       });
