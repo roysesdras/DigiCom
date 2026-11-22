@@ -252,8 +252,6 @@ const allowedOrigins = [
   'https://chat.digiroys.app',
   'https://digicom.digiroys.app',
   'https://meet.digiroys.app',
-  'https://chat.digiroys.com',
-  'https://meet.digiroys.com',
   'https://rebonly.com',
   'https://www.rebonly.com',
   'http://localhost:3000',
@@ -266,7 +264,6 @@ function isOriginAllowed(origin) {
   try {
     const parsed = new URL(origin);
     if (parsed.hostname.endsWith('.digiroys.app') || parsed.hostname === 'digiroys.app') return true;
-    if (parsed.hostname.endsWith('.digiroys.com') || parsed.hostname === 'digiroys.com') return true;
   } catch (e) { }
   return false;
 }
@@ -329,10 +326,10 @@ app.use((req, res, next) => {
   // 4. Referrer Policy: Protect user privacy on external links
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-  // 5. Permissions Policy: Grant camera, mic, display-capture, fullscreen for WebRTC and self-hosted Jitsi (meet.digiroys.com)
+  // 5. Permissions Policy: Grant camera, mic, display-capture, fullscreen for WebRTC and self-hosted Jitsi (meet.digiroys.app)
   res.setHeader(
     'Permissions-Policy',
-    'camera=(self "https://meet.digiroys.app" "https://meet.digiroys.com"), microphone=(self "https://meet.digiroys.app" "https://meet.digiroys.com"), display-capture=(self "https://meet.digiroys.app" "https://meet.digiroys.com"), fullscreen=(self "https://meet.digiroys.app" "https://meet.digiroys.com"), geolocation=(), payment=()'
+    'camera=(self "https://meet.digiroys.app"), microphone=(self "https://meet.digiroys.app"), display-capture=(self "https://meet.digiroys.app"), fullscreen=(self "https://meet.digiroys.app"), geolocation=(), payment=()'
   );
 
   // 6. Cross-Origin Isolation (Safe for Jitsi WebRTC)
@@ -342,7 +339,7 @@ app.use((req, res, next) => {
   // 7. Content Security Policy (Hardened against script injection and exfiltration)
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https://meet.digiroys.app https://meet.digiroys.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://meet.digiroys.com https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://meet.digiroys.com https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.app https://chat.digiroys.app wss://meet.digiroys.app https://meet.digiroys.app wss://chat.digiroys.com https://chat.digiroys.com https://meet.digiroys.com wss://meet.digiroys.com https://cloudflareinsights.com stun: turn: turns: chat.digiroys.app:* chat.digiroys.com:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.app https://meet.digiroys.com; object-src 'none';"
+    "default-src 'self' https://meet.digiroys.app; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.app https://chat.digiroys.app wss://meet.digiroys.app https://meet.digiroys.app https://cloudflareinsights.com stun: turn: turns: chat.digiroys.app:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.app; object-src 'none';"
   );
   next();
 });
@@ -397,15 +394,12 @@ function setStaticCacheHeaders(res, filePath) {
   }
 }
 
-// Dedicated Subdomain Showcase Handler for digicom.digiroys.app / digiroys.app / digicom.digiroys.com
+// Dedicated Subdomain Showcase Handler for digicom.digiroys.app / digiroys.app
 app.use((req, res, next) => {
   const host = (req.hostname || req.headers.host || "").toLowerCase();
   const isShowcaseHost = host.includes("digicom.digiroys.app") ||
-                         host.includes("digicom.digiroys.com") ||
                          host === "digiroys.app" ||
-                         host.endsWith(".digiroys.app") && !host.includes("chat.digiroys.app") && !host.includes("wari.") && !host.includes("meet.") ||
-                         host === "digiroys.com" ||
-                         host.endsWith(".digiroys.com") && !host.includes("chat.digiroys.com") && !host.includes("wari.") && !host.includes("meet.");
+                         host.endsWith(".digiroys.app") && !host.includes("chat.digiroys.app") && !host.includes("wari.") && !host.includes("meet.");
 
   if (isShowcaseHost) {
     if (req.path === "/" || req.path === "/index.html") {

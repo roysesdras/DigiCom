@@ -36,7 +36,7 @@ window.state = state;
 const DIGICOM_ASSET_VERSION = '1522';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
-// Native Android UI Shield: Eradicate "chat.digiroys.com indique" browser popups across the entire app
+// Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
 window.alert = function (message) {
   if (typeof window.showToast === 'function') {
     const isError = /erreur|interdit|invalide|refus|échou|bloqu|échec|attention/i.test(String(message));
@@ -19501,9 +19501,7 @@ function createMessageRowElement(msg, isSos = false) {
     if (jitsiScriptLoadingPromise) return jitsiScriptLoadingPromise;
 
     jitsiScriptLoadingPromise = new Promise((resolve, reject) => {
-      const meetDomain = (window.location && window.location.hostname && window.location.hostname.endsWith('.app'))
-        ? 'meet.digiroys.app'
-        : 'meet.digiroys.com';
+      const meetDomain = 'meet.digiroys.app';
       const existing = document.querySelector('script[src*="/external_api.js"]');
       if (existing) {
         if (window.JitsiMeetExternalAPI) {
@@ -19680,9 +19678,7 @@ function createMessageRowElement(msg, isSos = false) {
         toolbarButtons.push('hangup');
       }
 
-      const domain = (window.location && window.location.hostname && window.location.hostname.endsWith('.app'))
-        ? 'meet.digiroys.app'
-        : 'meet.digiroys.com';
+      const domain = 'meet.digiroys.app';
       const options = {
         roomName: roomName,
         width: '100%',

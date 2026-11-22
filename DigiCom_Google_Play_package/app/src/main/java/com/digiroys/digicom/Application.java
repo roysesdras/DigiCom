@@ -103,13 +103,15 @@ public class Application extends android.app.Application {
                     if (info == null) continue;
                     Intent intent = info.getIntent();
                     if (intent != null && intent.getData() != null) {
-                        String dataStr = intent.getData().toString();
-                        if (dataStr.contains("digiroys.com")) {
-                            String newUrl = dataStr.replace("chat.digiroys.com", "chat.digiroys.app")
-                                                   .replace("digicom.digiroys.com", "chat.digiroys.app")
-                                                   .replace("digiroys.com", "chat.digiroys.app");
+                        Uri oldUri = intent.getData();
+                        String host = oldUri.getHost();
+                        if (host != null && !host.equalsIgnoreCase("chat.digiroys.app")) {
+                            Uri newUri = oldUri.buildUpon()
+                                    .scheme("https")
+                                    .authority("chat.digiroys.app")
+                                    .build();
                             Intent newIntent = new Intent(intent);
-                            newIntent.setData(Uri.parse(newUrl));
+                            newIntent.setData(newUri);
                             ShortcutInfo.Builder b = new ShortcutInfo.Builder(this, info.getId())
                                     .setIntent(newIntent);
                             if (info.getShortLabel() != null) {

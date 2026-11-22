@@ -41,7 +41,7 @@ if (fs.existsSync(envPath)) {
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
 const CHECK_INTERVAL_MS = parseInt(process.env.MONITOR_INTERVAL_MS || '60000', 10);
-const APP_STATUS_URL = process.env.MONITOR_APP_URL || 'https://chat.digiroys.com/api/status';
+const APP_STATUS_URL = process.env.MONITOR_APP_URL || 'https://chat.digiroys.app/api/status';
 
 const state = {
   appDown: false,
@@ -250,7 +250,7 @@ async function runHealthCheck() {
       msg += `⚠️ <b>Mémoire RAM VPS</b> : FAIBLE (${freeMemMb} MB / ${totalMemMb} MB libres)\n`;
     }
     msg += `───────────────────────────────\n`;
-    msg += `🌐 <b>Domaine</b> : https://chat.digiroys.com\n`;
+    msg += `🌐 <b>Domaine</b> : https://chat.digiroys.app\n`;
     msg += `⏱️ <b>Horodatage</b> : ${timestamp}\n`;
     msg += `🛠️ <b>Action</b> : Vérifiez <code>docker logs digicom</code> sur le VPS.`;
 

@@ -22,7 +22,7 @@ public class DelegationService extends
             @NonNull String channelName) {
 
         if (notification != null) {
-            // 1. Supprimer le sous-titre du domaine ("chat.digiroys.com") injecté par Chrome
+            // 1. Supprimer le sous-titre du domaine ("chat.digiroys.app") injecté par Chrome
             Bundle extras = notification.extras;
             if (extras != null) {
                 extras.remove(Notification.EXTRA_SUB_TEXT);
@@ -30,8 +30,7 @@ public class DelegationService extends
             }
 
             if (notification.tickerText != null
-                    && (notification.tickerText.toString().contains("digiroys.app")
-                        || notification.tickerText.toString().contains("digiroys.com"))) {
+                    && notification.tickerText.toString().contains("digiroys.")) {
                 notification.tickerText = null;
             }
 

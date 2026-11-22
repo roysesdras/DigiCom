@@ -110,7 +110,7 @@ async function sendBatchNotifications(subscriptions, payload, batchSize = 15) {
 let vapidKeys = {
   publicKey: process.env.VAPID_PUBLIC_KEY,
   privateKey: process.env.VAPID_PRIVATE_KEY,
-  subject: process.env.VAPID_SUBJECT || 'mailto:admin@digiroys.com'
+  subject: process.env.VAPID_SUBJECT || 'mailto:admin@digiroys.app'
 };
 
 function initVapid() {

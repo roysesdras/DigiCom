@@ -62,7 +62,7 @@ public class LauncherActivity
             return null;
         }
         String host = uri.getHost();
-        if (host != null && host.toLowerCase().contains("digiroys.com")) {
+        if (host != null && !host.equalsIgnoreCase("chat.digiroys.app")) {
             return uri.buildUpon()
                     .scheme("https")
                     .authority("chat.digiroys.app")
