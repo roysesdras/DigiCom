@@ -3471,7 +3471,7 @@ app.post('/api/salons/:id/meeting/schedule', authenticateToken, requireSalonMemb
     // 1ère Alerte Push immédiate à tous les membres du salon (sauf le créateur)
     try {
       const members = await db.getSalonMembers(id);
-      const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+      const origin = process.env.APP_URL || 'https://chat.digiroys.app';
       let salonAvatar = (salon && salon.avatar_url) ? salon.avatar_url : '/img/logos_notif.png';
       const absoluteSalonIcon = new URL(salonAvatar, origin).href;
 
@@ -4373,22 +4373,22 @@ app.get('/api/webrtc/ice-servers', authenticateToken, (req, res) => {
     const iceServers = [
       {
         urls: [
-          'stun:chat.digiroys.com:3478',
+          'stun:chat.digiroys.app:3478',
           'stun:stun.l.google.com:19302'
         ]
       },
       {
-        urls: ['turn:chat.digiroys.com:3478?transport=udp'],
+        urls: ['turn:chat.digiroys.app:3478?transport=udp'],
         username: username,
         credential: credential
       },
       {
-        urls: ['turn:chat.digiroys.com:3478?transport=tcp'],
+        urls: ['turn:chat.digiroys.app:3478?transport=tcp'],
         username: username,
         credential: credential
       },
       {
-        urls: ['turns:chat.digiroys.com:5349?transport=tcp'],
+        urls: ['turns:chat.digiroys.app:5349?transport=tcp'],
         username: username,
         credential: credential
       }
@@ -5411,7 +5411,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
       senderAvatar = candidatePng;
     }
   }
-  const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+  const origin = process.env.APP_URL || 'https://chat.digiroys.app';
   const absoluteSenderIcon = new URL(senderAvatar, origin).href + '?v=' + Date.now();
 
   let pushBody = 'Nouveau message reçu';
@@ -5567,7 +5567,7 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
           salonAvatar = candidatePng;
         }
       }
-      const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+      const origin = process.env.APP_URL || 'https://chat.digiroys.app';
       const absoluteSalonIcon = new URL(salonAvatar, origin).href + '?v=' + Date.now();
 
       pushService.sendNotificationToUser(member.id, {

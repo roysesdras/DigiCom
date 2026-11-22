@@ -45,6 +45,8 @@ public class LauncherActivity
     private static final String PREFS_NAME = "digicom_referrer_prefs";
     private static final String KEY_REFERRER_CHECKED = "referrer_checked";
     private static final String KEY_PENDING_INVITE = "pending_invite";
+    private static final String KEY_TASK_MIGRATED_V21 = "task_migrated_to_app_v21";
+    private static final int SESSION_ID_OFFSET = 210000;
     private static final String TWA_ORIGIN = "https://chat.digiroys.app";
     private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.app/api/native-share-stage";
     private static final int BG_DARK_COLOR = Color.parseColor("#070B0E");
@@ -52,7 +54,22 @@ public class LauncherActivity
     private boolean mTwaLaunched = false;
     private boolean mIsProcessingShare = false;
     private boolean mWasShareIntent = false;
+    private boolean mPendingMigrationRelaunch = false;
     private String mStagedShareSp = null;
+
+    private Uri rewriteLegacyDomainUri(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String host = uri.getHost();
+        if (host != null && host.toLowerCase().contains("digiroys.com")) {
+            return uri.buildUpon()
+                    .scheme("https")
+                    .authority("chat.digiroys.app")
+                    .build();
+        }
+        return uri;
+    }
 
     private static class StagedFile {
         final File tempFile;
@@ -95,9 +112,43 @@ public class LauncherActivity
             flags = (flags | Intent.FLAG_ACTIVITY_NEW_TASK) & ~Intent.FLAG_ACTIVITY_NEW_DOCUMENT;
             incomingIntent.setFlags(flags);
             setIntent(incomingIntent);
+        } else if (incomingIntent != null && incomingIntent.getData() != null) {
+            incomingIntent.setData(rewriteLegacyDomainUri(incomingIntent.getData()));
+            setIntent(incomingIntent);
         }
 
-        super.onCreate(savedInstanceState);
+        SharedPreferences migPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (!migPrefs.getBoolean(KEY_TASK_MIGRATED_V21, false)) {
+            migPrefs.edit()
+                    .putBoolean(KEY_TASK_MIGRATED_V21, true)
+                    .putBoolean(KEY_REFERRER_CHECKED, true)
+                    .commit();
+            try {
+                getSharedPreferences("com.google.androidbrowserhelper_preferences", MODE_PRIVATE)
+                        .edit()
+                        .clear()
+                        .commit();
+            } catch (Exception ignored) {}
+
+            if (!mIsProcessingShare && (incomingIntent == null || !incomingIntent.getBooleanExtra("digicom_task_cleared_v21", false))) {
+                mPendingMigrationRelaunch = true;
+            }
+        }
+
+        // Always pass null to super.onCreate so a stale retained BROWSER_WAS_LAUNCHED_KEY
+        // from before an app update never causes super.onCreate() to immediately finish()
+        super.onCreate(null);
+
+        if (mPendingMigrationRelaunch) {
+            Intent cleanLaunch = new Intent(this, LauncherActivity.class);
+            cleanLaunch.setAction(Intent.ACTION_VIEW);
+            cleanLaunch.setData(Uri.parse(TWA_ORIGIN + "/?twa=1"));
+            cleanLaunch.putExtra("digicom_task_cleared_v21", true);
+            cleanLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(cleanLaunch);
+            finish();
+            return;
+        }
 
         if (isFinishing()) {
             return;
@@ -136,7 +187,10 @@ public class LauncherActivity
             String text = extractSharedTextOrUrl(intent);
             List<StagedFile> files = captureSharedStreamsImmediately(intent);
             stageShareAndLaunchAsync(files, title, text);
-        } else if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+        } else if (intent != null) {
+            if (intent.getData() != null) {
+                intent.setData(rewriteLegacyDomainUri(intent.getData()));
+            }
             setIntent(intent);
             mTwaLaunched = false;
             mWasShareIntent = false;
@@ -147,7 +201,7 @@ public class LauncherActivity
 
     @Override
     protected boolean shouldLaunchImmediately() {
-        if (mIsProcessingShare) {
+        if (mIsProcessingShare || mPendingMigrationRelaunch) {
             return false;
         }
         return isReferrerChecked();
@@ -158,7 +212,7 @@ public class LauncherActivity
         return new TwaLauncher(
                 this,
                 null,
-                SessionStore.makeSessionId(getTaskId()),
+                SESSION_ID_OFFSET + getTaskId(),
                 new SharedPreferencesTokenStore(this)) {
             @Override
             public void launch(
@@ -785,8 +839,13 @@ public class LauncherActivity
     }
 
     @Override
+    protected Uri getUrlForIntent(Intent intent) {
+        return rewriteLegacyDomainUri(super.getUrlForIntent(intent));
+    }
+
+    @Override
     protected Uri getLaunchingUrl() {
-        Uri uri = super.getLaunchingUrl();
+        Uri uri = rewriteLegacyDomainUri(super.getLaunchingUrl());
         if (uri == null) {
             uri = Uri.parse("https://chat.digiroys.app/");
         }

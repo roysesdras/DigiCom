@@ -30,7 +30,8 @@ public class DelegationService extends
             }
 
             if (notification.tickerText != null
-                    && notification.tickerText.toString().contains("digiroys.com")) {
+                    && (notification.tickerText.toString().contains("digiroys.app")
+                        || notification.tickerText.toString().contains("digiroys.com"))) {
                 notification.tickerText = null;
             }
 

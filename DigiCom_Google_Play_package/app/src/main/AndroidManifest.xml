@@ -107,7 +107,7 @@
         
 
         <activity android:name="LauncherActivity"
-            android:alwaysRetainTaskState="true"
+            android:alwaysRetainTaskState="false"
             android:launchMode="singleTask"
             android:label="@string/launcherName"
             android:exported="true">

@@ -36,6 +36,7 @@ services:
       - ./server/.env
     volumes:
       - ./server/server.js:/app/server/server.js
+      - ./server/push-service.js:/app/server/push-service.js
       - ./server/database.js:/app/server/database.js
       - ./server/push-hygiene-cron.js:/app/server/push-hygiene-cron.js
       - ./server/telegram-notifier.js:/app/server/telegram-notifier.js

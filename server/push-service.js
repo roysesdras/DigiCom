@@ -53,7 +53,7 @@ function getAbsoluteUrl(pathStr) {
   if (pathStr.startsWith('http://') || pathStr.startsWith('https://')) {
     return pathStr;
   }
-  const origin = process.env.APP_URL || 'https://chat.digiroys.com';
+  const origin = process.env.APP_URL || 'https://chat.digiroys.app';
   const cleanPath = pathStr.startsWith('/') ? pathStr : '/' + pathStr;
   try {
     return new URL(cleanPath, origin).href;
