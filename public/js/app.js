@@ -1062,8 +1062,8 @@ function updateCurrentUserUI() {
   const usernameEl = document.getElementById('current-username');
   if (usernameEl) usernameEl.textContent = username;
 
-  const sidebarNameEl = document.getElementById('sidebar-user-display-name');
-  if (sidebarNameEl) sidebarNameEl.textContent = username;
+  const profileBtnEl = document.getElementById('btn-open-user-profile');
+  if (profileBtnEl && username) profileBtnEl.title = `Mon Profil (${username})`;
 
   const initial = (username || '?').charAt(0).toUpperCase();
   const avatarInitEl = document.getElementById('sidebar-user-avatar-initial');

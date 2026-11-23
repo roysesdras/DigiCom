@@ -307,10 +307,7 @@ body {
 .sidebar-bottom-bar .brand-box {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  flex: 1 1 0%;
-  min-width: 0;
-  max-width: none;
+  flex: 0 0 auto;
   cursor: pointer;
 }
 
