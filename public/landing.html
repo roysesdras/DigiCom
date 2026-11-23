@@ -532,9 +532,22 @@
 
             .stores-cards-wrapper {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-                gap: 1rem;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 1.15rem;
                 justify-content: center;
+                align-items: stretch;
+            }
+
+            @media (max-width: 1024px) {
+                .stores-cards-wrapper {
+                    grid-template-columns: repeat(2, 1fr);
+                }
+            }
+
+            @media (max-width: 640px) {
+                .stores-cards-wrapper {
+                    grid-template-columns: 1fr;
+                }
             }
 
             .bento-grid {
@@ -934,7 +947,7 @@
                             </p>
                             <a href="https://play.google.com/store/apps/details?id=com.digiroys.digicom"
                                 onclick="handlePlayStoreClick(event)" class="btn-playstore"
-                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; justify-content: center;">
+                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; justify-content: center; margin-top: auto;">
                                 <span>Installer via Google Play</span>
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="2.5">
@@ -968,7 +981,7 @@
                             </p>
                             <a href="https://chat.digiroys.app/?ios_install=1" class="btn-outline" target="_blank"
                                 rel="noopener"
-                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; justify-content: center; border-color: rgba(255, 255, 255, 0.2); color: #ffffff;">
+                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; justify-content: center; border-color: rgba(255, 255, 255, 0.2); color: #ffffff; margin-top: auto;">
                                 <span>Lancer dans Safari (iOS)</span>
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="2.5">
@@ -1005,7 +1018,7 @@
                                 appareil Android sans compte Google.
                             </p>
                             <a href="/DigiCom.apk" download="DigiCom.apk" class="btn-outline"
-                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; justify-content: center;">
+                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; justify-content: center; margin-top: auto;">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1030,17 +1043,16 @@
                                     </svg>
                                 </div>
                                 <div>
-                                    <div style="font-weight: 700; font-size: 1.1rem; color: #ffffff;">Ordinateur & Web
+                                    <div style="font-weight: 700; font-size: 1.1rem; color: #ffffff;">Web &amp; macOS
                                     </div>
-                                    <div style="font-size: 0.75rem; color: var(--text-muted);">PC, Mac, Linux</div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted);">Navigateur, Mac &amp; iPad</div>
                                 </div>
                             </div>
                             <p style="color: var(--text-muted); font-size: 0.85rem; line-height: 1.5;">
-                                Utilisez DigiCom directement dans votre navigateur ou installez l'application de bureau
-                                autonome.
+                                Utilisez DigiCom directement dans votre navigateur ou installez la version PWA autonome sur Mac.
                             </p>
                             <a href="https://chat.digiroys.app/" target="_blank" rel="noopener" class="btn-outline"
-                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem;">
+                                style="padding: 0.75rem 1rem; width: 100%; font-size: 0.92rem; margin-top: auto;">
                                 <span>Lancer l'Application Web</span>
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="2.5">
@@ -1098,7 +1110,12 @@
                                 </a>
                                 <div
                                     style="margin-top: 0.25rem; padding: 0.55rem 0.7rem; border-radius: 8px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.08); font-size: 0.74rem; color: var(--text-muted); line-height: 1.4;">
-                                    <div style="margin-bottom: 0.2rem; color: rgba(255, 255, 255, 0.75); font-weight: 600;">Installation (.deb) :</div>
+                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem;">
+                                        <span style="color: rgba(255, 255, 255, 0.75); font-weight: 600;">Installation (.deb) :</span>
+                                        <button type="button"
+                                            onclick="navigator.clipboard && navigator.clipboard.writeText('sudo dpkg -i digicom-desktop_1.0.0_amd64.deb'); this.textContent='Copié !'; var b=this; setTimeout(function(){b.textContent='Copier';}, 2000);"
+                                            style="background: rgba(52, 211, 153, 0.14); border: 1px solid rgba(52, 211, 153, 0.35); color: #34d399; border-radius: 5px; padding: 0.12rem 0.45rem; font-size: 0.68rem; font-weight: 600; cursor: pointer;">Copier</button>
+                                    </div>
                                     <code style="color: #34d399; font-family: monospace; word-break: break-all; user-select: all;">sudo dpkg -i digicom-desktop_1.0.0_amd64.deb</code>
                                 </div>
                             </div>
@@ -1584,10 +1601,7 @@
                                 </span>
                             </button>
                             <div class="faq-answer">
-                                L'application est accessible pour tous les appareils : sur le <b>Google Play Store</b>
-                                pour les smartphones Android, très prochainement sur l'<b>Apple App Store</b> pour
-                                iPhone, et immédiatement en <b>PWA autonome</b> pour iPhone, iPad, Windows, Mac et
-                                Linux.
+                                L'application est accessible sur tous vos appareils : en version native sur <b>Android</b> (Google Play &amp; APK direct), <b>Windows</b> (<code>.exe</code>) et <b>Linux</b> (<code>.deb</code> &amp; <code>.AppImage</code>), très prochainement sur l'<b>Apple App Store</b> pour iPhone, et immédiatement en <b>PWA autonome</b> pour iPhone, iPad et macOS.
                             </div>
                         </div>
 
