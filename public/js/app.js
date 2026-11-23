@@ -2887,6 +2887,10 @@ function playNotificationSound() {
 }
 
 function showLocalNotification(title, body) {
+  if (window.digicomDesktop && window.digicomDesktop.isElectron && typeof window.digicomDesktop.notify === 'function') {
+    window.digicomDesktop.notify(title, body);
+    return;
+  }
   if (Notification.permission === 'granted') {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.ready.then(reg => {
@@ -4111,7 +4115,20 @@ function setupEventListeners() {
   // Push subscription toggle & Immediate Test
   const btnPushToggle = document.getElementById('btn-push-toggle');
   if (btnPushToggle) {
+    if (window.digicomDesktop && window.digicomDesktop.isElectron) {
+      btnPushToggle.classList.add('active');
+      btnPushToggle.title = 'Notifications Desktop actives';
+    }
     btnPushToggle.addEventListener('click', async () => {
+      if (window.digicomDesktop && window.digicomDesktop.isElectron) {
+        btnPushToggle.classList.add('active');
+        playNotificationSound();
+        showLocalNotification('DigiCom', 'Notifications Desktop actives !');
+        if (typeof window.showToast === 'function') {
+          window.showToast('Notifications Desktop actives !', 'success');
+        }
+        return;
+      }
       btnPushToggle.style.pointerEvents = 'none';
       try {
         const ok = await state.pushClient.subscribeUser(state.user ? state.user.id : null);

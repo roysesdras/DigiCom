@@ -14576,14 +14576,21 @@ html.electron-desktop.electron-maximized .bento-app {
   box-shadow: none;
 }
 
+html.electron-desktop #btn-pwa-install,
+html.electron-desktop #pwa-floating-banner,
+html.electron-desktop #ios-install-banner {
+  display: none !important;
+}
+
 html.electron-desktop .electron-window-controls {
   position: fixed;
   top: 10px;
   right: 12px;
-  z-index: 9999;
+  z-index: 99999;
   display: flex;
   align-items: center;
   gap: 4px;
+  pointer-events: auto;
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -14593,17 +14600,20 @@ html.electron-desktop .electron-win-btn {
   height: 28px;
   border-radius: 8px;
   border: none;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(233, 237, 239, 0.85);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(233, 237, 239, 0.9);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
 html.electron-desktop .electron-win-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
 
@@ -14613,7 +14623,7 @@ html.electron-desktop .electron-win-btn.electron-win-close:hover {
 }
 
 html.electron-desktop .sidebar-top-bar,
-html.electron-desktop .chat-header {
+html.electron-desktop .chat-header-user {
   -webkit-app-region: drag;
   app-region: drag;
 }
@@ -14624,7 +14634,6 @@ html.electron-desktop .chat-header {
 
 html.electron-desktop .sidebar-top-bar button,
 html.electron-desktop .sidebar-top-bar a,
-html.electron-desktop .chat-header .chat-header-user,
 html.electron-desktop .chat-header .chat-header-actions,
 html.electron-desktop .chat-header button,
 html.electron-desktop .chat-header input,

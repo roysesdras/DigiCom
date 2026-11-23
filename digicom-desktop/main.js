@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, session, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, session, nativeImage, Notification } = require('electron');
 const path = require('path');
 
 const APP_URL = 'https://chat.digiroys.app/';
@@ -54,7 +54,9 @@ function createWindow() {
     callback(false);
   });
 
-  mainWindow.loadURL(APP_URL);
+  session.defaultSession.clearCache().finally(() => {
+    mainWindow.loadURL(APP_URL);
+  });
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
@@ -147,6 +149,23 @@ ipcMain.on('window-toggle-maximize', () => {
 
 ipcMain.on('window-close', () => {
   if (mainWindow) mainWindow.close();
+});
+
+ipcMain.on('show-notification', (_event, payload) => {
+  if (!payload || !Notification.isSupported()) return;
+  const n = new Notification({
+    title: String(payload.title || 'DigiCom'),
+    body: String(payload.body || ''),
+    icon: path.join(__dirname, 'assets', 'icon.png')
+  });
+  n.on('click', () => {
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+  n.show();
 });
 
 app.whenReady().then(() => {
