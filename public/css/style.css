@@ -14515,3 +14515,38 @@ textarea,
   min-width: 210px;
 }
 
+/* =========================================================
+   DESKTOP PWA: WINDOW CONTROLS OVERLAY (Native Titlebar Integration)
+   ========================================================= */
+@media (display-mode: window-controls-overlay) {
+  .sidebar-top-bar {
+    height: max(56px, env(titlebar-area-height, 56px));
+    padding-left: max(1rem, env(titlebar-area-x, 1rem));
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+
+  .sidebar-top-bar .action-btn,
+  .sidebar-top-bar button,
+  .sidebar-top-bar a {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+
+  .chat-header {
+    height: max(56px, env(titlebar-area-height, 56px));
+    padding-right: max(1.25rem, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px));
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+
+  .chat-header .chat-header-user,
+  .chat-header .chat-header-actions,
+  .chat-header button,
+  .chat-header input,
+  .chat-header a {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+
