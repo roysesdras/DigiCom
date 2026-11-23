@@ -5671,6 +5671,15 @@ function setupEventListeners() {
     });
   }
 
+  const btnFooterShare = document.getElementById('btn-footer-share');
+  if (btnFooterShare && addContactModal) {
+    btnFooterShare.addEventListener('click', () => {
+      showModal('add-contact-modal');
+      switchAddContactModalTab('qr');
+      loadPendingContactRequests();
+    });
+  }
+
   if (btnCloseAddContactModal && addContactModal) {
     btnCloseAddContactModal.addEventListener('click', () => {
       hideModal('add-contact-modal');
@@ -5762,6 +5771,14 @@ function setupEventListeners() {
 
   if (btnOpenCreateSalon) {
     btnOpenCreateSalon.addEventListener('click', () => {
+      showModal('create-salon-modal');
+      renderSalonMembersChecklist();
+    });
+  }
+
+  const btnFooterCreateSalon = document.getElementById('btn-footer-create-salon');
+  if (btnFooterCreateSalon) {
+    btnFooterCreateSalon.addEventListener('click', () => {
       showModal('create-salon-modal');
       renderSalonMembersChecklist();
     });
