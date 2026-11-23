@@ -1,0 +1,82 @@
+name: Build Desktop (Windows & Linux)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: digicom-desktop/package-lock.json
+
+      - name: Install dependencies
+        working-directory: digicom-desktop
+        run: npm ci
+
+      - name: Build Windows installer (.exe)
+        working-directory: digicom-desktop
+        run: npm run build:win
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digicom-windows
+          path: digicom-desktop/dist/*.exe
+
+      - name: Attach .exe to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            digicom-desktop/dist/*.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: digicom-desktop/package-lock.json
+
+      - name: Install dependencies
+        working-directory: digicom-desktop
+        run: npm ci
+
+      - name: Build Linux packages (.deb & .AppImage)
+        working-directory: digicom-desktop
+        run: npm run build:linux
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: digicom-linux
+          path: |
+            digicom-desktop/dist/*.deb
+            digicom-desktop/dist/*.AppImage
+
+      - name: Attach Linux packages to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            digicom-desktop/dist/*.deb
+            digicom-desktop/dist/*.AppImage
