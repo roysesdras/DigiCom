@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1533" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1533">
+    <link rel="preload" href="/css/style.min.css?v=1534" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1534">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -56,7 +56,7 @@
   <body>
 
     <!-- Electron Desktop Frameless Window Controls (Hidden in Browser/Mobile) -->
-    <div class="electron-window-controls" id="electron-window-controls" aria-label="Contrôles de fenêtre">
+    <div class="electron-window-controls" id="electron-window-controls" style="display: none;" aria-label="Contrôles de fenêtre">
       <button type="button" class="electron-win-btn" onclick="window.digicomDesktop && window.digicomDesktop.minimize()" title="Réduire" aria-label="Réduire">
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2" y1="6" x2="10" y2="6"/></svg>
       </button>
@@ -4064,10 +4064,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1533" defer></script>
-    <script src="/js/idb-store.min.js?v=1533" defer></script>
-    <script src="/js/push-client.min.js?v=1533" defer></script>
-    <script src="/js/app.min.js?v=1533" defer></script>
+    <script src="/socket.io/socket.io.js?v=1534" defer></script>
+    <script src="/js/idb-store.min.js?v=1534" defer></script>
+    <script src="/js/push-client.min.js?v=1534" defer></script>
+    <script src="/js/app.min.js?v=1534" defer></script>
   </body>
 
 </html>
