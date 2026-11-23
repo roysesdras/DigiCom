@@ -3,6 +3,8 @@
   "productName": "DigiCom",
   "version": "1.0.0",
   "description": "Application Desktop souveraine DigiCom",
+  "homepage": "https://chat.digiroys.app/",
+  "author": "DigiRoys <contact@digiroys.app>",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

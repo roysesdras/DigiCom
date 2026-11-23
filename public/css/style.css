@@ -14586,7 +14586,7 @@ html.electron-desktop .electron-window-controls {
   position: fixed;
   top: 10px;
   right: 12px;
-  z-index: 99999;
+  z-index: 1000000000;
   display: flex;
   align-items: center;
   gap: 4px;

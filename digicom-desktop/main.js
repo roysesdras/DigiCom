@@ -54,7 +54,12 @@ function createWindow() {
     callback(false);
   });
 
-  session.defaultSession.clearCache().finally(() => {
+  Promise.allSettled([
+    session.defaultSession.clearCache(),
+    session.defaultSession.clearStorageData({
+      storages: ['serviceworkers', 'cachestorage']
+    })
+  ]).finally(() => {
     mainWindow.loadURL(APP_URL);
   });
 
