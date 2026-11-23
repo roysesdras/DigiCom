@@ -1,0 +1,48 @@
+{
+  "name": "digicom-desktop",
+  "productName": "DigiCom",
+  "version": "1.0.0",
+  "description": "Application Desktop souveraine DigiCom",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:linux": "electron-builder --linux deb AppImage",
+    "build:win": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.digiroys.digicom.desktop",
+    "productName": "DigiCom",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**/*"
+    ],
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Network;InstantMessaging;Chat;",
+      "maintainer": "DigiRoys <contact@digiroys.app>",
+      "desktop": {
+        "Name": "DigiCom",
+        "Comment": "Messagerie instantanée souveraine, privée et ultra-rapide.",
+        "StartupWMClass": "DigiCom"
+      }
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.png"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

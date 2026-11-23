@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1530" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1530">
+    <link rel="preload" href="/css/style.min.css?v=1531" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1531">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -43,11 +43,30 @@
         } else {
           document.documentElement.classList.add('app-launching');
         }
+        if (window.digicomDesktop && window.digicomDesktop.isElectron) {
+          document.documentElement.classList.add('electron-desktop');
+          window.digicomDesktop.onMaximizeChange(function (isMax) {
+            document.documentElement.classList.toggle('electron-maximized', !!isMax);
+          });
+        }
       } catch (e) { }
     </script>
   </head>
 
   <body>
+
+    <!-- Electron Desktop Frameless Window Controls (Hidden in Browser/Mobile) -->
+    <div class="electron-window-controls" id="electron-window-controls" aria-label="Contrôles de fenêtre">
+      <button type="button" class="electron-win-btn" onclick="window.digicomDesktop && window.digicomDesktop.minimize()" title="Réduire" aria-label="Réduire">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2" y1="6" x2="10" y2="6"/></svg>
+      </button>
+      <button type="button" class="electron-win-btn" onclick="window.digicomDesktop && window.digicomDesktop.toggleMaximize()" title="Agrandir / Restaurer" aria-label="Agrandir">
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2" width="8" height="8" rx="1.2"/></svg>
+      </button>
+      <button type="button" class="electron-win-btn electron-win-close" onclick="window.digicomDesktop && window.digicomDesktop.close()" title="Fermer (réduire dans la barre)" aria-label="Fermer">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
+      </button>
+    </div>
 
     <!-- App Wrapper (Bento Container) -->
     <div class="bento-app">

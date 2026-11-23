@@ -46,3 +46,7 @@ manifest-checksum.txt
 
 # Source archives (never publish)
 *.zip
+
+# Electron desktop dependencies & build output
+digicom-desktop/node_modules/
+digicom-desktop/dist/

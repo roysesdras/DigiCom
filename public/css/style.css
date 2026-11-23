@@ -14551,3 +14551,85 @@ textarea,
   }
 }
 
+/* =========================================================
+   DESKTOP ELECTRON: FRAMELESS ROUNDED 4-CORNER WINDOW
+   ========================================================= */
+.electron-window-controls {
+  display: none;
+}
+
+html.electron-desktop,
+html.electron-desktop body {
+  background: transparent !important;
+}
+
+html.electron-desktop .bento-app {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+
+html.electron-desktop.electron-maximized .bento-app {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+
+html.electron-desktop .electron-window-controls {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+html.electron-desktop .electron-win-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(233, 237, 239, 0.85);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.electron-desktop .electron-win-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+html.electron-desktop .electron-win-btn.electron-win-close:hover {
+  background: #e5484d;
+  color: #ffffff;
+}
+
+html.electron-desktop .sidebar-top-bar,
+html.electron-desktop .chat-header {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+html.electron-desktop .chat-header {
+  padding-right: 112px;
+}
+
+html.electron-desktop .sidebar-top-bar button,
+html.electron-desktop .sidebar-top-bar a,
+html.electron-desktop .chat-header .chat-header-user,
+html.electron-desktop .chat-header .chat-header-actions,
+html.electron-desktop .chat-header button,
+html.electron-desktop .chat-header input,
+html.electron-desktop .chat-header a {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
