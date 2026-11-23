@@ -4033,6 +4033,100 @@ app.post('/api/unsubscribe', async (req, res) => {
   }
 });
 
+// 8c. Register Native Android FCM Token (100% Chrome-free native push)
+app.post('/api/fcm/subscribe', authenticateToken, async (req, res) => {
+  try {
+    const { fcmToken, oldWebPushEndpoint, deviceId } = req.body || {};
+    if (!fcmToken || typeof fcmToken !== 'string' || fcmToken.trim().length < 20) {
+      return res.status(400).json({ error: 'Token FCM invalide.' });
+    }
+    const cleanToken = fcmToken.trim();
+    const subUserId = req.user.id;
+
+    // Remove any duplicate Chrome Web Push subscription on this exact phone if provided
+    if (oldWebPushEndpoint && typeof oldWebPushEndpoint === 'string') {
+      await db.deleteSubscriptionByEndpoint(oldWebPushEndpoint);
+    }
+
+    await db.saveSubscription({
+      userId: subUserId,
+      endpoint: `fcm:${cleanToken}`,
+      p256dh: 'fcm-native',
+      auth: (deviceId && String(deviceId).slice(0, 64)) || 'android-native'
+    });
+    pushService.invalidateUserCache(subUserId);
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 8d. Native Android Notification Quick-Reply & Mark-Read Action Endpoint (HMAC verified)
+app.post('/api/fcm/action', async (req, res) => {
+  try {
+    const { action, actionToken, replyText } = req.body || {};
+    const verified = pushService.verifyFcmActionToken(actionToken);
+    if (!verified || !verified.userId) {
+      return res.status(401).json({ error: 'Jeton d\'action invalide ou expiré.' });
+    }
+
+    const userRecord = await db.getUserById(verified.userId);
+    if (!userRecord) {
+      return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    }
+    const senderName = userRecord.display_name || userRecord.displayName || userRecord.username || 'Membre';
+
+    if (action === 'mark_read') {
+      if (verified.contactId) {
+        await db.markMessagesAsRead(verified.userId, verified.contactId);
+        io.to(`user_${verified.contactId}`).emit('messages_read_by_recipient', { readerId: verified.userId });
+      } else if (verified.salonId) {
+        await db.markSalonMessagesAsRead(verified.salonId, verified.userId);
+        io.to(`salon_${verified.salonId}`).emit('salon_messages_read', {
+          salonId: verified.salonId,
+          readerId: verified.userId,
+          readerName: senderName
+        });
+      }
+      return res.json({ success: true });
+    }
+
+    if (action === 'reply' && replyText && String(replyText).trim()) {
+      const cleanReply = String(replyText).trim();
+      if (verified.salonId) {
+        const result = await processAndDeliverSalonMessage(verified.userId, senderName, {
+          salonId: verified.salonId,
+          content: { type: 'text', text: cleanReply }
+        });
+        if (result && result.error) return res.status(result.status || 400).json({ error: result.error });
+        try {
+          await db.markSalonMessagesAsRead(verified.salonId, verified.userId);
+          io.to(`salon_${verified.salonId}`).emit('salon_messages_read', { salonId: verified.salonId, readerId: verified.userId });
+        } catch (e) { }
+        return res.json({ success: true });
+      }
+      if (verified.contactId) {
+        const result = await processAndDeliverPrivateMessage(verified.userId, senderName, {
+          receiverId: verified.contactId,
+          content: { type: 'text', text: cleanReply }
+        });
+        if (result && result.error) return res.status(result.status || 400).json({ error: result.error });
+        try {
+          await db.markMessagesAsRead(verified.userId, verified.contactId);
+          io.to(`user_${verified.contactId}`).emit('messages_read_by_recipient', { readerId: verified.userId });
+        } catch (e) { }
+        return res.json({ success: true });
+      }
+    }
+
+    return res.status(400).json({ error: 'Action non prise en charge.' });
+  } catch (err) {
+    console.error('[-] Error in POST /api/fcm/action:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
 // 9. Contacts List for 1-to-1 DMs (Admin sees all, members see admin only)
 app.get('/api/contacts', authenticateToken, async (req, res) => {
   try {

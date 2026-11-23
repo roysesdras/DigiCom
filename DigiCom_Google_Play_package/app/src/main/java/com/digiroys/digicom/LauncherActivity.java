@@ -1,10 +1,12 @@
 package com.digiroys.digicom;
 
+import android.Manifest;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -15,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
+import androidx.annotation.NonNull;
 import androidx.browser.customtabs.CustomTabsCallback;
 import androidx.browser.customtabs.CustomTabsService;
 import androidx.browser.customtabs.CustomTabsSession;
@@ -22,10 +25,13 @@ import androidx.browser.trusted.TrustedWebActivityIntentBuilder;
 import com.android.installreferrer.api.InstallReferrerClient;
 import com.android.installreferrer.api.InstallReferrerStateListener;
 import com.android.installreferrer.api.ReferrerDetails;
+import com.google.android.gms.tasks.OnCompleteListener;
+import com.google.android.gms.tasks.Task;
 import com.google.androidbrowserhelper.trusted.SessionStore;
 import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore;
 import com.google.androidbrowserhelper.trusted.TwaLauncher;
 import com.google.androidbrowserhelper.trusted.splashscreens.SplashScreenStrategy;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -46,6 +52,8 @@ public class LauncherActivity
     private static final String KEY_REFERRER_CHECKED = "referrer_checked";
     private static final String KEY_PENDING_INVITE = "pending_invite";
     private static final String KEY_TASK_MIGRATED_V21 = "task_migrated_to_app_v21";
+    private static final String KEY_NOTIF_PERM_ASKED = "notif_perm_asked_v22";
+    private static final int REQ_POST_NOTIF = 1022;
     private static final int SESSION_ID_OFFSET = 210000;
     private static final String TWA_ORIGIN = "https://chat.digiroys.app";
     private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.app/api/native-share-stage";
@@ -55,6 +63,7 @@ public class LauncherActivity
     private boolean mIsProcessingShare = false;
     private boolean mWasShareIntent = false;
     private boolean mPendingMigrationRelaunch = false;
+    private boolean mWaitingForNotifPermOrFcm = false;
     private String mStagedShareSp = null;
 
     private Uri rewriteLegacyDomainUri(Uri uri) {
@@ -113,7 +122,8 @@ public class LauncherActivity
             incomingIntent.setFlags(flags);
             setIntent(incomingIntent);
         } else if (incomingIntent != null && incomingIntent.getData() != null) {
-            incomingIntent.setData(rewriteLegacyDomainUri(incomingIntent.getData()));
+            Uri cleaned = handleIncomingNotifTag(rewriteLegacyDomainUri(incomingIntent.getData()));
+            incomingIntent.setData(cleaned);
             setIntent(incomingIntent);
         }
 
@@ -133,6 +143,14 @@ public class LauncherActivity
             if (!mIsProcessingShare && (incomingIntent == null || !incomingIntent.getBooleanExtra("digicom_task_cleared_v21", false))) {
                 mPendingMigrationRelaunch = true;
             }
+        }
+
+        boolean needsNativePermPrompt = Build.VERSION.SDK_INT >= 33
+                && !migPrefs.getBoolean(KEY_NOTIF_PERM_ASKED, false)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
+        boolean missingFcmToken = migPrefs.getString("fcm_token", null) == null;
+        if (!mPendingMigrationRelaunch && !mIsProcessingShare && (needsNativePermPrompt || missingFcmToken)) {
+            mWaitingForNotifPermOrFcm = true;
         }
 
         // Always pass null to super.onCreate so a stale retained BROWSER_WAS_LAUNCHED_KEY
@@ -170,8 +188,100 @@ public class LauncherActivity
 
         if (mIsProcessingShare) {
             stageShareAndLaunchAsync(capturedShareFiles, capturedTitle, capturedText);
+        } else if (mWaitingForNotifPermOrFcm) {
+            prepareNativeFcmAndLaunch(needsNativePermPrompt);
         } else if (!isReferrerChecked()) {
             fetchPlayInstallReferrerAndLaunch();
+        }
+    }
+
+    private Uri handleIncomingNotifTag(Uri uri) {
+        if (uri == null) return null;
+        try {
+            String tag = uri.getQueryParameter("notif_tag");
+            if (tag != null && !tag.isEmpty()) {
+                DigiComFirebaseMessagingService.clearMessageHistory(this, tag);
+                Uri.Builder b = uri.buildUpon().clearQuery();
+                for (String name : uri.getQueryParameterNames()) {
+                    if (!"notif_tag".equals(name)) {
+                        for (String val : uri.getQueryParameters(name)) {
+                            b.appendQueryParameter(name, val);
+                        }
+                    }
+                }
+                return b.build();
+            }
+        } catch (Exception ignored) {}
+        return uri;
+    }
+
+    private void prepareNativeFcmAndLaunch(boolean askPermission) {
+        if (askPermission && Build.VERSION.SDK_INT >= 33) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_NOTIF_PERM_ASKED, true)
+                    .apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIF);
+            return;
+        }
+        ensureFcmTokenThenProceed();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_POST_NOTIF) {
+            ensureFcmTokenThenProceed();
+        }
+    }
+
+    private void ensureFcmTokenThenProceed() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getString("fcm_token", null) != null) {
+            proceedAfterFcmReady();
+            return;
+        }
+        final Handler timeout = new Handler(Looper.getMainLooper());
+        final boolean[] done = new boolean[]{false};
+        final Runnable fallback = new Runnable() {
+            @Override
+            public void run() {
+                if (done[0]) return;
+                done[0] = true;
+                proceedAfterFcmReady();
+            }
+        };
+        timeout.postDelayed(fallback, 650);
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                    .addOnCompleteListener(new OnCompleteListener<String>() {
+                        @Override
+                        public void onComplete(@NonNull Task<String> task) {
+                            if (task.isSuccessful() && task.getResult() != null && !task.getResult().trim().isEmpty()) {
+                                prefs.edit().putString("fcm_token", task.getResult().trim()).commit();
+                            }
+                            if (!done[0]) {
+                                done[0] = true;
+                                timeout.removeCallbacks(fallback);
+                                proceedAfterFcmReady();
+                            }
+                        }
+                    });
+        } catch (Exception ignored) {
+            if (!done[0]) {
+                done[0] = true;
+                timeout.removeCallbacks(fallback);
+                proceedAfterFcmReady();
+            }
+        }
+    }
+
+    private void proceedAfterFcmReady() {
+        mWaitingForNotifPermOrFcm = false;
+        if (!isReferrerChecked()) {
+            fetchPlayInstallReferrerAndLaunch();
+        } else {
+            launchTwaOnce();
         }
     }
 
@@ -189,7 +299,7 @@ public class LauncherActivity
             stageShareAndLaunchAsync(files, title, text);
         } else if (intent != null) {
             if (intent.getData() != null) {
-                intent.setData(rewriteLegacyDomainUri(intent.getData()));
+                intent.setData(handleIncomingNotifTag(rewriteLegacyDomainUri(intent.getData())));
             }
             setIntent(intent);
             mTwaLaunched = false;
@@ -201,7 +311,7 @@ public class LauncherActivity
 
     @Override
     protected boolean shouldLaunchImmediately() {
-        if (mIsProcessingShare || mPendingMigrationRelaunch) {
+        if (mIsProcessingShare || mPendingMigrationRelaunch || mWaitingForNotifPermOrFcm) {
             return false;
         }
         return isReferrerChecked();
@@ -874,6 +984,11 @@ public class LauncherActivity
                 builder.appendQueryParameter("invite", pendingInvite);
             }
             prefs.edit().remove(KEY_PENDING_INVITE).apply();
+        }
+
+        String fcmToken = prefs.getString("fcm_token", null);
+        if (fcmToken != null && !fcmToken.isEmpty() && uri.getQueryParameter("fcm_token") == null) {
+            builder.appendQueryParameter("fcm_token", fcmToken);
         }
 
         return builder.build();

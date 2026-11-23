@@ -51,7 +51,7 @@ async function runPushHygiene() {
     const invalidRes = await db.run(`
       DELETE FROM push_subscriptions
       WHERE endpoint IS NULL
-         OR endpoint NOT LIKE 'https://%'
+         OR (endpoint NOT LIKE 'https://%' AND endpoint NOT LIKE 'fcm:%')
          OR p256dh IS NULL
          OR TRIM(p256dh) = ''
          OR auth IS NULL

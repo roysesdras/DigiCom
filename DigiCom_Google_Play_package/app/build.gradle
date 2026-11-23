@@ -18,6 +18,7 @@ import groovy.xml.MarkupBuilder
 
 plugins {
     id 'com.android.application'
+    id 'com.google.gms.google-services'
 }
 
 def twaManifest = [
@@ -57,8 +58,8 @@ android {
         applicationId "com.digiroys.digicom"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 21
-        versionName "1.0.2.0"
+        versionCode 22
+        versionName "1.0.2.1"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
@@ -210,8 +211,9 @@ repositories {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    
-        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
-        implementation 'com.android.installreferrer:installreferrer:2.2'
-    
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+    implementation 'com.android.installreferrer:installreferrer:2.2'
+    implementation 'androidx.core:core:1.13.1'
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-messaging'
 }

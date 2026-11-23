@@ -23,10 +23,14 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.net.Uri;
 import android.os.Build;
+import androidx.annotation.NonNull;
 import androidx.browser.customtabs.CustomTabsClient;
 import androidx.browser.customtabs.CustomTabsService;
 import androidx.browser.customtabs.CustomTabsServiceConnection;
 import androidx.browser.customtabs.CustomTabsSession;
+import com.google.android.gms.tasks.OnCompleteListener;
+import com.google.android.gms.tasks.Task;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +48,26 @@ public class Application extends android.app.Application {
     public void onCreate() {
         super.onCreate();
         migrateLegacyDomainStateIfNeeded();
+        DigiComFirebaseMessagingService.ensureNotificationChannels(this);
+        warmUpFirebaseToken();
         prewarmChromeAndVerifyOrigin();
+    }
+
+    private void warmUpFirebaseToken() {
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                    .addOnCompleteListener(new OnCompleteListener<String>() {
+                        @Override
+                        public void onComplete(@NonNull Task<String> task) {
+                            if (task.isSuccessful() && task.getResult() != null && !task.getResult().trim().isEmpty()) {
+                                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                                        .edit()
+                                        .putString("fcm_token", task.getResult().trim())
+                                        .apply();
+                            }
+                        }
+                    });
+        } catch (Exception ignored) {}
     }
 
     private void migrateLegacyDomainStateIfNeeded() {

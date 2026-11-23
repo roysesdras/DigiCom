@@ -788,12 +788,12 @@ async function saveSubscription({ userId, endpoint, p256dh, auth }) {
 
 async function getSubscriptionsByUserId(userId) {
   if (!userId) return [];
-  return await all(`SELECT DISTINCT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?`, [userId]);
+  return await all(`SELECT DISTINCT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id = ?`, [userId]);
 }
 
 async function getAdminSubscriptions() {
   return await all(`
-    SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth
+    SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
     FROM push_subscriptions ps
     INNER JOIN users u ON ps.user_id = u.id
     WHERE u.role = 'admin'

@@ -79,7 +79,29 @@ function clearInviteFromUrlAndStorage() {
 
 try {
   const urlParams = new URLSearchParams(window.location.search);
+  const incomingFcmToken = urlParams.get('fcm_token');
+  const incomingFcmTest = urlParams.get('fcm_test') === '1';
+  if (urlParams.get('twa') === '1' || incomingFcmToken) {
+    localStorage.setItem('digicom_native_apk', '1');
+  }
+  if (incomingFcmToken && incomingFcmToken.trim().length >= 20) {
+    localStorage.setItem('digicom_fcm_token', incomingFcmToken.trim());
+  }
+  if (incomingFcmTest) {
+    sessionStorage.setItem('digicom_fcm_test_pending', '1');
+  }
+  if (incomingFcmToken || incomingFcmTest) {
+    try {
+      const cleanParams = new URLSearchParams(window.location.search);
+      cleanParams.delete('fcm_token');
+      cleanParams.delete('fcm_test');
+      const qs = cleanParams.toString();
+      window.history.replaceState({}, document.title, window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+    } catch (e) { }
+  }
+
   const isTwaSession = urlParams.get('twa') === '1'
+    || localStorage.getItem('digicom_native_apk') === '1'
     || sessionStorage.getItem('digicom_is_twa') === '1'
     || window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true
@@ -1129,6 +1151,52 @@ function updateCurrentUserUI() {
   }
 }
 
+async function syncNativeAndroidFcm(triggerTest = false) {
+  const fcmToken = localStorage.getItem('digicom_fcm_token');
+  if (!fcmToken || !state.user || !state.user.id) return false;
+
+  let oldWebPushEndpoint = null;
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && reg.pushManager) {
+        const existingSub = await reg.pushManager.getSubscription();
+        if (existingSub) {
+          oldWebPushEndpoint = existingSub.endpoint;
+          await existingSub.unsubscribe().catch(() => { });
+        }
+      }
+    }
+  } catch (e) { }
+
+  try {
+    const res = await authFetch('/api/fcm/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fcmToken, oldWebPushEndpoint })
+    });
+    if (res && res.ok) {
+      const pushBtn = document.getElementById('btn-push-toggle');
+      if (pushBtn) {
+        pushBtn.classList.add('active');
+        pushBtn.title = 'Notifications natives DigiCom actives';
+      }
+      if (triggerTest) {
+        sessionStorage.removeItem('digicom_fcm_test_pending');
+        playNotificationSound();
+        if (typeof window.showToast === 'function') {
+          window.showToast('Notifications natives DigiCom activées !', 'success');
+        }
+        authFetch('/api/test-notification', { method: 'POST' }).catch(() => { });
+      }
+      return true;
+    }
+  } catch (err) {
+    console.warn('[-] Native FCM sync error:', err);
+  }
+  return false;
+}
+
 async function initAppInterface() {
   if (!state.user) return;
   isAppInitialized = true;
@@ -1136,7 +1204,10 @@ async function initAppInterface() {
   if (typeof updatePWAInstallUI === 'function') updatePWAInstallUI();
 
   // Auto-activate & Auto-heal push subscription on launch for logged in user
-  if (typeof Notification !== 'undefined') {
+  if (localStorage.getItem('digicom_native_apk') === '1' && localStorage.getItem('digicom_fcm_token')) {
+    const shouldTest = sessionStorage.getItem('digicom_fcm_test_pending') === '1';
+    syncNativeAndroidFcm(shouldTest);
+  } else if (typeof Notification !== 'undefined' && localStorage.getItem('digicom_native_apk') !== '1') {
     const pushBtn = document.getElementById('btn-push-toggle');
     if (!state.pushClient && typeof DigiPushClient !== 'undefined') {
       state.pushClient = new DigiPushClient();
@@ -4126,6 +4197,19 @@ function setupEventListeners() {
         showLocalNotification('DigiCom', 'Notifications Desktop actives !');
         if (typeof window.showToast === 'function') {
           window.showToast('Notifications Desktop actives !', 'success');
+        }
+        return;
+      }
+      if (localStorage.getItem('digicom_native_apk') === '1') {
+        btnPushToggle.style.pointerEvents = 'none';
+        try {
+          if (localStorage.getItem('digicom_fcm_token')) {
+            await syncNativeAndroidFcm(true);
+          } else {
+            window.location.href = 'digicom://fcm-sync';
+          }
+        } finally {
+          btnPushToggle.style.pointerEvents = 'auto';
         }
         return;
       }

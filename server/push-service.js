@@ -1,9 +1,109 @@
 const webpush = require('web-push');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const db = require('./database');
 
 const keysFile = path.join(__dirname, 'data', 'vapid.json');
+const firebaseSaFile = path.join(__dirname, 'data', 'firebase-service-account.json');
+
+let fcmServiceAccount = null;
+let fcmTokenCache = { token: null, expiresAt: 0 };
+
+function initFirebase() {
+  try {
+    if (fs.existsSync(firebaseSaFile)) {
+      const parsed = JSON.parse(fs.readFileSync(firebaseSaFile, 'utf8'));
+      if (parsed && parsed.project_id && parsed.client_email && parsed.private_key) {
+        fcmServiceAccount = parsed;
+        console.log(`[+] Firebase Cloud Messaging (HTTP v1) configured for project: ${parsed.project_id}`);
+      }
+    }
+  } catch (err) {
+    console.error('[-] Failed to load firebase-service-account.json:', err.message);
+  }
+}
+
+async function getFirebaseAccessToken() {
+  if (!fcmServiceAccount) initFirebase();
+  if (!fcmServiceAccount) return null;
+
+  const now = Date.now();
+  if (fcmTokenCache.token && now < fcmTokenCache.expiresAt) {
+    return fcmTokenCache.token;
+  }
+
+  const nowSec = Math.floor(now / 1000);
+  const headerB64 = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payloadB64 = Buffer.from(JSON.stringify({
+    iss: fcmServiceAccount.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: nowSec,
+    exp: nowSec + 3600
+  })).toString('base64url');
+
+  const unsignedJwt = `${headerB64}.${payloadB64}`;
+  const signature = crypto
+    .createSign('RSA-SHA256')
+    .update(unsignedJwt)
+    .sign(fcmServiceAccount.private_key, 'base64url');
+
+  const assertion = `${unsignedJwt}.${signature}`;
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`FCM OAuth2 token error (${res.status}): ${errText}`);
+  }
+
+  const tokenData = await res.json();
+  fcmTokenCache = {
+    token: tokenData.access_token,
+    expiresAt: now + Math.max(60, (tokenData.expires_in || 3600) - 300) * 1000
+  };
+  return fcmTokenCache.token;
+}
+
+function getActionHmacKey() {
+  return vapidKeys.privateKey || process.env.JWT_SECRET || 'digicom-fcm-action-secret';
+}
+
+function signFcmActionToken({ userId, salonId, contactId }) {
+  if (!userId) return '';
+  const bodyB64 = Buffer.from(JSON.stringify({
+    u: String(userId),
+    s: salonId ? String(salonId) : '',
+    c: contactId ? String(contactId) : '',
+    exp: Date.now() + 7 * 86400 * 1000
+  })).toString('base64url');
+  const sig = crypto.createHmac('sha256', getActionHmacKey()).update(bodyB64).digest('base64url');
+  return `${bodyB64}.${sig}`;
+}
+
+function verifyFcmActionToken(token) {
+  try {
+    if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+    const [bodyB64, sig] = token.split('.');
+    const expectedSig = crypto.createHmac('sha256', getActionHmacKey()).update(bodyB64).digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    const parsed = JSON.parse(Buffer.from(bodyB64, 'base64url').toString('utf8'));
+    if (!parsed || !parsed.u || !parsed.exp || parsed.exp < Date.now()) return null;
+    return {
+      userId: String(parsed.u),
+      salonId: parsed.s ? String(parsed.s) : null,
+      contactId: parsed.c ? String(parsed.c) : null
+    };
+  } catch (e) {
+    return null;
+  }
+}
 
 // In-Memory RAM Caches for ultrafast <1ms push dispatch
 const subCache = new Map(); // userId -> { data, expiresAt }
@@ -159,16 +259,85 @@ function getPublicKey() {
   return vapidKeys.publicKey;
 }
 
+async function sendFcmNativeNotification(subscription, payloadObj, isCall) {
+  const accessToken = await getFirebaseAccessToken();
+  if (!accessToken || !fcmServiceAccount || !fcmServiceAccount.project_id) {
+    console.warn('[-] FCM native push skipped: Firebase service account not configured');
+    return false;
+  }
+
+  const fcmToken = subscription.endpoint.slice(4).trim();
+  const dataPayload = payloadObj.data || {};
+  const salonId = String(payloadObj.salonId || dataPayload.salonId || '');
+  const contactId = String(payloadObj.contactId || dataPayload.contactId || payloadObj.senderId || dataPayload.senderId || '');
+  const messageId = String(payloadObj.messageId || dataPayload.messageId || '');
+  const targetUrl = String(payloadObj.url || dataPayload.url || '/');
+  const msgType = String(dataPayload.type || payloadObj.type || 'message');
+  const tag = String(
+    payloadObj.tag
+    || dataPayload.tag
+    || (salonId ? `salon_${salonId}` : (contactId ? `dm_${contactId}` : 'digicom_general'))
+  );
+  const subUserId = subscription.user_id || subscription.userId || '';
+  const actionToken = (subUserId && (salonId || contactId))
+    ? signFcmActionToken({ userId: subUserId, salonId, contactId })
+    : '';
+
+  const fcmBody = {
+    message: {
+      token: fcmToken,
+      data: {
+        title: String(payloadObj.title || 'DigiCom'),
+        body: String(payloadObj.body || ''),
+        salonId,
+        contactId,
+        messageId,
+        url: targetUrl,
+        type: msgType,
+        tag,
+        actionToken
+      },
+      android: {
+        priority: 'high',
+        ttl: isCall ? '45s' : '86400s'
+      }
+    }
+  };
+
+  const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(fcmServiceAccount.project_id)}/messages:send`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(fcmBody)
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    console.error(`[-] FCM HTTP v1 error (${res.status}) for token ${fcmToken.slice(0, 18)}...:`, errText.slice(0, 220));
+    if (
+      res.status === 404
+      || errText.includes('UNREGISTERED')
+      || (res.status === 400 && errText.includes('INVALID_ARGUMENT') && errText.includes('registration token'))
+    ) {
+      console.log('[*] Expired/unregistered FCM token removed from DB:', fcmToken.slice(0, 24));
+      await db.deleteSubscriptionByEndpoint(subscription.endpoint);
+      if (subUserId) {
+        invalidateUserCache(subUserId);
+      } else {
+        invalidateAllPushCache();
+      }
+    }
+    return false;
+  }
+
+  return true;
+}
+
 async function sendNotificationToSubscription(subscription, payload) {
   try {
-    const pushSubscription = {
-      endpoint: subscription.endpoint,
-      keys: {
-        p256dh: subscription.p256dh,
-        auth: subscription.auth
-      }
-    };
-
     let payloadObj = typeof payload === 'string' ? JSON.parse(payload) : { ...payload };
     if (typeof payloadObj === 'object' && payloadObj !== null) {
       payloadObj.icon = getAbsoluteUrl(payloadObj.icon || '/img/logos_notif.png');
@@ -198,9 +367,22 @@ async function sendNotificationToSubscription(subscription, payload) {
       }
     }
 
-    const payloadString = JSON.stringify(payloadObj);
-
     const isCall = payloadObj && payloadObj.data && (payloadObj.data.type === 'call_incoming' || payloadObj.data.callerId);
+
+    // Native Android FCM dispatch (100% Chrome-free, works even without browser installed)
+    if (subscription && subscription.endpoint && subscription.endpoint.startsWith('fcm:')) {
+      return await sendFcmNativeNotification(subscription, payloadObj, isCall);
+    }
+
+    const pushSubscription = {
+      endpoint: subscription.endpoint,
+      keys: {
+        p256dh: subscription.p256dh,
+        auth: subscription.auth
+      }
+    };
+
+    const payloadString = JSON.stringify(payloadObj);
     const isAppleEndpoint = Boolean(subscription.endpoint && subscription.endpoint.includes('apple.com'));
 
     // Generate RFC 8030 compliant topic (max 32 URL-safe base64 chars)
@@ -343,12 +525,15 @@ async function sendNotificationToAll(payload) {
 }
 
 initVapid();
+initFirebase();
 
 module.exports = {
   setActiveChatChecker,
   getPublicKey,
   generateAndSaveVapidKeys,
   getAbsoluteUrl,
+  signFcmActionToken,
+  verifyFcmActionToken,
   sendNotificationToSubscription,
   sendNotificationToUser,
   sendNotificationToAdmin,

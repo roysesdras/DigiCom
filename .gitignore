@@ -10,6 +10,9 @@ server/data/*.db-shm
 server/data/*.db-journal
 server/data/*.key
 server/data/vapid.json
+server/data/firebase-service-account.json
+*firebase-adminsdk*.json
+DigiCom_Google_Play_package/app/google-services.json
 server/data/uploads/
 server/data/backups/
 

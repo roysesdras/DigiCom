@@ -20,8 +20,8 @@
     "path": "./signing.keystore",
     "alias": "my-key-alias"
   },
-  "appVersionName": "1.0.2.0",
-  "appVersionCode": 21,
+  "appVersionName": "1.0.2.1",
+  "appVersionCode": 22,
   "shortcuts": [
     {
       "name": "Discussions",
@@ -72,6 +72,14 @@
   "orientation": "portrait",
   "fingerprints": [
     {
+      "name": "play-classic",
+      "value": "68:F8:37:CC:5D:2C:E0:ED:EA:A7:21:0B:A6:B5:D8:C2:33:F0:6A:FD:38:54:2B:64:D2:4F:63:08:C5:25:65:9C"
+    },
+    {
+      "name": "play-pqc",
+      "value": "7D:FF:8B:DB:3B:71:FD:64:BB:2D:D3:CF:5B:D7:FA:5A:60:3F:43:56:48:9E:9B:BA:2F:71:BB:D2:CA:B8:C0:A2"
+    },
+    {
       "name": "upload-key",
       "value": "8C:9A:4E:A4:CB:D1:3F:B2:3C:C2:16:CE:D7:20:AC:51:95:27:4F:4B:FE:05:4C:38:6C:DC:09:72:B6:C4:B7:FC"
     },
@@ -87,5 +95,5 @@
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
   "displayOverride": [],
-  "appVersion": "1.0.2.0"
+  "appVersion": "1.0.2.1"
 }
