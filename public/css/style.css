@@ -14534,8 +14534,9 @@ textarea,
   }
 
   .chat-header {
-    height: max(56px, env(titlebar-area-height, 56px));
-    padding-right: max(1.25rem, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px));
+    height: calc(50px + max(36px, env(titlebar-area-height, 38px)));
+    padding-top: max(36px, env(titlebar-area-height, 38px));
+    padding-right: 0.85rem;
     -webkit-app-region: drag;
     app-region: drag;
   }
