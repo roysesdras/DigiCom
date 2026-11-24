@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1542';
+const DIGICOM_ASSET_VERSION = '1543';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -5112,7 +5112,7 @@ function setupEventListeners() {
         hideModals();
         initAppInterface();
         if (data.backupKey) {
-          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username);
+          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username, null, data.backupKeyDownloadToken || '');
         }
       } catch (err) {
         if (errBox) {
@@ -5163,7 +5163,7 @@ function setupEventListeners() {
         hideModals();
         initAppInterface();
         if (data.backupKey) {
-          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username);
+          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username, null, data.backupKeyDownloadToken || '');
         }
         if (typeof checkAndProcessPendingInvite === 'function') {
           checkAndProcessPendingInvite();
@@ -5203,21 +5203,29 @@ function setupEventListeners() {
   // ==========================================
   let currentDisplayedBackupKey = '';
   let currentBackupKeyUsername = '';
+  let currentBackupKeyDownloadToken = '';
   let onBackupKeyModalClosed = null;
 
-  function showBackupKeyModal(backupKey, username, onCloseCallback = null) {
+  const SVG_ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+  const SVG_ICON_DOWNLOAD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
+  const SVG_ICON_CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  function showBackupKeyModal(backupKey, username, onCloseCallback = null, downloadToken = '') {
     if (!backupKey) {
       if (typeof onCloseCallback === 'function') onCloseCallback();
       return;
     }
     currentDisplayedBackupKey = backupKey;
     currentBackupKeyUsername = username || (state.user && state.user.username) || 'membre';
+    currentBackupKeyDownloadToken = downloadToken || '';
     onBackupKeyModalClosed = onCloseCallback;
 
     const valEl = document.getElementById('backup-key-value');
     if (valEl) valEl.textContent = backupKey;
     const copyBtn = document.getElementById('btn-copy-backup-key');
-    if (copyBtn) copyBtn.textContent = '📋 Copier la clé';
+    if (copyBtn) copyBtn.innerHTML = `${SVG_ICON_COPY}<span>Copier la clé</span>`;
+    const dlBtn = document.getElementById('btn-download-backup-key');
+    if (dlBtn) dlBtn.innerHTML = `${SVG_ICON_DOWNLOAD}<span>Enregistrer (.txt)</span>`;
     showModal('backup-key-modal');
   }
   window.showBackupKeyModal = showBackupKeyModal;
@@ -5228,7 +5236,7 @@ function setupEventListeners() {
       if (!currentDisplayedBackupKey) return;
       try {
         await navigator.clipboard.writeText(currentDisplayedBackupKey);
-        btnCopyBackupKey.textContent = '✓ Clé copiée !';
+        btnCopyBackupKey.innerHTML = `${SVG_ICON_CHECK}<span>Clé copiée</span>`;
         if (typeof window.showToast === 'function') {
           window.showToast('Clé de secours copiée dans le presse-papiers', 'success');
         }
@@ -5244,33 +5252,51 @@ function setupEventListeners() {
   if (btnDownloadBackupKey) {
     btnDownloadBackupKey.addEventListener('click', () => {
       if (!currentDisplayedBackupKey) return;
-      const content = [
-        '============================================',
-        '  DIGICOM — CLÉ DE SECOURS PERSONNELLE',
-        '============================================',
-        `Compte : @${currentBackupKeyUsername}`,
-        `Clé de secours : ${currentDisplayedBackupKey}`,
-        `Date : ${new Date().toLocaleString('fr-FR')}`,
-        '',
-        'Conservez ce fichier en lieu sûr.',
-        'Cette clé vous permet de réinitialiser votre mot de passe',
-        'même si vous oubliez votre code PIN.',
-        '============================================'
-      ].join('\n');
+      const safeUser = String(currentBackupKeyUsername || 'membre').replace(/[^a-zA-Z0-9_.-]/g, '') || 'membre';
+      const fileName = `digicom-cle-secours-${safeUser}.txt`;
 
-      if (window.DigiComAndroid && typeof window.DigiComAndroid.shareText === 'function') {
-        window.DigiComAndroid.shareText(content, 'Clé de secours DigiCom');
-        return;
+      if (currentBackupKeyDownloadToken) {
+        const dlUrl = `${window.location.origin}/api/auth/download-backup-key?t=${encodeURIComponent(currentBackupKeyDownloadToken)}`;
+        if (window.DigiComAndroid && typeof window.DigiComAndroid.downloadFile === 'function') {
+          window.DigiComAndroid.downloadFile(dlUrl, fileName, '');
+        } else {
+          const a = document.createElement('a');
+          a.style.display = 'none';
+          a.href = dlUrl;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => a.remove(), 1500);
+        }
+      } else {
+        const content = [
+          '============================================',
+          '  DIGICOM — CLE DE SECOURS PERSONNELLE',
+          '============================================',
+          `Compte         : @${safeUser}`,
+          `Cle de secours : ${currentDisplayedBackupKey}`,
+          `Date           : ${new Date().toLocaleString('fr-FR')}`,
+          '',
+          'Conservez ce fichier en lieu sur.',
+          'Cette cle vous permet de reinitialiser votre mot de passe',
+          'meme si vous oubliez votre code PIN.',
+          '============================================'
+        ].join('\r\n');
+        const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
       }
-      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `digicom-cle-secours-${currentBackupKeyUsername}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      btnDownloadBackupKey.innerHTML = `${SVG_ICON_CHECK}<span>Enregistré</span>`;
+      if (typeof window.showToast === 'function') {
+        window.showToast(`Fichier ${fileName} enregistré dans vos Téléchargements`, 'success');
+      }
     });
   }
 
@@ -5518,7 +5544,7 @@ function setupEventListeners() {
 
         successBox.textContent = data.message;
         successBox.style.display = 'block';
-        btnSendRequest.textContent = 'Code envoyé à @' + contactUsername + ' ✓';
+        btnSendRequest.innerHTML = `<span style="display:inline-flex;align-items:center;gap:0.35rem;">${SVG_ICON_CHECK}<span>Code envoyé à @${escapeHtml(contactUsername)}</span></span>`;
         setTimeout(() => {
           if (btnSendRequest) {
             btnSendRequest.disabled = false;
@@ -5580,7 +5606,7 @@ function setupEventListeners() {
         };
 
         if (newBackupKey) {
-          showBackupKeyModal(newBackupKey, uname, goToLogin);
+          showBackupKeyModal(newBackupKey, uname, goToLogin, data.backupKeyDownloadToken || '');
         } else {
           goToLogin();
         }
@@ -5818,7 +5844,7 @@ function setupEventListeners() {
 
         hideModal('set-pin-modal');
         if (data.backupKey) {
-          showBackupKeyModal(data.backupKey, state.user ? state.user.username : '');
+          showBackupKeyModal(data.backupKey, state.user ? state.user.username : '', null, data.backupKeyDownloadToken || '');
         } else if (typeof window.showToast === 'function') {
           window.showToast(data.message || 'Code PIN enregistré avec succès !', 'success');
         }
@@ -5945,7 +5971,7 @@ function setupEventListeners() {
         hideModals();
         initAppInterface();
         if (data.backupKey) {
-          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username);
+          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username, null, data.backupKeyDownloadToken || '');
         }
       } catch (err) {
         if (errBox) {
@@ -9323,7 +9349,8 @@ function selectContact(contact) {
   // Update composer placeholder
   const inputEl = document.getElementById('message-input');
   if (inputEl) {
-    inputEl.placeholder = `Écrire à ${contact.display_name || contact.username}...`;
+    const cleanHandle = String(contact.username || contact.display_name || '').trim().replace(/^@+/, '');
+    inputEl.placeholder = cleanHandle ? `Écrire à @${cleanHandle}...` : 'Écrire un message...';
   }
   if (typeof window.restoreActiveDraft === 'function') {
     window.restoreActiveDraft();

@@ -1133,6 +1133,69 @@ function normalizeBackupKeyInput(raw) {
   return clean;
 }
 
+const BACKUP_DL_SECRET_KEY = crypto.createHash('sha256').update(String(JWT_SECRET) + ':digicom-backup-dl-v1').digest();
+
+function createBackupKeyDownloadToken(username, backupKey) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', BACKUP_DL_SECRET_KEY, iv);
+  const payload = JSON.stringify({
+    u: String(username || 'membre'),
+    k: String(backupKey || ''),
+    exp: Date.now() + 30 * 60 * 1000
+  });
+  const enc = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, enc]).toString('base64url');
+}
+
+function verifyBackupKeyDownloadToken(token) {
+  try {
+    const buf = Buffer.from(String(token || ''), 'base64url');
+    if (buf.length < 29) return null;
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(12, 28);
+    const enc = buf.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', BACKUP_DL_SECRET_KEY, iv);
+    decipher.setAuthTag(tag);
+    const raw = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+    const data = JSON.parse(raw);
+    if (!data || !data.k || !data.exp || Date.now() > data.exp) return null;
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
+app.get('/api/auth/download-backup-key', (req, res) => {
+  const token = req.query && req.query.t;
+  const parsed = verifyBackupKeyDownloadToken(token);
+  if (!parsed) {
+    return res.status(400).type('text/plain; charset=utf-8').send('Lien de téléchargement expiré ou invalide.');
+  }
+  const safeUsername = String(parsed.u || 'membre').replace(/[^a-zA-Z0-9_.-]/g, '') || 'membre';
+  const fileName = `digicom-cle-secours-${safeUsername}.txt`;
+  const dateStr = new Date().toLocaleString('fr-FR', { timeZone: 'UTC' }) + ' UTC';
+  const body = [
+    '============================================',
+    '  DIGICOM — CLE DE SECOURS PERSONNELLE',
+    '============================================',
+    `Compte         : @${safeUsername}`,
+    `Cle de secours : ${parsed.k}`,
+    `Generee le     : ${dateStr}`,
+    '',
+    'Conservez ce fichier en lieu sur.',
+    'Cette cle unique vous permet de reinitialiser votre mot de passe',
+    'sur https://chat.digiroys.app meme si vous oubliez votre code PIN.',
+    '============================================',
+    ''
+  ].join('\r\n');
+
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  return res.status(200).send(body);
+});
+
 // 3b. Public Self Registration Endpoint (Rate Limited: 5 attempts per 10 minutes)
 app.post('/api/auth/register', async (req, res) => {
   try {
@@ -1269,6 +1332,7 @@ app.post('/api/auth/register', async (req, res) => {
         inviteCode: generateUserInviteCode(newUser)
       },
       backupKey: plainBackupKey,
+      backupKeyDownloadToken: createBackupKeyDownloadToken(newUser.username, plainBackupKey),
       token
     });
   } catch (err) {
@@ -1485,6 +1549,7 @@ app.post('/api/auth/reset-with-temp-code', async (req, res) => {
     res.json({
       success: true,
       backupKey: plainBackupKey,
+      backupKeyDownloadToken: createBackupKeyDownloadToken(user.username, plainBackupKey),
       message: 'Compte débloqué avec succès ! Votre nouveau mot de passe, votre PIN et une nouvelle Clé de secours sont actifs.'
     });
   } catch (err) {
@@ -1526,6 +1591,7 @@ app.post('/api/auth/set-pin', authenticateToken, async (req, res) => {
     res.json({
       success: true,
       backupKey: plainBackupKey,
+      backupKeyDownloadToken: createBackupKeyDownloadToken(user.username, plainBackupKey),
       hasBackupKey: true,
       message: 'Code PIN et nouvelle Clé de secours enregistrés avec succès !'
     });

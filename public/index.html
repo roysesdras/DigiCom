@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1542" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1542">
+    <link rel="preload" href="/css/style.min.css?v=1543" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1543">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -1844,7 +1844,14 @@
         <div id="forgot-step-2b" style="display: none;">
           <div id="forgot-step-2b-info"
             style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 0.85rem; margin-bottom: 0.9rem; font-size: 0.83rem; line-height: 1.45; color: #e2e8f0;">
-            <strong style="color: #34d399; display: block; margin-bottom: 0.25rem;">🤝 Récupération via un Contact de confiance</strong>
+            <strong style="color: #34d399; display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.28rem;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <polyline points="16 11 18 13 22 9"></polyline>
+              </svg>
+              <span>Récupération via un Contact de confiance</span>
+            </strong>
             Indiquez le <strong>@pseudo</strong> d'un ami avec qui vous êtes déjà en contact sur DigiCom. Il recevra instantanément votre code à 6 chiffres dans votre discussion (valable 15 min).
           </div>
 
@@ -2063,12 +2070,21 @@
 
         <div style="display: flex; gap: 0.6rem; margin-bottom: 0.85rem;">
           <button type="button" id="btn-copy-backup-key"
-            style="flex: 1; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 0.84rem; font-weight: 600; cursor: pointer;">
-            📋 Copier la clé
+            style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 0.84rem; font-weight: 600; cursor: pointer;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copier la clé</span>
           </button>
           <button type="button" id="btn-download-backup-key"
-            style="flex: 1; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid rgba(16, 185, 129, 0.32); background: rgba(16, 185, 129, 0.12); color: #34d399; font-size: 0.84rem; font-weight: 600; cursor: pointer;">
-            💾 Enregistrer (.txt)
+            style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid rgba(16, 185, 129, 0.32); background: rgba(16, 185, 129, 0.12); color: #34d399; font-size: 0.84rem; font-weight: 600; cursor: pointer;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Enregistrer (.txt)</span>
           </button>
         </div>
 
@@ -4132,10 +4148,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1542" defer></script>
-    <script src="/js/idb-store.min.js?v=1542" defer></script>
-    <script src="/js/push-client.min.js?v=1542" defer></script>
-    <script src="/js/app.min.js?v=1542" defer></script>
+    <script src="/socket.io/socket.io.js?v=1543" defer></script>
+    <script src="/js/idb-store.min.js?v=1543" defer></script>
+    <script src="/js/push-client.min.js?v=1543" defer></script>
+    <script src="/js/app.min.js?v=1543" defer></script>
   </body>
 
 </html>
