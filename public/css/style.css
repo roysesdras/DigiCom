@@ -5128,41 +5128,15 @@ input[type="search"] {
   }
 }
 
-/* WhatsApp Floating Refresh-Chat Button (Positioned directly above Scroll-To-Bottom) */
+/* Header-Integrated Refresh-Chat Button (Zero overlap with bottom-right messages) */
 .btn-refresh-chat {
-  position: absolute;
-  right: 1.35rem;
-  bottom: 134px;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: #202c33;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #aebac1;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
   display: none;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  z-index: 30;
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-.btn-refresh-chat:hover {
-  background: #2a3942;
-  color: #10b981;
-  transform: scale(1.08) translateY(-2px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
-}
-
-.btn-refresh-chat:active {
-  transform: scale(0.92);
-  transition: transform 0.08s ease;
 }
 
 .btn-refresh-chat.is-refreshing {
-  color: #10b981;
-  border-color: rgba(16, 185, 129, 0.45);
+  color: #10b981 !important;
   pointer-events: none;
 }
 
@@ -5188,13 +5162,6 @@ input[type="search"] {
   .btn-scroll-bottom {
     right: 0.85rem;
     bottom: 74px;
-    width: 38px;
-    height: 38px;
-  }
-
-  .btn-refresh-chat {
-    right: 0.85rem;
-    bottom: 122px;
     width: 38px;
     height: 38px;
   }
@@ -5552,9 +5519,91 @@ input[type="search"] {
 
 .sticker-item:hover,
 .sticker-item:active {
-  background: rgba(0, 168, 132, 0.18);
-  border-color: rgba(0, 168, 132, 0.4);
-  transform: scale(1.12);
+  background: rgba(0, 168, 132, 0.16);
+  border-color: rgba(0, 168, 132, 0.38);
+  transform: scale(1.06);
+}
+
+.sticker-item.selected {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #10b981;
+  box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.55);
+  transform: scale(1.05);
+}
+
+.sticker-confirm-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  border-radius: 12px;
+  animation: fadeIn 0.16s ease-out;
+}
+
+.sticker-confirm-bar.visible {
+  display: flex;
+}
+
+.sticker-confirm-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.sticker-confirm-img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.sticker-confirm-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #e9edef;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sticker-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sticker-confirm-cancel {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+
+.sticker-confirm-send {
+  padding: 6px 13px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #042f20;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .sticker-thumb {

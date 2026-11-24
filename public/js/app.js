@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1540';
+const DIGICOM_ASSET_VERSION = '1541';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -825,22 +825,22 @@ const EMOJI_CATEGORIES = [
 ];
 
 const STICKERS = [
-  { id: 'stk_thumbs_up', name: 'Validé !', url: '/img/stickers/stk_thumbs_up.svg' },
-  { id: 'stk_fire', name: 'Incroyable !', url: '/img/stickers/stk_fire.svg' },
-  { id: 'stk_heart_love', name: 'Amour & Merci', url: '/img/stickers/stk_heart_love.svg' },
-  { id: 'stk_party_popper', name: 'Félicitations !', url: '/img/stickers/stk_party_popper.svg' },
-  { id: 'stk_rocket', name: 'C\'est parti !', url: '/img/stickers/stk_rocket.svg' },
-  { id: 'stk_laugh', name: 'MDR', url: '/img/stickers/stk_laugh.svg' },
-  { id: 'stk_cool', name: 'Au calme', url: '/img/stickers/stk_cool.svg' },
-  { id: 'stk_pray_thanks', name: 'Merci beaucoup !', url: '/img/stickers/stk_pray_thanks.svg' },
-  { id: 'stk_shield_check', name: 'Validé & Sécurisé', url: '/img/stickers/stk_shield_check.svg' },
-  { id: 'stk_100', name: '100% Carré', url: '/img/stickers/stk_100.svg' },
-  { id: 'stk_clap', name: 'Bravo !', url: '/img/stickers/stk_clap.svg' },
-  { id: 'stk_muscle', name: 'Force !', url: '/img/stickers/stk_muscle.svg' },
-  { id: 'stk_money', name: 'Wari & Succès', url: '/img/stickers/stk_money.svg' },
-  { id: 'stk_handshake', name: 'D\'accord !', url: '/img/stickers/stk_handshake.svg' },
-  { id: 'stk_coffee', name: 'Pause café', url: '/img/stickers/stk_coffee.svg' },
-  { id: 'stk_mind_blown', name: 'Choc / Wow !', url: '/img/stickers/stk_mind_blown.svg' }
+  { id: 'stk_thumbs_up', name: 'Validé !', url: '/img/stickers/stk_thumbs_up.svg?v=2' },
+  { id: 'stk_fire', name: 'Incroyable !', url: '/img/stickers/stk_fire.svg?v=2' },
+  { id: 'stk_heart_love', name: 'Amour & Merci', url: '/img/stickers/stk_heart_love.svg?v=2' },
+  { id: 'stk_party_popper', name: 'Félicitations !', url: '/img/stickers/stk_party_popper.svg?v=2' },
+  { id: 'stk_rocket', name: 'C\'est parti !', url: '/img/stickers/stk_rocket.svg?v=2' },
+  { id: 'stk_laugh', name: 'MDR', url: '/img/stickers/stk_laugh.svg?v=2' },
+  { id: 'stk_cool', name: 'Au calme', url: '/img/stickers/stk_cool.svg?v=2' },
+  { id: 'stk_pray_thanks', name: 'Merci beaucoup !', url: '/img/stickers/stk_pray_thanks.svg?v=2' },
+  { id: 'stk_shield_check', name: 'Validé & Sécurisé', url: '/img/stickers/stk_shield_check.svg?v=2' },
+  { id: 'stk_100', name: '100% Carré', url: '/img/stickers/stk_100.svg?v=2' },
+  { id: 'stk_clap', name: 'Bravo !', url: '/img/stickers/stk_clap.svg?v=2' },
+  { id: 'stk_muscle', name: 'Force !', url: '/img/stickers/stk_muscle.svg?v=2' },
+  { id: 'stk_money', name: 'Wari & Succès', url: '/img/stickers/stk_money.svg?v=2' },
+  { id: 'stk_handshake', name: 'D\'accord !', url: '/img/stickers/stk_handshake.svg?v=2' },
+  { id: 'stk_coffee', name: 'Pause café', url: '/img/stickers/stk_coffee.svg?v=2' },
+  { id: 'stk_mind_blown', name: 'Choc / Wow !', url: '/img/stickers/stk_mind_blown.svg?v=2' }
 ];
 
 // Dynamic On-Demand Script Loader (Zero Initial Overhead)
@@ -6482,6 +6482,56 @@ function renderStickerTab() {
   if (!body) return;
   body.innerHTML = '';
 
+  let selectedSticker = null;
+
+  const confirmBar = document.createElement('div');
+  confirmBar.className = 'sticker-confirm-bar';
+  confirmBar.innerHTML = `
+    <div class="sticker-confirm-left">
+      <img src="" alt="" class="sticker-confirm-img">
+      <span class="sticker-confirm-name"></span>
+    </div>
+    <div class="sticker-confirm-actions">
+      <button type="button" class="sticker-confirm-cancel" title="Annuler">✕</button>
+      <button type="button" class="sticker-confirm-send">Envoyer ➤</button>
+    </div>
+  `;
+
+  const previewImg = confirmBar.querySelector('.sticker-confirm-img');
+  const previewName = confirmBar.querySelector('.sticker-confirm-name');
+  const btnCancel = confirmBar.querySelector('.sticker-confirm-cancel');
+  const btnSend = confirmBar.querySelector('.sticker-confirm-send');
+
+  function clearSelection() {
+    selectedSticker = null;
+    confirmBar.classList.remove('visible');
+    body.querySelectorAll('.sticker-item.selected').forEach(el => el.classList.remove('selected'));
+  }
+
+  function commitSend() {
+    if (!selectedSticker) return;
+    if (selectedSticker.url) {
+      sendMessage({ type: 'sticker', name: selectedSticker.name, url: selectedSticker.url });
+    } else {
+      sendMessage({ type: 'text', text: selectedSticker.name });
+    }
+    clearSelection();
+    const popover = document.getElementById('emoji-picker-popover');
+    if (popover) popover.style.display = 'none';
+    const btnEmoji = document.getElementById('btn-emoji');
+    if (btnEmoji) btnEmoji.classList.remove('active');
+  }
+
+  btnCancel.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearSelection();
+  });
+
+  btnSend.addEventListener('click', (e) => {
+    e.stopPropagation();
+    commitSend();
+  });
+
   const grid = document.createElement('div');
   grid.className = 'sticker-grid';
 
@@ -6495,28 +6545,29 @@ function renderStickerTab() {
     item.title = name;
     if (url) {
       item.innerHTML = `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="sticker-thumb" loading="lazy">`;
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        sendMessage({ type: 'sticker', name, url });
-        const popover = document.getElementById('emoji-picker-popover');
-        if (popover) popover.style.display = 'none';
-        const btnEmoji = document.getElementById('btn-emoji');
-        if (btnEmoji) btnEmoji.classList.remove('active');
-      });
     } else {
       item.textContent = name;
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        sendMessage({ type: 'text', text: name });
-        const popover = document.getElementById('emoji-picker-popover');
-        if (popover) popover.style.display = 'none';
-        const btnEmoji = document.getElementById('btn-emoji');
-        if (btnEmoji) btnEmoji.classList.remove('active');
-      });
     }
+
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // Second deliberate tap on the same selected sticker also sends it
+      if (selectedSticker && selectedSticker.url === url && selectedSticker.name === name) {
+        commitSend();
+        return;
+      }
+      selectedSticker = { name, url };
+      body.querySelectorAll('.sticker-item.selected').forEach(el => el.classList.remove('selected'));
+      item.classList.add('selected');
+      if (previewImg && url) previewImg.src = url;
+      if (previewName) previewName.textContent = name;
+      confirmBar.classList.add('visible');
+    });
+
     grid.appendChild(item);
   });
 
+  body.appendChild(confirmBar);
   body.appendChild(grid);
 }
 
