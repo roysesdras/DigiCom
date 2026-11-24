@@ -1562,61 +1562,56 @@ input[type="search"] {
   margin-left: 1px;
 }
 
+/* Signal Pure Wall-Stacking Message Bubbles (20px / 5px, 2px consecutive gap, zero protruding tail) */
+.message-row.me:has(+ .message-row.me),
+.message-row.other:has(+ .message-row.other) {
+  margin-bottom: 2px !important;
+}
+
+.message-row.me + .message-row.other,
+.message-row.other + .message-row.me {
+  margin-top: 5px;
+}
+
 .message-row.me .msg-bubble {
-  background: linear-gradient(145deg, #046c58 0%, #004d3e 100%);
-  color: #e9edef;
+  background: #056d58;
+  color: #f1f5f9;
   border: none !important;
-  border-radius: 17px 17px 0px 17px !important;
-  padding: 0.42rem 0.72rem 0.36rem 0.72rem;
+  border-radius: 20px 20px 5px 20px !important;
+  padding: 0.44rem 0.78rem 0.38rem 0.78rem;
   position: relative;
 }
 
+.message-row.me + .message-row.me:has(+ .message-row.me) .msg-bubble {
+  border-radius: 20px 5px 5px 20px !important;
+}
+
+.message-row.me + .message-row.me:not(:has(+ .message-row.me)) .msg-bubble {
+  border-radius: 20px 5px 20px 20px !important;
+}
+
 .message-row.me .msg-bubble::after {
-  content: "";
-  display: block;
-  position: absolute;
-  bottom: 0;
-  right: -6px;
-  width: 6px;
-  height: 12px;
-  background: radial-gradient(circle at 100% 0, transparent 6px, #004d3e 6.5px);
-  pointer-events: none;
-}
-
-.message-row.me:has(+ .message-row.me) .msg-bubble {
-  border-radius: 17px 17px 6px 17px !important;
-}
-
-.message-row.me:has(+ .message-row.me) .msg-bubble::after {
   display: none !important;
 }
 
 .message-row.other .msg-bubble {
-  background: linear-gradient(145deg, #18252c 0%, #121c22 100%);
-  color: #e9edef;
+  background: #1a262e;
+  color: #f1f5f9;
   border: none !important;
-  border-radius: 17px 17px 17px 0px !important;
-  padding: 0.42rem 0.72rem 0.36rem 0.72rem;
+  border-radius: 20px 20px 20px 5px !important;
+  padding: 0.44rem 0.78rem 0.38rem 0.78rem;
   position: relative;
 }
 
+.message-row.other + .message-row.other:has(+ .message-row.other) .msg-bubble {
+  border-radius: 5px 20px 20px 5px !important;
+}
+
+.message-row.other + .message-row.other:not(:has(+ .message-row.other)) .msg-bubble {
+  border-radius: 5px 20px 20px 20px !important;
+}
+
 .message-row.other .msg-bubble::after {
-  content: "";
-  display: block;
-  position: absolute;
-  bottom: 0;
-  left: -6px;
-  width: 6px;
-  height: 12px;
-  background: radial-gradient(circle at 0 0, transparent 6px, #121c22 6.5px);
-  pointer-events: none;
-}
-
-.message-row.other:has(+ .message-row.other) .msg-bubble {
-  border-radius: 17px 17px 17px 6px !important;
-}
-
-.message-row.other:has(+ .message-row.other) .msg-bubble::after {
   display: none !important;
 }
 
@@ -1625,22 +1620,22 @@ input[type="search"] {
   background: linear-gradient(145deg, #3d1420 0%, #2a0b14 100%);
   border: none !important;
   color: #ffe4e6;
-  border-radius: 17px 17px 17px 0px !important;
+  border-radius: 20px 20px 20px 5px !important;
 }
 
 .message-row.sos.other .msg-bubble::after {
-  background: radial-gradient(circle at 0 0, transparent 6px, #2a0b14 6.5px);
+  display: none !important;
 }
 
 .message-row.sos.me .msg-bubble {
-  background: linear-gradient(135deg, #046c58 0%, #00473a 100%);
+  background: #056d58;
   border: none !important;
-  color: #e9edef;
-  border-radius: 17px 17px 0px 17px !important;
+  color: #f1f5f9;
+  border-radius: 20px 20px 5px 20px !important;
 }
 
 .message-row.sos.me .msg-bubble::after {
-  background: radial-gradient(circle at 100% 0, transparent 6px, #00473a 6.5px);
+  display: none !important;
 }
 
 /* ---- Link Preview Card (Telegram Style 1) ---- */
