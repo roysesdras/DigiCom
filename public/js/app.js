@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1545';
+const DIGICOM_ASSET_VERSION = '1546';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -9523,10 +9523,12 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
       const data = await res.json();
       const newMsgs = data.messages || [];
 
-      // Reconcile: compare message IDs to avoid destroying and rebuilding DOM if identical
+      // Reconcile: compare message IDs to avoid destroying and rebuilding DOM if identical,
+      // while ALWAYS clearing any temporary skeleton loader (including empty/virgin chats)
       const currentIds = (state.directMessages[targetUserId] || []).map(m => m.id).join(',');
       const incomingIds = newMsgs.map(m => m.id).join(',');
-      const hasChanged = currentIds !== incomingIds;
+      const hasSkeleton = Boolean(feed && feed.querySelector('.skeleton-chat-feed'));
+      const hasChanged = currentIds !== incomingIds || hasSkeleton || newMsgs.length === 0;
 
       state.directMessages[targetUserId] = newMsgs;
       state.unreadCounts[targetUserId] = 0;
@@ -9553,6 +9555,9 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
     }
   } catch (err) {
     console.error('[-] Error loading direct history from network:', err);
+    if (feed && feed.querySelector('.skeleton-chat-feed') && state.activeContact && String(state.activeContact.id) === String(targetUserId)) {
+      renderDirectFeed(targetUserId);
+    }
     state.isInitialFeedLoading = false;
   }
 }
@@ -14808,6 +14813,9 @@ function createMessageRowElement(msg, isSos = false) {
         pag.oldestTimestamp = messages[0].timestamp;
         if (messages.length < 20) pag.hasMore = false;
 
+        // Clear initial skeleton loader before rendering real Salon messages
+        feed.innerHTML = '';
+
         let lastDateKey = null;
         messages.forEach(msg => {
           const dateKey = formatMessageDateGroup(msg.timestamp);
@@ -14829,6 +14837,8 @@ function createMessageRowElement(msg, isSos = false) {
       }
     } catch (err) {
       console.error('[-] Error loading Salon history:', err);
+      const staleSkel = feed ? feed.querySelector('.skeleton-chat-feed') : null;
+      if (staleSkel) staleSkel.remove();
       state.isInitialFeedLoading = false;
     }
   }
