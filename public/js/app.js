@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1544';
+const DIGICOM_ASSET_VERSION = '1545';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -9713,7 +9713,8 @@ window.startReply = function (msgId, senderName, content) {
   const renderReplyBarThumb = (type, rawUrl) => {
     if (!replyThumbWrapper) return;
     const safeUrl = sanitizeMediaUrl(rawUrl);
-    const isVid = type === 'video' || (safeUrl && /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(safeUrl));
+    const isAudio = type === 'audio' || type === 'voice' || /^Note vocale/i.test(String(state.replyingTo?.previewText || ''));
+    const isVid = !isAudio && type !== 'file' && type !== 'image' && type !== 'sticker' && (type === 'video' || (type === 'text' && safeUrl && /\.(mp4|mov|m4v|ogv)(\?|#|$)/i.test(safeUrl)));
     if (safeUrl && isVid) {
       const vidSrc = escapeHtml(safeUrl.includes('#') ? safeUrl : `${safeUrl}#t=0.1`);
       replyThumbWrapper.innerHTML = `
@@ -11016,7 +11017,8 @@ function createMessageRowElement(msg, isSos = false) {
 
     let thumbHtml = '';
     const safeReplyUrl = sanitizeMediaUrl(replyMediaUrl);
-    const isVideoReply = replyType === 'video' || (safeReplyUrl && /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(safeReplyUrl));
+    const isAudioReply = replyType === 'audio' || replyType === 'voice' || /^Note vocale/i.test(String(replyText || ''));
+    const isVideoReply = !isAudioReply && replyType !== 'file' && replyType !== 'image' && replyType !== 'sticker' && (replyType === 'video' || (replyType === 'text' && safeReplyUrl && /\.(mp4|mov|m4v|ogv)(\?|#|$)/i.test(safeReplyUrl)));
     if (safeReplyUrl && isVideoReply) {
       const escapedVidUrl = escapeHtml(safeReplyUrl.includes('#') ? safeReplyUrl : `${safeReplyUrl}#t=0.1`);
       thumbHtml = `
@@ -11027,7 +11029,7 @@ function createMessageRowElement(msg, isSos = false) {
           </div>
         </div>
       `;
-    } else if (safeReplyUrl && (replyType === 'image' || replyType === 'sticker' || replyType === 'link')) {
+    } else if (!isAudioReply && safeReplyUrl && (replyType === 'image' || replyType === 'sticker' || replyType === 'link')) {
       thumbHtml = `
         <div class="quoted-media-thumb">
           <img src="${escapeHtml(safeReplyUrl)}" alt="" loading="lazy" onerror="this.parentElement.style.display='none'">
@@ -11036,20 +11038,9 @@ function createMessageRowElement(msg, isSos = false) {
     } else if (replyType === 'file') {
       thumbHtml = `
         <div class="quoted-media-thumb quoted-file-thumb">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
-          </svg>
-        </div>
-      `;
-    } else if (replyType === 'audio') {
-      thumbHtml = `
-        <div class="quoted-media-thumb quoted-file-thumb">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-            <line x1="12" y1="19" x2="12" y2="23"></line>
-            <line x1="8" y1="23" x2="16" y2="23"></line>
           </svg>
         </div>
       `;

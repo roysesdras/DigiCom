@@ -2074,20 +2074,21 @@ input[type="search"] {
 
 /* Quoted Reply inside Message Bubble (WhatsApp Style) */
 .msg-quoted-reply {
-  background: rgba(0, 0, 0, 0.28);
-  border-left: 4px solid var(--emerald);
-  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.26);
+  border-left: 3.5px solid var(--emerald);
+  border-radius: 7px;
   padding: 0;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.28rem;
   font-size: 0.78rem;
   cursor: pointer;
   transition: background 0.2s ease;
   overflow: hidden;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: space-between;
   width: 100%;
   max-width: 100%;
+  max-height: 52px;
   min-width: 0;
   box-sizing: border-box;
 }
@@ -2107,7 +2108,7 @@ input[type="search"] {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 5px 8px;
+  padding: 4px 8px;
   overflow: hidden;
   max-width: 100%;
   box-sizing: border-box;
@@ -2153,11 +2154,11 @@ input[type="search"] {
 }
 
 .quoted-media-thumb {
-  width: 56px;
-  min-width: 56px;
-  align-self: stretch;
-  min-height: 52px;
-  border-radius: 0 6px 6px 0;
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  max-height: 52px;
+  border-radius: 0 7px 7px 0;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.35);
   display: flex;
@@ -13215,18 +13216,46 @@ mark.chat-search-match.current-active {
   top: calc(100% + 8px);
   right: 0;
   min-width: 280px;
-  background: rgba(18, 24, 38, 0.95);
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  background: rgba(18, 24, 38, 0.96);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
   padding: 6px;
-  z-index: 1050;
+  z-index: 1200;
   display: flex;
   flex-direction: column;
   gap: 4px;
   animation: fadeInDownMenu 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes fadeInDownMenuCentered {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@media (max-width: 768px) {
+  .salon-meeting-dropdown-menu {
+    position: fixed;
+    top: 62px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(320px, calc(100vw - 24px));
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    animation: fadeInDownMenuCentered 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 @keyframes fadeInDownMenu {
