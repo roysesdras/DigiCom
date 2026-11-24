@@ -1461,14 +1461,14 @@ input[type="search"] {
   align-self: flex-end;
   align-items: flex-end;
   margin-left: auto;
-  margin-right: 6px;
+  margin-right: 8px;
 }
 
 .message-row.other {
   align-self: flex-start;
   align-items: flex-start;
   margin-right: auto;
-  margin-left: 6px;
+  margin-left: 8px;
 }
 
 .message-row.sos {
@@ -1563,26 +1563,60 @@ input[type="search"] {
 }
 
 .message-row.me .msg-bubble {
-  background: linear-gradient(145deg, #005c4b 0%, #004d3e 100%);
+  background: linear-gradient(145deg, #046c58 0%, #004d3e 100%);
   color: #e9edef;
   border: none !important;
-  border-radius: 15px 1px 15px 15px !important;
+  border-radius: 17px 17px 0px 17px !important;
+  padding: 0.42rem 0.72rem 0.36rem 0.72rem;
   position: relative;
 }
 
 .message-row.me .msg-bubble::after {
+  content: "";
+  display: block;
+  position: absolute;
+  bottom: 0;
+  right: -6px;
+  width: 6px;
+  height: 12px;
+  background: radial-gradient(circle at 100% 0, transparent 6px, #004d3e 6.5px);
+  pointer-events: none;
+}
+
+.message-row.me:has(+ .message-row.me) .msg-bubble {
+  border-radius: 17px 17px 6px 17px !important;
+}
+
+.message-row.me:has(+ .message-row.me) .msg-bubble::after {
   display: none !important;
 }
 
 .message-row.other .msg-bubble {
-  background: linear-gradient(145deg, #162228 0%, #10191e 100%);
+  background: linear-gradient(145deg, #18252c 0%, #121c22 100%);
   color: #e9edef;
   border: none !important;
-  border-radius: 15px 15px 15px 1px !important;
+  border-radius: 17px 17px 17px 0px !important;
+  padding: 0.42rem 0.72rem 0.36rem 0.72rem;
   position: relative;
 }
 
 .message-row.other .msg-bubble::after {
+  content: "";
+  display: block;
+  position: absolute;
+  bottom: 0;
+  left: -6px;
+  width: 6px;
+  height: 12px;
+  background: radial-gradient(circle at 0 0, transparent 6px, #121c22 6.5px);
+  pointer-events: none;
+}
+
+.message-row.other:has(+ .message-row.other) .msg-bubble {
+  border-radius: 17px 17px 17px 6px !important;
+}
+
+.message-row.other:has(+ .message-row.other) .msg-bubble::after {
   display: none !important;
 }
 
@@ -1591,22 +1625,22 @@ input[type="search"] {
   background: linear-gradient(145deg, #3d1420 0%, #2a0b14 100%);
   border: none !important;
   color: #ffe4e6;
-  border-radius: 15px 15px 15px 1px !important;
+  border-radius: 17px 17px 17px 0px !important;
 }
 
 .message-row.sos.other .msg-bubble::after {
-  display: none !important;
+  background: radial-gradient(circle at 0 0, transparent 6px, #2a0b14 6.5px);
 }
 
 .message-row.sos.me .msg-bubble {
-  background: linear-gradient(135deg, #005c4b 0%, #00473a 100%);
+  background: linear-gradient(135deg, #046c58 0%, #00473a 100%);
   border: none !important;
   color: #e9edef;
-  border-radius: 15px 1px 15px 15px !important;
+  border-radius: 17px 17px 0px 17px !important;
 }
 
 .message-row.sos.me .msg-bubble::after {
-  display: none !important;
+  background: radial-gradient(circle at 100% 0, transparent 6px, #00473a 6.5px);
 }
 
 /* ---- Link Preview Card (Telegram Style 1) ---- */
@@ -3237,6 +3271,11 @@ input[type="search"] {
   box-shadow: none !important;
 }
 
+.msg-bubble.image-bubble::after,
+.msg-bubble.video-bubble::after,
+.msg-bubble.file-bubble::after,
+.msg-bubble.media-bubble::after,
+.msg-bubble.sticker-bubble::after,
 .msg-bubble.emoji-only-bubble::after {
   display: none !important;
 }
