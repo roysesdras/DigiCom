@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1543';
+const DIGICOM_ASSET_VERSION = '1544';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -6021,15 +6021,6 @@ function setupEventListeners() {
       switchAddContactModalTab('qr');
       loadPendingContactRequests();
       if (typeof window.closeSidebarMoreMenu === 'function') window.closeSidebarMoreMenu();
-    });
-  }
-
-  const btnFooterShare = document.getElementById('btn-footer-share');
-  if (btnFooterShare && addContactModal) {
-    btnFooterShare.addEventListener('click', () => {
-      showModal('add-contact-modal');
-      switchAddContactModalTab('qr');
-      loadPendingContactRequests();
     });
   }
 
