@@ -81,8 +81,20 @@ try {
   const urlParams = new URLSearchParams(window.location.search);
   const incomingFcmToken = urlParams.get('fcm_token');
   const incomingFcmTest = urlParams.get('fcm_test') === '1';
-  if (urlParams.get('twa') === '1' || incomingFcmToken) {
+  const hasNativeBridge = typeof window.DigiComAndroid !== 'undefined';
+  if (urlParams.get('twa') === '1' || incomingFcmToken || hasNativeBridge) {
     localStorage.setItem('digicom_native_apk', '1');
+  }
+  if (hasNativeBridge && typeof navigator !== 'undefined' && !navigator.share) {
+    navigator.share = async function (data) {
+      if (data && window.DigiComAndroid && typeof window.DigiComAndroid.shareText === 'function') {
+        window.DigiComAndroid.shareText(
+          String(data.title || 'DigiCom'),
+          String(data.text || ''),
+          String(data.url || '')
+        );
+      }
+    };
   }
   if (incomingFcmToken && incomingFcmToken.trim().length >= 20) {
     localStorage.setItem('digicom_fcm_token', incomingFcmToken.trim());
@@ -507,98 +519,104 @@ function pushAndroidBackState(layer) {
 }
 window.pushAndroidBackState = pushAndroidBackState;
 
+window.handleNativeAndroidBack = function () {
+  // 1. Custom Confirmation / Prompt Modal
+  const confirmModal = document.getElementById('custom-confirm-modal');
+  if (confirmModal && confirmModal.style.display !== 'none') {
+    const cancelBtn = document.getElementById('confirm-modal-btn-cancel');
+    const confirmBtn = document.getElementById('confirm-modal-btn-confirm');
+    if (cancelBtn && cancelBtn.style.display !== 'none') cancelBtn.click();
+    else if (confirmBtn) confirmBtn.click();
+    else confirmModal.style.display = 'none';
+    return true;
+  }
+
+  // 2. Native Document Bottom Sheet
+  const docModal = document.getElementById('native-doc-modal');
+  if (docModal && docModal.style.display !== 'none') {
+    if (typeof window.closeNativeDocumentSheet === 'function') window.closeNativeDocumentSheet();
+    else docModal.style.display = 'none';
+    return true;
+  }
+
+  // 3. Image / Video Lightbox
+  const lightbox = document.getElementById('image-lightbox');
+  if (lightbox && lightbox.style.display !== 'none') {
+    if (typeof window.closeLightbox === 'function') window.closeLightbox();
+    else lightbox.style.display = 'none';
+    return true;
+  }
+
+  // 4. Avatar Preview Dialog
+  const avatarDialog = document.getElementById('avatar-preview-dialog');
+  if (avatarDialog && avatarDialog.style.display !== 'none') {
+    if (typeof window.closeAvatarPreviewDialog === 'function') window.closeAvatarPreviewDialog();
+    else avatarDialog.style.display = 'none';
+    return true;
+  }
+
+  // 5. Context menus, dropdowns, attachment & emoji popovers
+  const popovers = [
+    'msg-context-menu',
+    'conversation-context-menu',
+    'chat-more-dropdown',
+    'sidebar-more-dropdown',
+    'composer-attachment-menu',
+    'emoji-picker-popover'
+  ];
+  for (const pid of popovers) {
+    const el = document.getElementById(pid);
+    if (el && el.style.display !== 'none' && el.offsetParent !== null) {
+      el.style.display = 'none';
+      return true;
+    }
+  }
+
+  // 6. Salon Files Drawer Overlay
+  const salonDrawer = document.getElementById('salon-files-drawer-overlay');
+  if (salonDrawer && salonDrawer.style.display !== 'none') {
+    salonDrawer.style.display = 'none';
+    return true;
+  }
+
+  // 7. Any open Modal or Drawer Backdrop (except auth modals when logged out)
+  const openModals = Array.from(document.querySelectorAll('.modal-backdrop, .drawer-backdrop')).filter(m => {
+    if (m.style.display === 'none' || !m.style.display) return false;
+    if (!state.user && (m.id === 'login-modal' || m.id === 'register-modal')) return false;
+    return true;
+  });
+  if (openModals.length > 0) {
+    const topModal = openModals[openModals.length - 1];
+    topModal.style.display = 'none';
+    return true;
+  }
+
+  // 8. In-Chat Search Bar
+  const inChatSearch = document.getElementById('in-chat-search-bar');
+  if (inChatSearch && inChatSearch.style.display !== 'none') {
+    if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
+    else inChatSearch.style.display = 'none';
+    return true;
+  }
+
+  // 9. Active Mobile Chat -> Return to Conversations List
+  if (isMobileChatOpen()) {
+    const btnBack = document.getElementById('btn-back-to-contacts');
+    if (btnBack) {
+      btnBack.click();
+    } else {
+      closeMobileChat();
+    }
+    return true;
+  }
+
+  return false;
+};
+
 window.addEventListener('popstate', () => {
   isHandlingAndroidBackPop = true;
   try {
-    // 1. Custom Confirmation / Prompt Modal
-    const confirmModal = document.getElementById('custom-confirm-modal');
-    if (confirmModal && confirmModal.style.display !== 'none') {
-      const cancelBtn = document.getElementById('confirm-modal-btn-cancel');
-      const confirmBtn = document.getElementById('confirm-modal-btn-confirm');
-      if (cancelBtn && cancelBtn.style.display !== 'none') cancelBtn.click();
-      else if (confirmBtn) confirmBtn.click();
-      else confirmModal.style.display = 'none';
-      return;
-    }
-
-    // 2. Native Document Bottom Sheet
-    const docModal = document.getElementById('native-doc-modal');
-    if (docModal && docModal.style.display !== 'none') {
-      if (typeof window.closeNativeDocumentSheet === 'function') window.closeNativeDocumentSheet();
-      else docModal.style.display = 'none';
-      return;
-    }
-
-    // 3. Image / Video Lightbox
-    const lightbox = document.getElementById('image-lightbox');
-    if (lightbox && lightbox.style.display !== 'none') {
-      if (typeof window.closeLightbox === 'function') window.closeLightbox();
-      else lightbox.style.display = 'none';
-      return;
-    }
-
-    // 4. Avatar Preview Dialog
-    const avatarDialog = document.getElementById('avatar-preview-dialog');
-    if (avatarDialog && avatarDialog.style.display !== 'none') {
-      if (typeof window.closeAvatarPreviewDialog === 'function') window.closeAvatarPreviewDialog();
-      else avatarDialog.style.display = 'none';
-      return;
-    }
-
-    // 5. Context menus, dropdowns, attachment & emoji popovers
-    const popovers = [
-      'msg-context-menu',
-      'conversation-context-menu',
-      'chat-more-dropdown',
-      'sidebar-more-dropdown',
-      'composer-attachment-menu',
-      'emoji-picker-popover'
-    ];
-    for (const pid of popovers) {
-      const el = document.getElementById(pid);
-      if (el && el.style.display !== 'none' && el.offsetParent !== null) {
-        el.style.display = 'none';
-        return;
-      }
-    }
-
-    // 6. Salon Files Drawer Overlay
-    const salonDrawer = document.getElementById('salon-files-drawer-overlay');
-    if (salonDrawer && salonDrawer.style.display !== 'none') {
-      salonDrawer.style.display = 'none';
-      return;
-    }
-
-    // 7. Any open Modal or Drawer Backdrop (except auth modals when logged out)
-    const openModals = Array.from(document.querySelectorAll('.modal-backdrop, .drawer-backdrop')).filter(m => {
-      if (m.style.display === 'none' || !m.style.display) return false;
-      if (!state.user && (m.id === 'login-modal' || m.id === 'register-modal')) return false;
-      return true;
-    });
-    if (openModals.length > 0) {
-      const topModal = openModals[openModals.length - 1];
-      topModal.style.display = 'none';
-      return;
-    }
-
-    // 8. In-Chat Search Bar
-    const inChatSearch = document.getElementById('in-chat-search-bar');
-    if (inChatSearch && inChatSearch.style.display !== 'none') {
-      if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
-      else inChatSearch.style.display = 'none';
-      return;
-    }
-
-    // 9. Active Mobile Chat -> Return to Conversations List
-    if (isMobileChatOpen()) {
-      const btnBack = document.getElementById('btn-back-to-contacts');
-      if (btnBack) {
-        btnBack.click();
-      } else {
-        closeMobileChat();
-      }
-      return;
-    }
+    window.handleNativeAndroidBack();
   } finally {
     setTimeout(() => {
       isHandlingAndroidBackPop = false;
@@ -1150,6 +1168,14 @@ function updateCurrentUserUI() {
     pinBanner.style.display = (!hasPin && !dismissed) ? 'flex' : 'none';
   }
 }
+
+window.onNativeAndroidFcmToken = function (token, triggerTest) {
+  if (token && String(token).trim().length >= 20) {
+    localStorage.setItem('digicom_native_apk', '1');
+    localStorage.setItem('digicom_fcm_token', String(token).trim());
+    syncNativeAndroidFcm(Boolean(triggerTest));
+  }
+};
 
 async function syncNativeAndroidFcm(triggerTest = false) {
   const fcmToken = localStorage.getItem('digicom_fcm_token');
@@ -4205,6 +4231,8 @@ function setupEventListeners() {
         try {
           if (localStorage.getItem('digicom_fcm_token')) {
             await syncNativeAndroidFcm(true);
+          } else if (window.DigiComAndroid && typeof window.DigiComAndroid.syncFcm === 'function') {
+            window.DigiComAndroid.syncFcm();
           } else {
             window.location.href = 'digicom://fcm-sync';
           }
@@ -11790,6 +11818,12 @@ function createMessageRowElement(msg, isSos = false) {
     if (!cleanUrl || cleanUrl === '#' || cleanUrl.endsWith('/#')) return;
     const safeName = fileName || cleanUrl.split('/').pop().split('?')[0] || ('fichier_' + Date.now());
 
+    if (window.DigiComAndroid && typeof window.DigiComAndroid.downloadFile === 'function') {
+      const absUrl = new URL(cleanUrl, window.location.origin).href;
+      window.DigiComAndroid.downloadFile(absUrl, safeName, localStorage.getItem('digicom_token') || '');
+      return;
+    }
+
     try {
       const res = await fetch(cleanUrl, { credentials: 'include' });
       if (!res.ok) throw new Error('Download failed');
@@ -11906,6 +11940,12 @@ function createMessageRowElement(msg, isSos = false) {
     if (btnShare) {
       btnShare.onclick = async (ev) => {
         ev.stopPropagation();
+        if (window.DigiComAndroid && typeof window.DigiComAndroid.shareFile === 'function') {
+          const absUrl = new URL(cleanUrl, window.location.origin).href;
+          window.DigiComAndroid.shareFile(absUrl, safeName, localStorage.getItem('digicom_token') || '');
+          window.closeNativeDocumentSheet();
+          return;
+        }
         const origLabel = btnShareLabel ? btnShareLabel.textContent : 'Ouvrir / Partager avec…';
         try {
           if (btnShareLabel) btnShareLabel.textContent = 'Préparation…';

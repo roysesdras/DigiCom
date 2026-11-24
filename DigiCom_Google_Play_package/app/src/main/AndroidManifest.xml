@@ -50,8 +50,9 @@
     <!-- Vibreur & Retours haptiques -->
     <uses-permission android:name="android.permission.VIBRATE"/>
 
-    <!-- Maintien en éveil pendant vocaux et appels -->
+    <!-- Maintien en éveil pendant vocaux et appels + téléchargements anciens Android -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     
 
     
@@ -107,8 +108,11 @@
         
 
         <activity android:name="LauncherActivity"
-            android:alwaysRetainTaskState="false"
+            android:alwaysRetainTaskState="true"
             android:launchMode="singleTask"
+            android:theme="@android:style/Theme.NoTitleBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
             android:label="@string/launcherName"
             android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"

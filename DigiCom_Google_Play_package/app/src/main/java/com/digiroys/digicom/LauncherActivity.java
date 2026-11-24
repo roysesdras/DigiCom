@@ -1,8 +1,12 @@
 package com.digiroys.digicom;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -13,24 +17,40 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
-import androidx.browser.customtabs.CustomTabsCallback;
-import androidx.browser.customtabs.CustomTabsService;
-import androidx.browser.customtabs.CustomTabsSession;
-import androidx.browser.trusted.TrustedWebActivityIntentBuilder;
+import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.android.installreferrer.api.InstallReferrerClient;
 import com.android.installreferrer.api.InstallReferrerStateListener;
 import com.android.installreferrer.api.ReferrerDetails;
 import com.google.android.gms.tasks.OnCompleteListener;
 import com.google.android.gms.tasks.Task;
-import com.google.androidbrowserhelper.trusted.SessionStore;
-import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore;
-import com.google.androidbrowserhelper.trusted.TwaLauncher;
-import com.google.androidbrowserhelper.trusted.splashscreens.SplashScreenStrategy;
 import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -45,40 +65,35 @@ import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONObject;
 
-public class LauncherActivity
-        extends com.google.androidbrowserhelper.trusted.LauncherActivity {
+public class LauncherActivity extends Activity {
 
     private static final String PREFS_NAME = "digicom_referrer_prefs";
     private static final String KEY_REFERRER_CHECKED = "referrer_checked";
     private static final String KEY_PENDING_INVITE = "pending_invite";
-    private static final String KEY_TASK_MIGRATED_V21 = "task_migrated_to_app_v21";
-    private static final String KEY_NOTIF_PERM_ASKED = "notif_perm_asked_v22";
+    private static final String KEY_NOTIF_PERM_ASKED = "notif_perm_asked_v23";
+
     private static final int REQ_POST_NOTIF = 1022;
-    private static final int SESSION_ID_OFFSET = 210000;
-    private static final String TWA_ORIGIN = "https://chat.digiroys.app";
+    private static final int REQ_MEDIA_PERMS = 1023;
+    private static final int REQ_FILE_CHOOSER = 1024;
+    private static final int REQ_POST_NOTIF_SYNC = 1025;
+
+    private static final String APP_ORIGIN = "https://chat.digiroys.app";
+    private static final String MEET_HOST = "meet.digiroys.app";
     private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.app/api/native-share-stage";
-    private static final int BG_DARK_COLOR = Color.parseColor("#070B0E");
 
-    private boolean mTwaLaunched = false;
-    private boolean mIsProcessingShare = false;
+    private static final int STATUS_BAR_COLOR = Color.parseColor("#0B1216");
+    private static final int NAV_BAR_COLOR = Color.parseColor("#070B0E");
+
+    private FrameLayout mRootLayout;
+    private WebView mWebView;
+    private FrameLayout mSplashOverlay;
+    private boolean mSplashHidden = false;
+
+    private PermissionRequest mPendingWebPermissionRequest = null;
+    private ValueCallback<Uri[]> mFilePathCallback = null;
+
     private boolean mWasShareIntent = false;
-    private boolean mPendingMigrationRelaunch = false;
-    private boolean mWaitingForNotifPermOrFcm = false;
     private String mStagedShareSp = null;
-
-    private Uri rewriteLegacyDomainUri(Uri uri) {
-        if (uri == null) {
-            return null;
-        }
-        String host = uri.getHost();
-        if (host != null && !host.equalsIgnoreCase("chat.digiroys.app")) {
-            return uri.buildUpon()
-                    .scheme("https")
-                    .authority("chat.digiroys.app")
-                    .build();
-        }
-        return uri;
-    }
 
     private static class StagedFile {
         final File tempFile;
@@ -94,105 +109,879 @@ public class LauncherActivity
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        try {
-            getWindow().setBackgroundDrawable(new ColorDrawable(BG_DARK_COLOR));
-        } catch (Exception ignored) {}
+        super.onCreate(savedInstanceState);
+
+        configureSystemBarsAndOrientation();
+        buildNativeWebViewLayout();
+        DigiComFirebaseMessagingService.ensureNotificationChannels(this);
 
         Intent incomingIntent = getIntent();
-        List<StagedFile> capturedShareFiles = null;
-        String capturedTitle = null;
-        String capturedText = null;
-
         if (isIncomingShareIntent(incomingIntent)) {
             mWasShareIntent = true;
-            mIsProcessingShare = true;
+            String title = extractSharedTitle(incomingIntent);
+            String text = extractSharedTextOrUrl(incomingIntent);
+            List<StagedFile> files = captureSharedStreamsImmediately(incomingIntent);
+            stageShareAndLoadAsync(files, title, text);
+            return;
+        }
 
-            capturedTitle = extractSharedTitle(incomingIntent);
-            capturedText = extractSharedTextOrUrl(incomingIntent);
-            capturedShareFiles = captureSharedStreamsImmediately(incomingIntent);
-
-            // Prevent androidbrowserhelper's super.onCreate() from calling restartInNewTask(),
-            // which would otherwise finish() this Activity and drop the share when DigiCom is already open
-            // or revoke temporary content:// URI read grants.
-            incomingIntent.setAction(Intent.ACTION_VIEW);
-            incomingIntent.removeExtra(Intent.EXTRA_STREAM);
-            incomingIntent.setClipData(null);
-            int flags = incomingIntent.getFlags();
-            flags = (flags | Intent.FLAG_ACTIVITY_NEW_TASK) & ~Intent.FLAG_ACTIVITY_NEW_DOCUMENT;
-            incomingIntent.setFlags(flags);
-            setIntent(incomingIntent);
-        } else if (incomingIntent != null && incomingIntent.getData() != null) {
+        if (incomingIntent != null && incomingIntent.getData() != null) {
             Uri cleaned = handleIncomingNotifTag(rewriteLegacyDomainUri(incomingIntent.getData()));
             incomingIntent.setData(cleaned);
             setIntent(incomingIntent);
         }
 
-        SharedPreferences migPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (!migPrefs.getBoolean(KEY_TASK_MIGRATED_V21, false)) {
-            migPrefs.edit()
-                    .putBoolean(KEY_TASK_MIGRATED_V21, true)
-                    .putBoolean(KEY_REFERRER_CHECKED, true)
-                    .commit();
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 33
+                && !prefs.getBoolean(KEY_NOTIF_PERM_ASKED, false)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean(KEY_NOTIF_PERM_ASKED, true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIF);
+            return;
+        }
+
+        ensureFcmAndReferrerThenLoad();
+    }
+
+    private void configureSystemBarsAndOrientation() {
+        try {
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+            Window window = getWindow();
+            window.setBackgroundDrawable(new ColorDrawable(NAV_BAR_COLOR));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.setStatusBarColor(STATUS_BAR_COLOR);
+                window.setNavigationBarColor(NAV_BAR_COLOR);
+            }
+            if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
+    private void buildNativeWebViewLayout() {
+        mRootLayout = new FrameLayout(this);
+        mRootLayout.setBackgroundColor(NAV_BAR_COLOR);
+        mRootLayout.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Apply systemBars + IME (soft keyboard) insets so Android 7 through Android 16 (targetSdk 36)
+        // never overlap status/gesture bars and always push the message composer cleanly above the keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(mRootLayout, (v, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        mWebView = new WebView(this);
+        mWebView.setBackgroundColor(NAV_BAR_COLOR);
+        mWebView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        WebSettings settings = mWebView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
+
+        // Remove "; wv" token so WebRTC / Jitsi Meet never treats the container as a restricted embedded browser
+        String defaultUa = settings.getUserAgentString();
+        if (defaultUa != null) {
+            String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.2.2");
+        }
+
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            cookieManager.setAcceptThirdPartyCookies(mWebView, true);
+        }
+
+        mWebView.addJavascriptInterface(new DigiComJsBridge(), "DigiComAndroid");
+
+        mWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request == null || request.getUrl() == null) return false;
+                return handleCustomOrExternalUrl(request.getUrl());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url == null) return false;
+                return handleCustomOrExternalUrl(Uri.parse(url));
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    CookieManager.getInstance().flush();
+                }
+                hideSplashSmoothly();
+            }
+        });
+
+        mWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                super.onProgressChanged(view, newProgress);
+                if (newProgress >= 85) {
+                    hideSplashSmoothly();
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                if (request == null) return;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        handleWebRtcPermissionRequest(request);
+                    }
+                });
+            }
+
+            @Override
+            public boolean onShowFileChooser(
+                    WebView webView,
+                    ValueCallback<Uri[]> filePathCallback,
+                    FileChooserParams fileChooserParams) {
+                if (mFilePathCallback != null) {
+                    mFilePathCallback.onReceiveValue(null);
+                    mFilePathCallback = null;
+                }
+                mFilePathCallback = filePathCallback;
+
+                try {
+                    Intent contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                    contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                    contentIntent.setType("*/*");
+
+                    if (fileChooserParams != null) {
+                        String[] acceptTypes = fileChooserParams.getAcceptTypes();
+                        List<String> validTypes = new ArrayList<>();
+                        if (acceptTypes != null) {
+                            for (String t : acceptTypes) {
+                                if (t != null && !t.trim().isEmpty() && t.contains("/")) {
+                                    validTypes.add(t.trim());
+                                }
+                            }
+                        }
+                        if (validTypes.size() == 1) {
+                            contentIntent.setType(validTypes.get(0));
+                        } else if (validTypes.size() > 1) {
+                            contentIntent.putExtra(Intent.EXTRA_MIME_TYPES, validTypes.toArray(new String[0]));
+                        }
+                        if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                            contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                        }
+                    }
+
+                    Intent chooser = Intent.createChooser(contentIntent, "Sélectionner un fichier");
+                    startActivityForResult(chooser, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    if (mFilePathCallback != null) {
+                        mFilePathCallback.onReceiveValue(null);
+                        mFilePathCallback = null;
+                    }
+                    return false;
+                }
+            }
+        });
+
+        mWebView.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                if (url == null || url.startsWith("blob:") || url.startsWith("data:")) {
+                    return;
+                }
+                String fileName = URLUtil.guessFileName(url, contentDisposition, mimetype);
+                enqueueSystemDownload(url, fileName, null);
+            }
+        });
+
+        // Native dark splash overlay so startup has zero flicker
+        mSplashOverlay = new FrameLayout(this);
+        mSplashOverlay.setBackgroundColor(NAV_BAR_COLOR);
+        mSplashOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ImageView logoView = new ImageView(this);
+        try {
+            logoView.setImageResource(R.drawable.splash);
+        } catch (Exception ignored) {
+            logoView.setImageResource(R.mipmap.ic_launcher);
+        }
+        int sizePx = Math.round(132 * getResources().getDisplayMetrics().density);
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER);
+        mSplashOverlay.addView(logoView, logoLp);
+
+        mRootLayout.addView(mWebView);
+        mRootLayout.addView(mSplashOverlay);
+        setContentView(mRootLayout);
+
+        // Safety fallback so splash never stays stuck on slow 2G networks
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                hideSplashSmoothly();
+            }
+        }, 4000);
+    }
+
+    private void hideSplashSmoothly() {
+        if (mSplashHidden || mSplashOverlay == null) return;
+        mSplashHidden = true;
+        mSplashOverlay.animate()
+                .alpha(0f)
+                .setDuration(220)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mSplashOverlay != null) {
+                            mSplashOverlay.setVisibility(View.GONE);
+                        }
+                    }
+                })
+                .start();
+    }
+
+    private boolean handleCustomOrExternalUrl(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+
+        if ("digicom".equals(scheme) && "fcm-sync".equalsIgnoreCase(uri.getHost())) {
+            triggerLiveNativeFcmSync();
+            return true;
+        }
+
+        if ("tel".equals(scheme) || "mailto".equals(scheme) || "sms".equals(scheme) || "intent".equals(scheme)) {
             try {
-                getSharedPreferences("com.google.androidbrowserhelper_preferences", MODE_PRIVATE)
-                        .edit()
-                        .clear()
-                        .commit();
+                Intent ext = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+                startActivity(ext);
             } catch (Exception ignored) {}
+            return true;
+        }
 
-            if (!mIsProcessingShare && (incomingIntent == null || !incomingIntent.getBooleanExtra("digicom_task_cleared_v21", false))) {
-                mPendingMigrationRelaunch = true;
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+        if ("http".equals(scheme) || "https".equals(scheme)) {
+            if (host.equals("chat.digiroys.app") || host.equals(MEET_HOST)) {
+                return false; // Stay inside native DigiCom WebView
             }
+            // Open external websites in user's browser
+            try {
+                Intent browserIntent = new Intent(Intent.ACTION_VIEW, uri);
+                startActivity(browserIntent);
+            } catch (Exception ignored) {}
+            return true;
         }
 
-        boolean needsNativePermPrompt = Build.VERSION.SDK_INT >= 33
-                && !migPrefs.getBoolean(KEY_NOTIF_PERM_ASKED, false)
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
-        boolean missingFcmToken = migPrefs.getString("fcm_token", null) == null;
-        if (!mPendingMigrationRelaunch && !mIsProcessingShare && (needsNativePermPrompt || missingFcmToken)) {
-            mWaitingForNotifPermOrFcm = true;
-        }
+        return false;
+    }
 
-        // Always pass null to super.onCreate so a stale retained BROWSER_WAS_LAUNCHED_KEY
-        // from before an app update never causes super.onCreate() to immediately finish()
-        super.onCreate(null);
-
-        if (mPendingMigrationRelaunch) {
-            Intent cleanLaunch = new Intent(this, LauncherActivity.class);
-            cleanLaunch.setAction(Intent.ACTION_VIEW);
-            cleanLaunch.setData(Uri.parse(TWA_ORIGIN + "/?twa=1"));
-            cleanLaunch.putExtra("digicom_task_cleared_v21", true);
-            cleanLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            startActivity(cleanLaunch);
-            finish();
+    private void handleWebRtcPermissionRequest(PermissionRequest request) {
+        Uri origin = request.getOrigin();
+        String host = (origin != null && origin.getHost() != null) ? origin.getHost().toLowerCase() : "";
+        if (!host.equals("chat.digiroys.app") && !host.equals(MEET_HOST)) {
+            request.deny();
             return;
         }
 
-        if (isFinishing()) {
+        String[] resources = request.getResources();
+        if (resources == null || resources.length == 0) {
+            request.deny();
             return;
         }
 
-        if (!isTaskRoot()) {
-            Intent intent = getIntent();
-            if (intent != null && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && Intent.ACTION_MAIN.equals(intent.getAction())) {
-                finish();
-                return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            request.grant(resources);
+            return;
+        }
+
+        List<String> missingAndroidPerms = new ArrayList<>();
+        for (String res : resources) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    if (!missingAndroidPerms.contains(Manifest.permission.RECORD_AUDIO)) {
+                        missingAndroidPerms.add(Manifest.permission.RECORD_AUDIO);
+                    }
+                }
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    if (!missingAndroidPerms.contains(Manifest.permission.CAMERA)) {
+                        missingAndroidPerms.add(Manifest.permission.CAMERA);
+                    }
+                }
             }
         }
 
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+        if (missingAndroidPerms.isEmpty()) {
+            request.grant(resources);
         } else {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            if (mPendingWebPermissionRequest != null) {
+                try {
+                    mPendingWebPermissionRequest.deny();
+                } catch (Exception ignored) {}
+            }
+            mPendingWebPermissionRequest = request;
+            requestPermissions(missingAndroidPerms.toArray(new String[0]), REQ_MEDIA_PERMS);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (requestCode == REQ_POST_NOTIF) {
+            ensureFcmAndReferrerThenLoad();
+            return;
         }
 
-        if (mIsProcessingShare) {
-            stageShareAndLaunchAsync(capturedShareFiles, capturedTitle, capturedText);
-        } else if (mWaitingForNotifPermOrFcm) {
-            prepareNativeFcmAndLaunch(needsNativePermPrompt);
-        } else if (!isReferrerChecked()) {
-            fetchPlayInstallReferrerAndLaunch();
+        if (requestCode == REQ_POST_NOTIF_SYNC) {
+            fetchFcmAndPushToWebView();
+            return;
         }
+
+        if (requestCode == REQ_MEDIA_PERMS && mPendingWebPermissionRequest != null) {
+            PermissionRequest req = mPendingWebPermissionRequest;
+            mPendingWebPermissionRequest = null;
+
+            List<String> grantedResources = new ArrayList<>();
+            for (String res : req.getResources()) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                            || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        grantedResources.add(res);
+                    }
+                } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                            || checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        grantedResources.add(res);
+                    }
+                } else {
+                    grantedResources.add(res);
+                }
+            }
+
+            if (!grantedResources.isEmpty()) {
+                req.grant(grantedResources.toArray(new String[0]));
+            } else {
+                req.deny();
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER) {
+            if (mFilePathCallback == null) return;
+            Uri[] results = null;
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    ClipData clipData = data.getClipData();
+                    int count = clipData.getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = clipData.getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                } else if (data.getDataString() != null) {
+                    results = new Uri[]{Uri.parse(data.getDataString())};
+                }
+            }
+            mFilePathCallback.onReceiveValue(results);
+            mFilePathCallback = null;
+        }
+    }
+
+    private void triggerLiveNativeFcmSync() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIF_SYNC);
+            return;
+        }
+        fetchFcmAndPushToWebView();
+    }
+
+    private void fetchFcmAndPushToWebView() {
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                    .addOnCompleteListener(new OnCompleteListener<String>() {
+                        @Override
+                        public void onComplete(@NonNull Task<String> task) {
+                            if (task.isSuccessful() && task.getResult() != null && !task.getResult().trim().isEmpty()) {
+                                final String tok = task.getResult().trim();
+                                getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                                        .edit()
+                                        .putString("fcm_token", tok)
+                                        .commit();
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (mWebView != null) {
+                                            String safeTok = tok.replace("\\", "\\\\").replace("'", "\\'");
+                                            mWebView.evaluateJavascript(
+                                                    "window.onNativeAndroidFcmToken && window.onNativeAndroidFcmToken('" + safeTok + "', true);",
+                                                    null);
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    });
+        } catch (Exception ignored) {}
+    }
+
+    public class DigiComJsBridge {
+
+        @JavascriptInterface
+        public boolean isNativeWebView() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void syncFcm() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    triggerLiveNativeFcmSync();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareText(final String title, final String text, final String url) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        StringBuilder sb = new StringBuilder();
+                        if (text != null && !text.trim().isEmpty()) {
+                            sb.append(text.trim());
+                        }
+                        if (url != null && !url.trim().isEmpty()) {
+                            if (sb.length() > 0) sb.append("\n");
+                            sb.append(url.trim());
+                        }
+                        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                        sendIntent.setType("text/plain");
+                        if (title != null && !title.isEmpty()) {
+                            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+                        }
+                        sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString());
+                        startActivity(Intent.createChooser(sendIntent, title != null && !title.isEmpty() ? title : "Partager"));
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadFile(final String url, final String fileName, final String bearerToken) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    enqueueSystemDownload(url, fileName, bearerToken);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareFile(final String url, final String fileName, final String bearerToken) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    HttpURLConnection conn = null;
+                    try {
+                        String absUrl = resolveAppUrl(url);
+                        String safeName = sanitizeFileName(fileName, "document_digicom");
+                        File dir = new File(getCacheDir(), "shared_docs");
+                        if (!dir.exists()) dir.mkdirs();
+                        File outFile = new File(dir, safeName);
+
+                        conn = (HttpURLConnection) new URL(absUrl).openConnection();
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(25000);
+                        String cookie = CookieManager.getInstance().getCookie(absUrl);
+                        if (cookie != null && !cookie.isEmpty()) {
+                            conn.setRequestProperty("Cookie", cookie);
+                        }
+                        if (bearerToken != null && !bearerToken.isEmpty()) {
+                            conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                        }
+
+                        String contentType = conn.getContentType();
+                        InputStream in = conn.getInputStream();
+                        FileOutputStream fos = new FileOutputStream(outFile);
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                        }
+                        fos.flush();
+                        fos.close();
+                        in.close();
+
+                        final Uri contentUri = FileProvider.getUriForFile(
+                                LauncherActivity.this,
+                                getPackageName() + ".fileprovider",
+                                outFile);
+                        final String mime = determineMime(safeName, contentType);
+
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    Intent share = new Intent(Intent.ACTION_SEND);
+                                    share.setType(mime);
+                                    share.putExtra(Intent.EXTRA_STREAM, contentUri);
+                                    share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                    startActivity(Intent.createChooser(share, safeName));
+                                } catch (Exception ignored) {}
+                            }
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                enqueueSystemDownload(url, fileName, bearerToken);
+                            }
+                        });
+                    } finally {
+                        if (conn != null) conn.disconnect();
+                    }
+                }
+            }).start();
+        }
+    }
+
+    private String resolveAppUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return APP_ORIGIN + "/";
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) return rawUrl;
+        return APP_ORIGIN + (rawUrl.startsWith("/") ? rawUrl : "/" + rawUrl);
+    }
+
+    private String sanitizeFileName(String raw, String fallback) {
+        String name = (raw != null && !raw.trim().isEmpty()) ? raw.trim() : fallback;
+        return name.replaceAll("[\\\\/:*?\"<>|]", "_");
+    }
+
+    private String determineMime(String fileName, String serverContentType) {
+        if (serverContentType != null && serverContentType.contains("/") && !serverContentType.contains("octet-stream")) {
+            return serverContentType.split(";")[0].trim();
+        }
+        int dot = fileName.lastIndexOf('.');
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            String ext = fileName.substring(dot + 1).toLowerCase();
+            String guessed = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (guessed != null) return guessed;
+        }
+        return "*/*";
+    }
+
+    private void enqueueSystemDownload(String rawUrl, String rawFileName, String bearerToken) {
+        try {
+            String absUrl = resolveAppUrl(rawUrl);
+            String safeName = sanitizeFileName(rawFileName, "DigiCom_" + System.currentTimeMillis());
+
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(absUrl));
+            String cookie = CookieManager.getInstance().getCookie(absUrl);
+            if (cookie != null && !cookie.isEmpty()) {
+                req.addRequestHeader("Cookie", cookie);
+            }
+            if (bearerToken != null && !bearerToken.isEmpty()) {
+                req.addRequestHeader("Authorization", "Bearer " + bearerToken);
+            }
+            req.setTitle(safeName);
+            req.setDescription("Téléchargement DigiCom");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName);
+
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm != null) {
+                dm.enqueue(req);
+                Toast.makeText(this, "Téléchargement démarré : " + safeName, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Impossible de télécharger le fichier", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null) return;
+        setIntent(intent);
+
+        if (isIncomingShareIntent(intent)) {
+            mWasShareIntent = true;
+            String title = extractSharedTitle(intent);
+            String text = extractSharedTextOrUrl(intent);
+            List<StagedFile> files = captureSharedStreamsImmediately(intent);
+            stageShareAndLoadAsync(files, title, text);
+            return;
+        }
+
+        if (intent.getData() != null) {
+            Uri cleaned = handleIncomingNotifTag(rewriteLegacyDomainUri(intent.getData()));
+            intent.setData(cleaned);
+            setIntent(intent);
+            mWasShareIntent = false;
+            if (mWebView != null) {
+                mWebView.loadUrl(buildLaunchUrl().toString());
+            }
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (mWebView == null) {
+            super.onBackPressed();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            mWebView.evaluateJavascript(
+                    "(function(){ return (window.handleNativeAndroidBack && window.handleNativeAndroidBack()) ? 'handled' : 'root'; })()",
+                    new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String value) {
+                            if (value != null && value.contains("handled")) {
+                                return;
+                            }
+                            moveTaskToBack(true);
+                        }
+                    });
+        } else if (mWebView.canGoBack()) {
+            mWebView.goBack();
+        } else {
+            moveTaskToBack(true);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mWebView != null) {
+            try {
+                mRootLayout.removeView(mWebView);
+                mWebView.destroy();
+            } catch (Exception ignored) {}
+            mWebView = null;
+        }
+        super.onDestroy();
+    }
+
+    private void ensureFcmAndReferrerThenLoad() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getString("fcm_token", null) != null) {
+            checkReferrerAndLoad();
+            return;
+        }
+
+        final Handler timeout = new Handler(Looper.getMainLooper());
+        final boolean[] done = new boolean[]{false};
+        final Runnable fallback = new Runnable() {
+            @Override
+            public void run() {
+                if (done[0]) return;
+                done[0] = true;
+                checkReferrerAndLoad();
+            }
+        };
+        timeout.postDelayed(fallback, 600);
+
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                    .addOnCompleteListener(new OnCompleteListener<String>() {
+                        @Override
+                        public void onComplete(@NonNull Task<String> task) {
+                            if (task.isSuccessful() && task.getResult() != null && !task.getResult().trim().isEmpty()) {
+                                prefs.edit().putString("fcm_token", task.getResult().trim()).commit();
+                            }
+                            if (!done[0]) {
+                                done[0] = true;
+                                timeout.removeCallbacks(fallback);
+                                checkReferrerAndLoad();
+                            }
+                        }
+                    });
+        } catch (Exception ignored) {
+            if (!done[0]) {
+                done[0] = true;
+                timeout.removeCallbacks(fallback);
+                checkReferrerAndLoad();
+            }
+        }
+    }
+
+    private void checkReferrerAndLoad() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_REFERRER_CHECKED, false)) {
+            loadInitialUrl();
+            return;
+        }
+
+        final Handler timeoutHandler = new Handler(Looper.getMainLooper());
+        final boolean[] launched = new boolean[]{false};
+        final Runnable safetyLaunch = new Runnable() {
+            @Override
+            public void run() {
+                if (launched[0]) return;
+                launched[0] = true;
+                prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+                loadInitialUrl();
+            }
+        };
+        timeoutHandler.postDelayed(safetyLaunch, 650);
+
+        try {
+            final InstallReferrerClient referrerClient = InstallReferrerClient.newBuilder(this).build();
+            referrerClient.startConnection(new InstallReferrerStateListener() {
+                @Override
+                public void onInstallReferrerSetupFinished(int responseCode) {
+                    timeoutHandler.removeCallbacks(safetyLaunch);
+                    try {
+                        if (responseCode == InstallReferrerClient.InstallReferrerResponse.OK) {
+                            ReferrerDetails details = referrerClient.getInstallReferrer();
+                            if (details != null) {
+                                String inviteUsername = extractInviteUsername(details.getInstallReferrer());
+                                SharedPreferences.Editor ed = prefs.edit();
+                                if (inviteUsername != null && !inviteUsername.isEmpty()) {
+                                    ed.putString(KEY_PENDING_INVITE, inviteUsername);
+                                }
+                                ed.putBoolean(KEY_REFERRER_CHECKED, true).apply();
+                            } else {
+                                prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+                            }
+                        } else {
+                            prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+                        }
+                    } catch (Exception ignored) {
+                        prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+                    } finally {
+                        try {
+                            referrerClient.endConnection();
+                        } catch (Exception ignored) {}
+                        if (!launched[0]) {
+                            launched[0] = true;
+                            loadInitialUrl();
+                        }
+                    }
+                }
+
+                @Override
+                public void onInstallReferrerServiceDisconnected() {
+                    timeoutHandler.removeCallbacks(safetyLaunch);
+                    prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+                    if (!launched[0]) {
+                        launched[0] = true;
+                        loadInitialUrl();
+                    }
+                }
+            });
+        } catch (Exception e) {
+            timeoutHandler.removeCallbacks(safetyLaunch);
+            prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
+            if (!launched[0]) {
+                launched[0] = true;
+                loadInitialUrl();
+            }
+        }
+    }
+
+    private void loadInitialUrl() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mWebView != null) {
+                    mWebView.loadUrl(buildLaunchUrl().toString());
+                }
+            }
+        });
+    }
+
+    private Uri buildLaunchUrl() {
+        Intent intent = getIntent();
+        Uri uri = (intent != null && intent.getData() != null)
+                ? rewriteLegacyDomainUri(intent.getData())
+                : Uri.parse(APP_ORIGIN + "/");
+
+        if (uri == null || (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme()))) {
+            uri = Uri.parse(APP_ORIGIN + "/");
+        }
+
+        Uri.Builder builder = uri.buildUpon();
+        if (uri.getQueryParameter("twa") == null) {
+            builder.appendQueryParameter("twa", "1");
+        }
+
+        if (mWasShareIntent) {
+            if (uri.getQueryParameter("shared") == null) {
+                builder.appendQueryParameter("shared", "1");
+            }
+            if (mStagedShareSp != null && !mStagedShareSp.isEmpty()) {
+                builder.appendQueryParameter("sp", mStagedShareSp);
+            }
+        }
+
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String pendingInvite = prefs.getString(KEY_PENDING_INVITE, null);
+        if (pendingInvite != null && !pendingInvite.isEmpty()) {
+            if (uri.getQueryParameter("invite") == null) {
+                builder.appendQueryParameter("invite", pendingInvite);
+            }
+            prefs.edit().remove(KEY_PENDING_INVITE).apply();
+        }
+
+        String fcmToken = prefs.getString("fcm_token", null);
+        if (fcmToken != null && !fcmToken.isEmpty() && uri.getQueryParameter("fcm_token") == null) {
+            builder.appendQueryParameter("fcm_token", fcmToken);
+        }
+
+        return builder.build();
+    }
+
+    private Uri rewriteLegacyDomainUri(Uri uri) {
+        if (uri == null) return null;
+        String host = uri.getHost();
+        if (host != null && !host.equalsIgnoreCase("chat.digiroys.app") && "https".equalsIgnoreCase(uri.getScheme())) {
+            return uri.buildUpon()
+                    .scheme("https")
+                    .authority("chat.digiroys.app")
+                    .build();
+        }
+        return uri;
     }
 
     private Uri handleIncomingNotifTag(Uri uri) {
@@ -215,277 +1004,22 @@ public class LauncherActivity
         return uri;
     }
 
-    private void prepareNativeFcmAndLaunch(boolean askPermission) {
-        if (askPermission && Build.VERSION.SDK_INT >= 33) {
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_NOTIF_PERM_ASKED, true)
-                    .apply();
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIF);
-            return;
-        }
-        ensureFcmTokenThenProceed();
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_POST_NOTIF) {
-            ensureFcmTokenThenProceed();
-        }
-    }
-
-    private void ensureFcmTokenThenProceed() {
-        final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (prefs.getString("fcm_token", null) != null) {
-            proceedAfterFcmReady();
-            return;
-        }
-        final Handler timeout = new Handler(Looper.getMainLooper());
-        final boolean[] done = new boolean[]{false};
-        final Runnable fallback = new Runnable() {
-            @Override
-            public void run() {
-                if (done[0]) return;
-                done[0] = true;
-                proceedAfterFcmReady();
-            }
-        };
-        timeout.postDelayed(fallback, 650);
+    private String extractInviteUsername(String rawReferrer) {
+        if (rawReferrer == null || rawReferrer.trim().isEmpty()) return null;
         try {
-            FirebaseMessaging.getInstance().getToken()
-                    .addOnCompleteListener(new OnCompleteListener<String>() {
-                        @Override
-                        public void onComplete(@NonNull Task<String> task) {
-                            if (task.isSuccessful() && task.getResult() != null && !task.getResult().trim().isEmpty()) {
-                                prefs.edit().putString("fcm_token", task.getResult().trim()).commit();
-                            }
-                            if (!done[0]) {
-                                done[0] = true;
-                                timeout.removeCallbacks(fallback);
-                                proceedAfterFcmReady();
-                            }
-                        }
-                    });
-        } catch (Exception ignored) {
-            if (!done[0]) {
-                done[0] = true;
-                timeout.removeCallbacks(fallback);
-                proceedAfterFcmReady();
+            String decoded = rawReferrer.contains("%") ? URLDecoder.decode(rawReferrer, "UTF-8") : rawReferrer;
+            Uri dummyUri = Uri.parse("https://chat.digiroys.app/?" + decoded);
+            String invite = dummyUri.getQueryParameter("invite");
+            if (invite != null) {
+                invite = invite.trim().replaceAll("^@+", "");
+                if (!invite.isEmpty()) return invite;
             }
-        }
-    }
-
-    private void proceedAfterFcmReady() {
-        mWaitingForNotifPermOrFcm = false;
-        if (!isReferrerChecked()) {
-            fetchPlayInstallReferrerAndLaunch();
-        } else {
-            launchTwaOnce();
-        }
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        if (isIncomingShareIntent(intent)) {
-            setIntent(intent);
-            mTwaLaunched = false;
-            mWasShareIntent = true;
-            mIsProcessingShare = true;
-            String title = extractSharedTitle(intent);
-            String text = extractSharedTextOrUrl(intent);
-            List<StagedFile> files = captureSharedStreamsImmediately(intent);
-            stageShareAndLaunchAsync(files, title, text);
-        } else if (intent != null) {
-            if (intent.getData() != null) {
-                intent.setData(handleIncomingNotifTag(rewriteLegacyDomainUri(intent.getData())));
-            }
-            setIntent(intent);
-            mTwaLaunched = false;
-            mWasShareIntent = false;
-            mIsProcessingShare = false;
-            launchTwaOnce();
-        }
-    }
-
-    @Override
-    protected boolean shouldLaunchImmediately() {
-        if (mIsProcessingShare || mPendingMigrationRelaunch || mWaitingForNotifPermOrFcm) {
-            return false;
-        }
-        return isReferrerChecked();
-    }
-
-    @Override
-    protected TwaLauncher createTwaLauncher() {
-        return new TwaLauncher(
-                this,
-                null,
-                SESSION_ID_OFFSET + getTaskId(),
-                new SharedPreferencesTokenStore(this)) {
-            @Override
-            public void launch(
-                    final TrustedWebActivityIntentBuilder twaBuilder,
-                    final CustomTabsCallback customTabsCallback,
-                    final SplashScreenStrategy splashScreenStrategy,
-                    final Runnable completionCallback,
-                    final FallbackStrategy fallbackStrategy) {
-
-                final Handler mainHandler = new Handler(Looper.getMainLooper());
-                final boolean[] dalValidated = new boolean[]{false};
-                final boolean[] splashReady = new boolean[]{false};
-                final boolean[] proceedCalled = new boolean[]{false};
-                final Runnable[] savedOnReady = new Runnable[]{null};
-
-                final Runnable tryProceed = new Runnable() {
-                    @Override
-                    public void run() {
-                        if (proceedCalled[0]) {
-                            return;
-                        }
-                        if (dalValidated[0] && splashReady[0] && savedOnReady[0] != null) {
-                            proceedCalled[0] = true;
-                            savedOnReady[0].run();
-                        }
-                    }
-                };
-
-                final CustomTabsCallback wrappedCallback = new CustomTabsCallback() {
-                    @Override
-                    public void onRelationshipValidationResult(
-                            int relation,
-                            Uri requestedOrigin,
-                            boolean result,
-                            Bundle extras) {
-                        if (customTabsCallback != null) {
-                            customTabsCallback.onRelationshipValidationResult(
-                                    relation, requestedOrigin, result, extras);
-                        }
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                dalValidated[0] = true;
-                                tryProceed.run();
-                            }
-                        });
-                    }
-
-                    @Override
-                    public void onNavigationEvent(int navigationEvent, Bundle extras) {
-                        if (customTabsCallback != null) {
-                            customTabsCallback.onNavigationEvent(navigationEvent, extras);
-                        }
-                    }
-
-                    @Override
-                    public void extraCallback(String callbackName, Bundle args) {
-                        if (customTabsCallback != null) {
-                            customTabsCallback.extraCallback(callbackName, args);
-                        }
-                    }
-
-                    @Override
-                    public Bundle extraCallbackWithResult(String callbackName, Bundle args) {
-                        if (customTabsCallback != null) {
-                            return customTabsCallback.extraCallbackWithResult(callbackName, args);
-                        }
-                        return null;
-                    }
-
-                    @Override
-                    public void onMessageChannelReady(Bundle extras) {
-                        if (customTabsCallback != null) {
-                            customTabsCallback.onMessageChannelReady(extras);
-                        }
-                    }
-
-                    @Override
-                    public void onPostMessage(String message, Bundle extras) {
-                        if (customTabsCallback != null) {
-                            customTabsCallback.onPostMessage(message, extras);
-                        }
-                    }
-                };
-
-                final SplashScreenStrategy wrappedSplashStrategy =
-                        (splashScreenStrategy == null)
-                                ? null
-                                : new SplashScreenStrategy() {
-                                    @Override
-                                    public void onTwaLaunchInitiated(
-                                            String providerPackage,
-                                            TrustedWebActivityIntentBuilder builder) {
-                                        splashScreenStrategy.onTwaLaunchInitiated(
-                                                providerPackage, builder);
-                                    }
-
-                                    @Override
-                                    public void configureTwaBuilder(
-                                            TrustedWebActivityIntentBuilder builder,
-                                            CustomTabsSession session,
-                                            Runnable onReadyCallback) {
-                                        savedOnReady[0] = onReadyCallback;
-
-                                        boolean validationRequested = false;
-                                        if (session != null) {
-                                            try {
-                                                Uri originUri = Uri.parse(TWA_ORIGIN);
-                                                validationRequested = session.validateRelationship(
-                                                        CustomTabsService.RELATION_HANDLE_ALL_URLS,
-                                                        originUri,
-                                                        null);
-                                                session.mayLaunchUrl(builder.getUri(), null, null);
-                                            } catch (Exception ignored) {
-                                                validationRequested = false;
-                                            }
-                                        }
-
-                                        if (!validationRequested) {
-                                            dalValidated[0] = true;
-                                        } else {
-                                            // Safety fallback: never block startup for more than 650ms (e.g. offline)
-                                            mainHandler.postDelayed(new Runnable() {
-                                                @Override
-                                                public void run() {
-                                                    dalValidated[0] = true;
-                                                    tryProceed.run();
-                                                }
-                                            }, 650);
-                                        }
-
-                                        splashScreenStrategy.configureTwaBuilder(
-                                                builder,
-                                                session,
-                                                new Runnable() {
-                                                    @Override
-                                                    public void run() {
-                                                        mainHandler.post(new Runnable() {
-                                                            @Override
-                                                            public void run() {
-                                                                splashReady[0] = true;
-                                                                tryProceed.run();
-                                                            }
-                                                        });
-                                                    }
-                                                });
-                                    }
-                                };
-
-                super.launch(
-                        twaBuilder,
-                        wrappedCallback,
-                        wrappedSplashStrategy,
-                        completionCallback,
-                        fallbackStrategy);
-            }
-        };
+        } catch (Exception ignored) {}
+        return null;
     }
 
     private boolean isIncomingShareIntent(Intent intent) {
-        if (intent == null) {
-            return false;
-        }
+        if (intent == null || intent.getAction() == null) return false;
         String action = intent.getAction();
         return Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
     }
@@ -494,13 +1028,9 @@ public class LauncherActivity
         if (intent == null) return null;
         try {
             CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
-            if (cs != null && cs.length() > 0) {
-                return cs.toString().trim();
-            }
+            if (cs != null && cs.length() > 0) return cs.toString().trim();
             cs = intent.getCharSequenceExtra(Intent.EXTRA_TITLE);
-            if (cs != null && cs.length() > 0) {
-                return cs.toString().trim();
-            }
+            if (cs != null && cs.length() > 0) return cs.toString().trim();
         } catch (Exception ignored) {}
         return null;
     }
@@ -508,320 +1038,156 @@ public class LauncherActivity
     private String extractSharedTextOrUrl(Intent intent) {
         if (intent == null) return null;
         try {
-            // 1. Extra Text (as CharSequence to avoid ClassCastException with SpannableString from Chrome)
             CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-            if (cs != null && cs.length() > 0) {
-                String s = cs.toString().trim();
-                if (!s.isEmpty()) return s;
-            }
-
-            // 2. HTML Text
-            String html = intent.getStringExtra(Intent.EXTRA_HTML_TEXT);
-            if (html != null && !html.trim().isEmpty()) {
-                return html.trim();
-            }
-
-            // 3. Intent Data URL (e.g. "Partager le lien" in browsers sets intent.setData(uri))
-            Uri dataUri = intent.getData();
-            if (dataUri != null) {
-                String dataStr = dataUri.toString().trim();
-                if (!dataStr.isEmpty()) return dataStr;
-            }
-
-            // 4. ClipData Items (text or web URIs)
-            ClipData clipData = intent.getClipData();
-            if (clipData != null) {
-                for (int i = 0; i < clipData.getItemCount(); i++) {
-                    ClipData.Item item = clipData.getItemAt(i);
-                    if (item != null) {
-                        CharSequence itemText = item.getText();
-                        if (itemText != null && itemText.length() > 0) {
-                            String s = itemText.toString().trim();
-                            if (!s.isEmpty()) return s;
-                        }
-                        Uri itemUri = item.getUri();
-                        if (itemUri != null) {
-                            String scheme = itemUri.getScheme();
-                            if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
-                                return itemUri.toString().trim();
-                            }
-                        }
-                    }
-                }
-            }
+            if (cs != null && cs.length() > 0) return cs.toString().trim();
         } catch (Exception ignored) {}
         return null;
-    }
-
-    private boolean isFileOrContentUri(Uri uri) {
-        if (uri == null) return false;
-        String scheme = uri.getScheme();
-        return "content".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme);
     }
 
     private List<StagedFile> captureSharedStreamsImmediately(Intent intent) {
         List<StagedFile> result = new ArrayList<>();
-        if (intent == null) {
-            return result;
-        }
+        if (intent == null) return result;
 
         List<Uri> uris = new ArrayList<>();
-        String action = intent.getAction();
         try {
-            if (Intent.ACTION_SEND.equals(action)) {
-                Uri singleUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-                if (singleUri != null && isFileOrContentUri(singleUri)) {
-                    uris.add(singleUri);
-                }
-            } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-                ArrayList<Uri> multiUris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-                if (multiUris != null) {
-                    for (Uri u : multiUris) {
-                        if (u != null && isFileOrContentUri(u) && !uris.contains(u)) {
-                            uris.add(u);
-                        }
-                    }
-                }
+            if (Intent.ACTION_SEND.equals(intent.getAction())) {
+                Uri single = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (single != null) uris.add(single);
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+                ArrayList<Uri> multi = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (multi != null) uris.addAll(multi);
             }
-
-            ClipData clipData = intent.getClipData();
-            if (clipData != null) {
-                for (int i = 0; i < clipData.getItemCount(); i++) {
-                    ClipData.Item item = clipData.getItemAt(i);
-                    if (item != null && item.getUri() != null) {
-                        Uri u = item.getUri();
-                        if (isFileOrContentUri(u) && !uris.contains(u)) {
-                            uris.add(u);
-                        }
-                    }
+            if (uris.isEmpty() && intent.getClipData() != null) {
+                ClipData clip = intent.getClipData();
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null) uris.add(u);
                 }
             }
         } catch (Exception ignored) {}
 
-        ContentResolver resolver = getContentResolver();
-        String fallbackIntentMime = intent.getType();
-        int maxFiles = Math.min(uris.size(), 5);
+        ContentResolver cr = getContentResolver();
+        File stageDir = new File(getCacheDir(), "incoming_shares");
+        if (!stageDir.exists()) stageDir.mkdirs();
 
-        for (int i = 0; i < maxFiles; i++) {
-            Uri uri = uris.get(i);
-            if (uri == null) continue;
+        int idx = 0;
+        for (Uri u : uris) {
+            if (u == null) continue;
+            InputStream in = null;
+            FileOutputStream fos = null;
             try {
-                String mimeType = resolver.getType(uri);
-                if (mimeType == null || mimeType.trim().isEmpty() || mimeType.endsWith("/*")) {
-                    mimeType = (fallbackIntentMime != null && !fallbackIntentMime.endsWith("/*"))
-                            ? fallbackIntentMime
-                            : "image/jpeg";
+                String mime = cr.getType(u);
+                if (mime == null || mime.isEmpty()) {
+                    mime = intent.getType() != null ? intent.getType() : "application/octet-stream";
+                }
+                String displayName = queryDisplayName(cr, u);
+                if (displayName == null || displayName.isEmpty()) {
+                    String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                    displayName = "share_" + System.currentTimeMillis() + "_" + idx + (ext != null ? "." + ext : "");
                 }
 
-                String displayName = queryDisplayName(resolver, uri);
-                String ext = resolveSafeExtension(displayName, mimeType);
-                if (displayName == null || displayName.trim().isEmpty()) {
-                    displayName = "partage_" + (i + 1) + ext;
-                } else if (!displayName.contains(".")) {
-                    displayName = displayName + ext;
+                File tmp = new File(stageDir, "st_" + System.currentTimeMillis() + "_" + idx);
+                in = cr.openInputStream(u);
+                if (in == null) continue;
+                fos = new FileOutputStream(tmp);
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    fos.write(buf, 0, n);
                 }
-
-                File tempFile = new File(
-                        getCacheDir(),
-                        "digicom_share_" + System.currentTimeMillis() + "_" + i + ext
-                );
-
-                InputStream in = resolver.openInputStream(uri);
-                if (in != null) {
-                    FileOutputStream out = new FileOutputStream(tempFile);
-                    byte[] buffer = new byte[16384];
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, read);
-                    }
-                    out.flush();
-                    out.close();
-                    in.close();
-
-                    if (tempFile.exists() && tempFile.length() > 0) {
-                        result.add(new StagedFile(tempFile, displayName, mimeType));
-                    } else {
-                        tempFile.delete();
-                    }
-                }
-            } catch (Exception ignored) {}
+                fos.flush();
+                result.add(new StagedFile(tmp, displayName, mime));
+                idx++;
+            } catch (Exception ignored) {
+            } finally {
+                try { if (in != null) in.close(); } catch (Exception ignored) {}
+                try { if (fos != null) fos.close(); } catch (Exception ignored) {}
+            }
         }
-
         return result;
     }
 
-    private String queryDisplayName(ContentResolver resolver, Uri uri) {
-        Cursor cursor = null;
+    private String queryDisplayName(ContentResolver cr, Uri uri) {
+        Cursor c = null;
         try {
-            cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
-            if (cursor != null && cursor.moveToFirst()) {
-                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (idx >= 0) {
-                    String name = cursor.getString(idx);
-                    if (name != null && !name.trim().isEmpty()) {
-                        return name.trim();
-                    }
-                }
+            c = cr.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return c.getString(idx);
             }
         } catch (Exception ignored) {
         } finally {
-            if (cursor != null) {
-                try { cursor.close(); } catch (Exception ignored) {}
-            }
-        }
-        String lastSeg = uri.getLastPathSegment();
-        if (lastSeg != null && lastSeg.contains(".")) {
-            return lastSeg;
+            if (c != null) c.close();
         }
         return null;
     }
 
-    private String resolveSafeExtension(String displayName, String mimeType) {
-        if (displayName != null) {
-            int dot = displayName.lastIndexOf('.');
-            if (dot >= 0 && dot < displayName.length() - 1) {
-                String ext = displayName.substring(dot).toLowerCase();
-                if (ext.length() <= 6) {
-                    return ext;
-                }
-            }
-        }
-        if (mimeType != null) {
-            String m = mimeType.toLowerCase();
-            if (m.contains("jpeg") || m.contains("jpg")) return ".jpg";
-            if (m.contains("png")) return ".png";
-            if (m.contains("webp")) return ".webp";
-            if (m.contains("gif")) return ".gif";
-            if (m.contains("pdf")) return ".pdf";
-            if (m.contains("mp4")) return ".mp4";
-            if (m.contains("webm")) return ".webm";
-            if (m.contains("quicktime") || m.contains("mov")) return ".mov";
-            if (m.contains("mpeg") || m.contains("mp3")) return ".mp3";
-            if (m.contains("ogg") || m.contains("opus")) return ".ogg";
-            if (m.contains("m4a") || m.contains("aac")) return ".m4a";
-            if (m.contains("wav")) return ".wav";
-            String guessed = MimeTypeMap.getSingleton().getExtensionFromMimeType(m);
-            if (guessed != null && !guessed.isEmpty()) {
-                return "." + guessed.toLowerCase();
-            }
-        }
-        return ".jpg";
-    }
-
-    private void stageShareAndLaunchAsync(
-            final List<StagedFile> files,
-            final String title,
-            final String text
-    ) {
-        final Handler mainHandler = new Handler(Looper.getMainLooper());
-        final Runnable safetyLaunch = new Runnable() {
-            @Override
-            public void run() {
-                mIsProcessingShare = false;
-                launchTwaOnce();
-            }
-        };
-        mainHandler.postDelayed(safetyLaunch, 12000);
-
+    private void stageShareAndLoadAsync(final List<StagedFile> files, final String title, final String text) {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                String spResult = null;
+                String spToken = null;
                 HttpURLConnection conn = null;
                 try {
                     String boundary = "----DigiComNativeShare" + System.currentTimeMillis();
-                    URL url = new URL(STAGE_SHARE_ENDPOINT);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(10000);
-                    conn.setUseCaches(false);
+                    conn = (HttpURLConnection) new URL(STAGE_SHARE_ENDPOINT).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
                     conn.setDoOutput(true);
                     conn.setDoInput(true);
+                    conn.setUseCaches(false);
                     conn.setRequestMethod("POST");
                     conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
 
                     DataOutputStream out = new DataOutputStream(conn.getOutputStream());
-
-                    if (title != null && !title.trim().isEmpty()) {
-                        writeFormField(out, boundary, "title", title.trim());
-                    }
-                    if (text != null && !text.trim().isEmpty()) {
-                        String t = text.trim();
-                        writeFormField(out, boundary, "text", t);
-                        if (t.matches("(?s).*https?://\\S+.*")) {
-                            if (t.matches("(?s)^https?://\\S+$")) {
-                                writeFormField(out, boundary, "url", t);
-                            } else {
-                                java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(t);
-                                if (m.find()) {
-                                    writeFormField(out, boundary, "url", m.group());
-                                }
-                            }
-                        }
-                    }
-
+                    if (title != null && !title.isEmpty()) writeFormField(out, boundary, "title", title);
+                    if (text != null && !text.isEmpty()) writeFormField(out, boundary, "text", text);
                     if (files != null) {
                         for (StagedFile sf : files) {
-                            if (sf != null && sf.tempFile != null && sf.tempFile.exists()) {
-                                writeFileField(out, boundary, "media", sf);
-                            }
+                            writeFileField(out, boundary, "media", sf);
                         }
                     }
-
                     out.writeBytes("--" + boundary + "--\r\n");
                     out.flush();
                     out.close();
 
-                    int status = conn.getResponseCode();
-                    if (status >= 200 && status < 300) {
-                        InputStream respIn = conn.getInputStream();
+                    if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                        InputStream is = conn.getInputStream();
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                        byte[] buf = new byte[4096];
-                        int n;
-                        while ((n = respIn.read(buf)) != -1) {
-                            baos.write(buf, 0, n);
-                        }
-                        respIn.close();
-                        String bodyStr = new String(baos.toByteArray(), "UTF-8");
-                        JSONObject json = new JSONObject(bodyStr);
-                        if (json.has("sp")) {
-                            spResult = json.getString("sp");
-                        }
+                        byte[] b = new byte[4096];
+                        int r;
+                        while ((r = is.read(b)) != -1) baos.write(b, 0, r);
+                        is.close();
+                        JSONObject json = new JSONObject(baos.toString("UTF-8"));
+                        spToken = json.optString("sp", null);
                     }
                 } catch (Exception ignored) {
                 } finally {
-                    if (conn != null) {
-                        try { conn.disconnect(); } catch (Exception ignored) {}
-                    }
+                    if (conn != null) conn.disconnect();
                     if (files != null) {
                         for (StagedFile sf : files) {
-                            if (sf != null && sf.tempFile != null) {
-                                try { sf.tempFile.delete(); } catch (Exception ignored) {}
-                            }
+                            try { sf.tempFile.delete(); } catch (Exception ignored) {}
                         }
                     }
                 }
 
-                final String finalSp = spResult;
-                mainHandler.post(new Runnable() {
+                final String finalSp = spToken;
+                runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        mainHandler.removeCallbacks(safetyLaunch);
                         mStagedShareSp = finalSp;
-                        mIsProcessingShare = false;
                         getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                                 .edit()
                                 .putBoolean(KEY_REFERRER_CHECKED, true)
                                 .apply();
-                        launchTwaOnce();
+                        loadInitialUrl();
                     }
                 });
             }
         }).start();
     }
 
-    private void writeFormField(DataOutputStream out, String boundary, String name, String value)
-            throws Exception {
+    private void writeFormField(DataOutputStream out, String boundary, String name, String value) throws Exception {
         out.writeBytes("--" + boundary + "\r\n");
         out.writeBytes("Content-Disposition: form-data; name=\"" + name + "\"\r\n");
         out.writeBytes("Content-Type: text/plain; charset=UTF-8\r\n\r\n");
@@ -829,19 +1195,11 @@ public class LauncherActivity
         out.writeBytes("\r\n");
     }
 
-    private void writeFileField(DataOutputStream out, String boundary, String fieldName, StagedFile sf)
-            throws Exception {
+    private void writeFileField(DataOutputStream out, String boundary, String fieldName, StagedFile sf) throws Exception {
         String safeFileName = sf.displayName.replace("\"", "_");
         out.writeBytes("--" + boundary + "\r\n");
-        out.writeBytes(
-                "Content-Disposition: form-data; name=\""
-                        + fieldName
-                        + "\"; filename=\""
-                        + safeFileName
-                        + "\"\r\n"
-        );
+        out.writeBytes("Content-Disposition: form-data; name=\"" + fieldName + "\"; filename=\"" + safeFileName + "\"\r\n");
         out.writeBytes("Content-Type: " + sf.mimeType + "\r\n\r\n");
-
         FileInputStream fis = new FileInputStream(sf.tempFile);
         byte[] buffer = new byte[16384];
         int bytesRead;
@@ -850,147 +1208,5 @@ public class LauncherActivity
         }
         fis.close();
         out.writeBytes("\r\n");
-    }
-
-    private boolean isReferrerChecked() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        return prefs.getBoolean(KEY_REFERRER_CHECKED, false);
-    }
-
-    private void fetchPlayInstallReferrerAndLaunch() {
-        final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        final Handler timeoutHandler = new Handler(Looper.getMainLooper());
-
-        // Safety fallback: never block startup for more than 700ms
-        final Runnable safetyLaunch = new Runnable() {
-            @Override
-            public void run() {
-                prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-                launchTwaOnce();
-            }
-        };
-        timeoutHandler.postDelayed(safetyLaunch, 700);
-
-        try {
-            final InstallReferrerClient referrerClient = InstallReferrerClient.newBuilder(this).build();
-            referrerClient.startConnection(new InstallReferrerStateListener() {
-                @Override
-                public void onInstallReferrerSetupFinished(int responseCode) {
-                    timeoutHandler.removeCallbacks(safetyLaunch);
-                    try {
-                        if (responseCode == InstallReferrerClient.InstallReferrerResponse.OK) {
-                            ReferrerDetails details = referrerClient.getInstallReferrer();
-                            if (details != null) {
-                                String rawReferrer = details.getInstallReferrer();
-                                String inviteUsername = extractInviteUsername(rawReferrer);
-                                SharedPreferences.Editor editor = prefs.edit();
-                                if (inviteUsername != null && !inviteUsername.isEmpty()) {
-                                    editor.putString(KEY_PENDING_INVITE, inviteUsername);
-                                }
-                                editor.putBoolean(KEY_REFERRER_CHECKED, true);
-                                editor.apply();
-                            } else {
-                                prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-                            }
-                        } else {
-                            prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-                        }
-                    } catch (Exception ignored) {
-                        prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-                    } finally {
-                        try {
-                            referrerClient.endConnection();
-                        } catch (Exception ignored) {}
-                        launchTwaOnce();
-                    }
-                }
-
-                @Override
-                public void onInstallReferrerServiceDisconnected() {
-                    timeoutHandler.removeCallbacks(safetyLaunch);
-                    prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-                    launchTwaOnce();
-                }
-            });
-        } catch (Exception e) {
-            timeoutHandler.removeCallbacks(safetyLaunch);
-            prefs.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply();
-            launchTwaOnce();
-        }
-    }
-
-    private synchronized void launchTwaOnce() {
-        if (mTwaLaunched || isFinishing()) {
-            return;
-        }
-        mTwaLaunched = true;
-        launchTwa();
-    }
-
-    private String extractInviteUsername(String rawReferrer) {
-        if (rawReferrer == null || rawReferrer.trim().isEmpty()) {
-            return null;
-        }
-        try {
-            String decoded = rawReferrer;
-            if (decoded.contains("%")) {
-                decoded = URLDecoder.decode(decoded, "UTF-8");
-            }
-            Uri dummyUri = Uri.parse("https://chat.digiroys.app/?" + decoded);
-            String invite = dummyUri.getQueryParameter("invite");
-            if (invite != null) {
-                invite = invite.trim().replaceAll("^@+", "");
-                if (!invite.isEmpty()) {
-                    return invite;
-                }
-            }
-        } catch (Exception ignored) {}
-        return null;
-    }
-
-    @Override
-    protected Uri getUrlForIntent(Intent intent) {
-        return rewriteLegacyDomainUri(super.getUrlForIntent(intent));
-    }
-
-    @Override
-    protected Uri getLaunchingUrl() {
-        Uri uri = rewriteLegacyDomainUri(super.getLaunchingUrl());
-        if (uri == null) {
-            uri = Uri.parse("https://chat.digiroys.app/");
-        }
-
-        Uri.Builder builder = uri.buildUpon();
-
-        // Mark that this launch originates from the native Android TWA package
-        if (uri.getQueryParameter("twa") == null) {
-            builder.appendQueryParameter("twa", "1");
-        }
-
-        if (mWasShareIntent) {
-            if (uri.getQueryParameter("shared") == null) {
-                builder.appendQueryParameter("shared", "1");
-            }
-            if (mStagedShareSp != null && !mStagedShareSp.isEmpty()) {
-                builder.appendQueryParameter("sp", mStagedShareSp);
-            }
-        }
-
-        // Inject Play Store Install Referrer invite username if present
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        String pendingInvite = prefs.getString(KEY_PENDING_INVITE, null);
-        if (pendingInvite != null && !pendingInvite.isEmpty()) {
-            if (uri.getQueryParameter("invite") == null) {
-                builder.appendQueryParameter("invite", pendingInvite);
-            }
-            prefs.edit().remove(KEY_PENDING_INVITE).apply();
-        }
-
-        String fcmToken = prefs.getString("fcm_token", null);
-        if (fcmToken != null && !fcmToken.isEmpty() && uri.getQueryParameter("fcm_token") == null) {
-            builder.appendQueryParameter("fcm_token", fcmToken);
-        }
-
-        return builder.build();
     }
 }
