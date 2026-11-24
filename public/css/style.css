@@ -5582,48 +5582,56 @@ input[type="search"] {
   }
 }
 
-/* In-App Toast Banner Container & Cards */
+/* In-App Toast Banner Container & Cards (Centered below header, never clipped) */
 .toast-container {
   position: fixed;
-  top: 20px;
-  right: 20px;
+  top: 62px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(92vw, 400px);
   z-index: 999999;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: stretch;
+  gap: 8px;
   pointer-events: none;
 }
 
 .toast-card {
   pointer-events: auto;
-  min-width: 300px;
-  max-width: 380px;
-  background: #111b21;
-  border-radius: 12px;
-  padding: 12px 16px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: rgba(17, 27, 33, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 14px;
+  padding: 11px 14px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  gap: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #e9edef;
-  animation: toastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: toastSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1);
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
 .toast-card.support {
-  background: #1f1115;
-  border: 1px solid rgba(244, 63, 94, 0.3);
+  background: rgba(31, 17, 21, 0.96);
+  border: 1px solid rgba(244, 63, 94, 0.35);
 }
 
 @keyframes toastSlideIn {
   from {
-    transform: translateX(100%);
+    transform: translateY(-14px) scale(0.97);
     opacity: 0;
   }
 
   to {
-    transform: translateX(0);
+    transform: translateY(0) scale(1);
     opacity: 1;
   }
 }
@@ -5679,8 +5687,9 @@ input[type="search"] {
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(24, 20, 60, 0.96));
   border: 1px solid rgba(129, 140, 248, 0.38);
   box-shadow: 0 16px 42px -6px rgba(0, 0, 0, 0.75), 0 0 24px rgba(99, 102, 241, 0.25);
-  min-width: 320px;
-  max-width: 480px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 16px;
   padding: 12px 14px;
   display: flex;
@@ -11984,7 +11993,7 @@ body.privacy-blur-active .msg-sender {
 /* Professional Wide In-App Toast (Top Center, Zero Emoji, Pure SVG) */
 .digi-toast-container {
   position: fixed;
-  top: 20px;
+  top: 62px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 999999999;

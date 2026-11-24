@@ -319,40 +319,40 @@ async function initTables() {
 
   try {
     await run(`ALTER TABLE messages ADD COLUMN deleted_scope TEXT DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE messages ADD COLUMN deleted_by TEXT DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE messages ADD COLUMN deleted_at DATETIME DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE messages ADD COLUMN is_read INTEGER DEFAULT 0`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE messages ADD COLUMN is_edited INTEGER DEFAULT 0`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE messages ADD COLUMN reactions TEXT DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN recovery_pin_hash TEXT DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN hide_push_content INTEGER DEFAULT 0`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN last_active_at DATETIME DEFAULT NULL`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN privacy_last_seen TEXT DEFAULT 'contacts'`);
-  } catch (e) {}
+  } catch (e) { }
   await run(`
     CREATE TABLE IF NOT EXISTS password_reset_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -400,7 +400,7 @@ async function initTables() {
       INSERT OR IGNORE INTO user_contacts (user_id, contact_id)
       SELECT DISTINCT receiver_id, sender_id FROM messages WHERE receiver_id IS NOT NULL AND sender_id != receiver_id
     `);
-  } catch (e) {}
+  } catch (e) { }
 
   // Salons (Confidential Group Workspaces) Tables
   await run(`
@@ -429,16 +429,16 @@ async function initTables() {
   `);
   try {
     await run(`ALTER TABLE salon_members ADD COLUMN is_blocked INTEGER DEFAULT 0`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE salon_members ADD COLUMN last_read_at DATETIME`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE salons ADD COLUMN pinned_message_id TEXT`);
-  } catch (e) {}
+  } catch (e) { }
   try {
     await run(`ALTER TABLE salons ADD COLUMN avatar_url TEXT`);
-  } catch (e) {}
+  } catch (e) { }
 
   await run(`
     CREATE TABLE IF NOT EXISTS polls (
@@ -476,7 +476,7 @@ async function initTables() {
   // Salon 6 Collaborative Modules Tables
   try {
     await run(`ALTER TABLE salons ADD COLUMN broadcast_only INTEGER DEFAULT 0`);
-  } catch (e) {}
+  } catch (e) { }
 
   await run(`
     CREATE TABLE IF NOT EXISTS salon_tasks (
@@ -495,7 +495,7 @@ async function initTables() {
   await run(`CREATE INDEX IF NOT EXISTS idx_salon_tasks ON salon_tasks(salon_id, status)`);
   try {
     await run(`ALTER TABLE salon_tasks ADD COLUMN last_reminder_date TEXT`);
-  } catch (e) {}
+  } catch (e) { }
 
   await run(`
     CREATE TABLE IF NOT EXISTS salon_threads (
@@ -1711,7 +1711,7 @@ async function getSalonMediaFiles(salonId) {
     } else if (typeof m.content === 'string') {
       try {
         parsed = JSON.parse(m.content);
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (parsed && (parsed.url || parsed.fileUrl)) {
@@ -1781,14 +1781,14 @@ async function getAdminMetrics() {
   const bannedCount = await get(`SELECT COUNT(*) as total FROM users WHERE is_banned = 1`);
   const salonCount = await get(`SELECT COUNT(*) as total FROM salons WHERE id NOT LIKE 'test_salon_%'`);
   const totalSalonsRaw = await get(`SELECT COUNT(*) as total FROM salons`);
-  
+
   const msgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE (deleted_scope IS NULL OR deleted_scope != 'all')`);
   const todayMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE (deleted_scope IS NULL OR deleted_scope != 'all') AND ${todayCondition}`);
-  
+
   const directMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE channel_type IN ('direct', 'private') AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
   const salonMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE channel_type = 'salon' AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
   const supportMsgCount = await get(`SELECT COUNT(*) as total FROM messages WHERE channel_type = 'support' AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
-  
+
   const sosTicketsCount = await get(`SELECT COUNT(DISTINCT CASE WHEN sender_id = 'admin' OR sender_id LIKE 'admin_%' THEN receiver_id ELSE sender_id END) as total FROM messages WHERE channel_type = 'support' AND (deleted_scope IS NULL OR deleted_scope != 'all')`);
 
   return {
@@ -1810,7 +1810,7 @@ async function nukeUser(userId) {
     SELECT content, context_data FROM messages 
     WHERE sender_id = ? OR receiver_id = ?
   `, [userId, userId]);
-  
+
   const filesToUnlink = [];
   msgs.forEach(m => {
     if (m.content && m.content.includes('/uploads/')) {
@@ -2122,7 +2122,7 @@ async function getDirectFiles(user1Id, user2Id) {
     } else if (typeof m.content === 'string') {
       try {
         parsed = JSON.parse(m.content);
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (parsed && (parsed.url || parsed.fileUrl)) {
@@ -2387,7 +2387,7 @@ async function startScheduledSalonMeeting(salonId, messageId, requestedUserId) {
   let plainContent = m.content;
   try {
     plainContent = decryptMessageContent(m.content);
-  } catch (e) {}
+  } catch (e) { }
 
   let data;
   try {
@@ -2428,7 +2428,7 @@ async function endSalonMeeting(salonId, endedBy, requestedUserId = null) {
     let plainContent = m.content;
     try {
       plainContent = decryptMessageContent(m.content);
-    } catch (e) {}
+    } catch (e) { }
     try {
       const data = JSON.parse(plainContent);
       if (data && (data.type === 'meeting' || data.type === 'scheduled_meeting') && data.status !== 'ended') {
@@ -2449,7 +2449,7 @@ async function endSalonMeeting(salonId, endedBy, requestedUserId = null) {
         await run(`UPDATE messages SET content = ? WHERE id = ?`, [encContent, m.id]);
         return { messageId: m.id, updatedData: data };
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   return null;
 }
@@ -2465,7 +2465,7 @@ async function checkUpcomingScheduledMeetings() {
     let plainContent = m.content;
     try {
       plainContent = decryptMessageContent(m.content);
-    } catch (e) {}
+    } catch (e) { }
 
     try {
       const data = JSON.parse(plainContent);
@@ -2502,7 +2502,7 @@ async function checkUpcomingScheduledMeetings() {
           });
         }
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   return reminders;
