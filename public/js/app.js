@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1541';
+const DIGICOM_ASSET_VERSION = '1542';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -5111,6 +5111,9 @@ function setupEventListeners() {
 
         hideModals();
         initAppInterface();
+        if (data.backupKey) {
+          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username);
+        }
       } catch (err) {
         if (errBox) {
           errBox.textContent = err.message;
@@ -5159,6 +5162,9 @@ function setupEventListeners() {
 
         hideModals();
         initAppInterface();
+        if (data.backupKey) {
+          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username);
+        }
         if (typeof checkAndProcessPendingInvite === 'function') {
           checkAndProcessPendingInvite();
         }
@@ -5193,23 +5199,126 @@ function setupEventListeners() {
   }
 
   // ==========================================
-  // Password Recovery (Forgot Password Flow)
+  // Sovereign Backup Key Modal Helper + Password Recovery (Option 1 + Option 3)
   // ==========================================
+  let currentDisplayedBackupKey = '';
+  let currentBackupKeyUsername = '';
+  let onBackupKeyModalClosed = null;
+
+  function showBackupKeyModal(backupKey, username, onCloseCallback = null) {
+    if (!backupKey) {
+      if (typeof onCloseCallback === 'function') onCloseCallback();
+      return;
+    }
+    currentDisplayedBackupKey = backupKey;
+    currentBackupKeyUsername = username || (state.user && state.user.username) || 'membre';
+    onBackupKeyModalClosed = onCloseCallback;
+
+    const valEl = document.getElementById('backup-key-value');
+    if (valEl) valEl.textContent = backupKey;
+    const copyBtn = document.getElementById('btn-copy-backup-key');
+    if (copyBtn) copyBtn.textContent = '📋 Copier la clé';
+    showModal('backup-key-modal');
+  }
+  window.showBackupKeyModal = showBackupKeyModal;
+
+  const btnCopyBackupKey = document.getElementById('btn-copy-backup-key');
+  if (btnCopyBackupKey) {
+    btnCopyBackupKey.addEventListener('click', async () => {
+      if (!currentDisplayedBackupKey) return;
+      try {
+        await navigator.clipboard.writeText(currentDisplayedBackupKey);
+        btnCopyBackupKey.textContent = '✓ Clé copiée !';
+        if (typeof window.showToast === 'function') {
+          window.showToast('Clé de secours copiée dans le presse-papiers', 'success');
+        }
+      } catch (e) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Sélectionnez la clé pour la copier : ' + currentDisplayedBackupKey, 'info');
+        }
+      }
+    });
+  }
+
+  const btnDownloadBackupKey = document.getElementById('btn-download-backup-key');
+  if (btnDownloadBackupKey) {
+    btnDownloadBackupKey.addEventListener('click', () => {
+      if (!currentDisplayedBackupKey) return;
+      const content = [
+        '============================================',
+        '  DIGICOM — CLÉ DE SECOURS PERSONNELLE',
+        '============================================',
+        `Compte : @${currentBackupKeyUsername}`,
+        `Clé de secours : ${currentDisplayedBackupKey}`,
+        `Date : ${new Date().toLocaleString('fr-FR')}`,
+        '',
+        'Conservez ce fichier en lieu sûr.',
+        'Cette clé vous permet de réinitialiser votre mot de passe',
+        'même si vous oubliez votre code PIN.',
+        '============================================'
+      ].join('\n');
+
+      if (window.DigiComAndroid && typeof window.DigiComAndroid.shareText === 'function') {
+        window.DigiComAndroid.shareText(content, 'Clé de secours DigiCom');
+        return;
+      }
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `digicom-cle-secours-${currentBackupKeyUsername}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    });
+  }
+
+  const btnConfirmBackupKey = document.getElementById('btn-confirm-backup-key');
+  if (btnConfirmBackupKey) {
+    btnConfirmBackupKey.addEventListener('click', () => {
+      hideModal('backup-key-modal');
+      const cb = onBackupKeyModalClosed;
+      onBackupKeyModalClosed = null;
+      if (typeof cb === 'function') cb();
+    });
+  }
+
   const linkForgot = document.getElementById('link-forgot-password');
   const btnForgotBack = document.getElementById('btn-forgot-back-login');
   const btnCloseForgot = document.getElementById('btn-close-forgot-modal');
   let forgotTargetUsername = '';
+  let forgotHasSelfRecovery = false;
+  let forgotContactsCount = 0;
 
   function resetForgotModal() {
     forgotTargetUsername = '';
+    forgotHasSelfRecovery = false;
+    forgotContactsCount = 0;
     const step1 = document.getElementById('forgot-step-1');
     const step2a = document.getElementById('forgot-step-2a');
     const step2b = document.getElementById('forgot-step-2b');
     const errBox = document.getElementById('forgot-error');
     const successBox = document.getElementById('forgot-success');
+    const formPin = document.getElementById('form-forgot-pin');
+    const formTemp = document.getElementById('form-forgot-temp-code');
+    const btnSendReq = document.getElementById('btn-forgot-send-request');
+    const noContactsWarn = document.getElementById('forgot-no-contacts-warning');
+    const reqAction = document.getElementById('forgot-req-action');
+    const back2aWrap = document.getElementById('forgot-back-step2a-wrap');
+
     if (step1) step1.style.display = 'block';
     if (step2a) step2a.style.display = 'none';
     if (step2b) step2b.style.display = 'none';
+    if (formPin) formPin.style.display = 'block';
+    if (formTemp) formTemp.style.display = 'block';
+    if (noContactsWarn) noContactsWarn.style.display = 'none';
+    if (reqAction) reqAction.style.display = 'block';
+    if (back2aWrap) back2aWrap.style.display = 'none';
+    if (btnSendReq) {
+      btnSendReq.disabled = false;
+      btnSendReq.textContent = 'Envoyer le code à mon contact';
+    }
     if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
     if (successBox) { successBox.style.display = 'none'; successBox.textContent = ''; }
     const uIn = document.getElementById('forgot-username');
@@ -5218,12 +5327,35 @@ function setupEventListeners() {
     if (pIn) pIn.value = '';
     const passIn = document.getElementById('forgot-new-password');
     if (passIn) passIn.value = '';
+    const cIn = document.getElementById('forgot-trusted-contact');
+    if (cIn) cIn.value = '';
     const tCode = document.getElementById('forgot-temp-code');
     if (tCode) tCode.value = '';
     const tPass = document.getElementById('forgot-temp-new-password');
     if (tPass) tPass.value = '';
     const tPin = document.getElementById('forgot-temp-new-pin');
     if (tPin) tPin.value = '';
+  }
+
+  function showForgotStep2B() {
+    const step2a = document.getElementById('forgot-step-2a');
+    const step2b = document.getElementById('forgot-step-2b');
+    const noContactsWarn = document.getElementById('forgot-no-contacts-warning');
+    const reqAction = document.getElementById('forgot-req-action');
+    const back2aWrap = document.getElementById('forgot-back-step2a-wrap');
+    const errBox = document.getElementById('forgot-error');
+    if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+    if (step2a) step2a.style.display = 'none';
+    if (step2b) step2b.style.display = 'block';
+    if (noContactsWarn) {
+      noContactsWarn.style.display = forgotContactsCount === 0 ? 'block' : 'none';
+    }
+    if (reqAction) {
+      reqAction.style.display = forgotContactsCount === 0 ? 'none' : 'block';
+    }
+    if (back2aWrap) {
+      back2aWrap.style.display = forgotHasSelfRecovery ? 'block' : 'none';
+    }
   }
 
   if (linkForgot) {
@@ -5272,14 +5404,15 @@ function setupEventListeners() {
         if (!res.ok) throw new Error(data.error || 'Erreur lors de la vérification');
 
         forgotTargetUsername = data.username;
+        forgotHasSelfRecovery = Boolean(data.hasRecoveryPin || data.hasBackupKey);
+        forgotContactsCount = Number(data.contactsCount || 0);
         document.getElementById('forgot-step-1').style.display = 'none';
 
-        if (data.hasRecoveryPin) {
+        if (forgotHasSelfRecovery) {
           document.getElementById('forgot-step-2a').style.display = 'block';
           document.getElementById('forgot-step-2b').style.display = 'none';
         } else {
-          document.getElementById('forgot-step-2a').style.display = 'none';
-          document.getElementById('forgot-step-2b').style.display = 'block';
+          showForgotStep2B();
         }
       } catch (err) {
         errBox.textContent = err.message;
@@ -5288,7 +5421,7 @@ function setupEventListeners() {
     });
   }
 
-  // Step 2A: Reset with PIN
+  // Step 2A: Reset with PIN or Backup Key
   const formForgotPin = document.getElementById('form-forgot-pin');
   if (formForgotPin) {
     formForgotPin.addEventListener('submit', async (e) => {
@@ -5300,6 +5433,12 @@ function setupEventListeners() {
       errBox.style.display = 'none';
       successBox.style.display = 'none';
 
+      if (!newPassword || newPassword.length < 8) {
+        errBox.textContent = 'Le nouveau mot de passe doit contenir au moins 8 caractères.';
+        errBox.style.display = 'block';
+        return;
+      }
+
       try {
         const res = await fetch('/api/auth/reset-with-pin', {
           method: 'POST',
@@ -5307,19 +5446,20 @@ function setupEventListeners() {
           body: JSON.stringify({ username: forgotTargetUsername, pin, newPassword })
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Code PIN ou mot de passe invalide');
+        if (!res.ok) throw new Error(data.error || 'Code PIN ou Clé de secours invalide');
 
         successBox.textContent = data.message;
         successBox.style.display = 'block';
         formForgotPin.style.display = 'none';
 
         setTimeout(() => {
+          const uname = forgotTargetUsername;
           resetForgotModal();
           hideModals();
           const loginUser = document.getElementById('login-username');
-          if (loginUser) loginUser.value = forgotTargetUsername;
+          if (loginUser) loginUser.value = uname;
           showModal('login-modal');
-        }, 1800);
+        }, 1600);
       } catch (err) {
         errBox.textContent = err.message;
         errBox.style.display = 'block';
@@ -5327,37 +5467,64 @@ function setupEventListeners() {
     });
   }
 
-  // Switch from 2A to 2B
+  // Switch between 2A and 2B
   const btnSwitchTemp = document.getElementById('btn-forgot-switch-temp');
   if (btnSwitchTemp) {
     btnSwitchTemp.addEventListener('click', () => {
-      document.getElementById('forgot-step-2a').style.display = 'none';
-      document.getElementById('forgot-step-2b').style.display = 'block';
+      showForgotStep2B();
+    });
+  }
+  const btnBackStep2a = document.getElementById('btn-forgot-back-step2a');
+  if (btnBackStep2a) {
+    btnBackStep2a.addEventListener('click', () => {
+      const errBox = document.getElementById('forgot-error');
+      if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+      document.getElementById('forgot-step-2b').style.display = 'none';
+      document.getElementById('forgot-step-2a').style.display = 'block';
     });
   }
 
-  // Step 2B: Request Temp Code from Admin
+  // Step 2B: Send 6-digit Unlock Code to Trusted Contact on DigiCom
   const btnSendRequest = document.getElementById('btn-forgot-send-request');
   if (btnSendRequest) {
     btnSendRequest.addEventListener('click', async () => {
       const errBox = document.getElementById('forgot-error');
       const successBox = document.getElementById('forgot-success');
+      const contactInput = document.getElementById('forgot-trusted-contact');
+      const contactUsername = contactInput ? contactInput.value.trim().replace(/^@+/, '') : '';
       errBox.style.display = 'none';
       successBox.style.display = 'none';
 
+      if (!contactUsername) {
+        errBox.textContent = 'Veuillez saisir le @pseudo d\'un ami avec qui vous êtes déjà en contact sur DigiCom.';
+        errBox.style.display = 'block';
+        return;
+      }
+
       try {
-        const res = await fetch('/api/auth/request-temp-code', {
+        btnSendRequest.disabled = true;
+        btnSendRequest.textContent = 'Envoi en cours...';
+        const res = await fetch('/api/auth/request-trusted-code', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: forgotTargetUsername })
+          body: JSON.stringify({ username: forgotTargetUsername, contactUsername })
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Erreur lors de l\'envoi de la demande');
+        if (!res.ok) {
+          btnSendRequest.disabled = false;
+          btnSendRequest.textContent = 'Envoyer le code à mon contact';
+          throw new Error(data.error || 'Erreur lors de l\'envoi du code');
+        }
 
         successBox.textContent = data.message;
         successBox.style.display = 'block';
-        btnSendRequest.textContent = 'Demande transmise ✓';
-        btnSendRequest.disabled = true;
+        btnSendRequest.textContent = 'Code envoyé à @' + contactUsername + ' ✓';
+        setTimeout(() => {
+          if (btnSendRequest) {
+            btnSendRequest.disabled = false;
+            btnSendRequest.textContent = 'Renvoyer un code';
+          }
+        }, 20000);
       } catch (err) {
         errBox.textContent = err.message;
         errBox.style.display = 'block';
@@ -5365,7 +5532,7 @@ function setupEventListeners() {
     });
   }
 
-  // Step 2B: Reset with Temp Code
+  // Step 2B: Reset with 6-digit Trusted Contact Code
   const formForgotTempCode = document.getElementById('form-forgot-temp-code');
   if (formForgotTempCode) {
     formForgotTempCode.addEventListener('submit', async (e) => {
@@ -5378,6 +5545,17 @@ function setupEventListeners() {
       errBox.style.display = 'none';
       successBox.style.display = 'none';
 
+      if (!newPassword || newPassword.length < 8) {
+        errBox.textContent = 'Le nouveau mot de passe doit contenir au moins 8 caractères.';
+        errBox.style.display = 'block';
+        return;
+      }
+      if (!/^[0-9]{4,8}$/.test(newPin)) {
+        errBox.textContent = 'Le nouveau code PIN doit comporter entre 4 et 8 chiffres.';
+        errBox.style.display = 'block';
+        return;
+      }
+
       try {
         const res = await fetch('/api/auth/reset-with-temp-code', {
           method: 'POST',
@@ -5387,17 +5565,25 @@ function setupEventListeners() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Code invalide ou expiré');
 
-        successBox.textContent = data.message;
-        successBox.style.display = 'block';
-        formForgotTempCode.style.display = 'none';
+        const uname = forgotTargetUsername;
+        const newBackupKey = data.backupKey;
+        resetForgotModal();
+        hideModals();
 
-        setTimeout(() => {
-          resetForgotModal();
-          hideModals();
+        const goToLogin = () => {
           const loginUser = document.getElementById('login-username');
-          if (loginUser) loginUser.value = forgotTargetUsername;
+          if (loginUser) loginUser.value = uname;
           showModal('login-modal');
-        }, 1800);
+          if (typeof window.showToast === 'function') {
+            window.showToast('Compte débloqué avec succès ! Connectez-vous.', 'success');
+          }
+        };
+
+        if (newBackupKey) {
+          showBackupKeyModal(newBackupKey, uname, goToLogin);
+        } else {
+          goToLogin();
+        }
       } catch (err) {
         errBox.textContent = err.message;
         errBox.style.display = 'block';
@@ -5623,18 +5809,19 @@ function setupEventListeners() {
         if (state.user) {
           state.user.hasRecoveryPin = true;
           state.user.has_recovery_pin = 1;
+          state.user.hasBackupKey = true;
           localStorage.setItem('digicom_user', JSON.stringify(state.user));
         }
 
         const banner = document.getElementById('pin-security-banner');
         if (banner) banner.style.display = 'none';
 
-        successBox.textContent = data.message;
-        successBox.style.display = 'block';
-
-        setTimeout(() => {
-          hideModal('set-pin-modal');
-        }, 1500);
+        hideModal('set-pin-modal');
+        if (data.backupKey) {
+          showBackupKeyModal(data.backupKey, state.user ? state.user.username : '');
+        } else if (typeof window.showToast === 'function') {
+          window.showToast(data.message || 'Code PIN enregistré avec succès !', 'success');
+        }
       } catch (err) {
         errBox.textContent = err.message;
         errBox.style.display = 'block';
@@ -5706,6 +5893,14 @@ function setupEventListeners() {
         return;
       }
 
+      if (!recoveryPin || !/^[0-9]{4,8}$/.test(recoveryPin)) {
+        if (errBox) {
+          errBox.textContent = 'Veuillez définir un Code PIN de secours obligatoire (4 à 8 chiffres).';
+          errBox.style.display = 'block';
+        }
+        return;
+      }
+
       const pendingInvite = localStorage.getItem('digicom_pending_invite') || new URLSearchParams(window.location.search).get('invite');
 
       try {
@@ -5749,6 +5944,9 @@ function setupEventListeners() {
 
         hideModals();
         initAppInterface();
+        if (data.backupKey) {
+          showBackupKeyModal(data.backupKey, data.user ? data.user.username : username);
+        }
       } catch (err) {
         if (errBox) {
           const isNetworkError = err && (err.message === 'Failed to fetch' || err.name === 'TypeError');
@@ -13940,6 +14138,7 @@ function createMessageRowElement(msg, isSos = false) {
   // Global backdrop click to close any modal or drawer
   document.addEventListener('click', (e) => {
     if (e.target && (e.target.classList.contains('modal-backdrop') || e.target.classList.contains('drawer-backdrop'))) {
+      if (e.target.id === 'backup-key-modal') return;
       e.target.style.display = 'none';
     }
   });

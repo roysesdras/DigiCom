@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(50) NOT NULL DEFAULT 'family',
     is_banned SMALLINT DEFAULT 0,
     recovery_pin_hash TEXT DEFAULT NULL,
+    backup_key_hash TEXT DEFAULT NULL,
     hide_push_content SMALLINT DEFAULT 0,
     avatar_url TEXT DEFAULT NULL,
     last_active_at TIMESTAMPTZ DEFAULT NULL,

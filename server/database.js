@@ -177,6 +177,9 @@ if (pgUrl) {
       console.error('[-] Unexpected error on idle PostgreSQL client:', err.message);
     });
     console.log('[+] Connected to Enterprise PostgreSQL Database Pool.');
+    pgPool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_key_hash TEXT DEFAULT NULL`).catch((e) => {
+      console.warn('[-] Could not ensure backup_key_hash column on PostgreSQL:', e.message);
+    });
   } catch (err) {
     console.warn('[-] Could not initialize PostgreSQL pool, falling back to SQLite:', err.message);
     pgPool = null;
@@ -340,6 +343,9 @@ async function initTables() {
   } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN recovery_pin_hash TEXT DEFAULT NULL`);
+  } catch (e) { }
+  try {
+    await run(`ALTER TABLE users ADD COLUMN backup_key_hash TEXT DEFAULT NULL`);
   } catch (e) { }
   try {
     await run(`ALTER TABLE users ADD COLUMN hide_push_content INTEGER DEFAULT 0`);
@@ -654,11 +660,11 @@ async function getUserByUsername(username) {
 }
 
 async function getUserById(id) {
-  return await get(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, COALESCE(hide_push_content, 0) as hide_push_content, last_active_at, COALESCE(privacy_last_seen, 'contacts') as privacy_last_seen, created_at FROM users WHERE id = ?`, [id]);
+  return await get(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, (backup_key_hash IS NOT NULL) as has_backup_key, COALESCE(hide_push_content, 0) as hide_push_content, last_active_at, COALESCE(privacy_last_seen, 'contacts') as privacy_last_seen, created_at FROM users WHERE id = ?`, [id]);
 }
 
 async function getAllUsers() {
-  return await all(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, COALESCE(hide_push_content, 0) as hide_push_content, last_active_at, COALESCE(privacy_last_seen, 'contacts') as privacy_last_seen, created_at FROM users ORDER BY created_at ASC`);
+  return await all(`SELECT id, username, display_name, avatar_url, role, COALESCE(is_banned, 0) as is_banned, (recovery_pin_hash IS NOT NULL) as has_recovery_pin, (backup_key_hash IS NOT NULL) as has_backup_key, COALESCE(hide_push_content, 0) as hide_push_content, last_active_at, COALESCE(privacy_last_seen, 'contacts') as privacy_last_seen, created_at FROM users ORDER BY created_at ASC`);
 }
 
 async function updateUserAvatar(id, avatarUrl) {
@@ -724,6 +730,30 @@ async function setUserPushPrivacy(userId, hidePushContent) {
 // Password Recovery & PIN Helpers
 async function setUserRecoveryPin(userId, pinHash) {
   return await run(`UPDATE users SET recovery_pin_hash = ? WHERE id = ?`, [pinHash, userId]);
+}
+
+async function setUserBackupKey(userId, backupKeyHash) {
+  return await run(`UPDATE users SET backup_key_hash = ? WHERE id = ?`, [backupKeyHash, userId]);
+}
+
+async function getUserContactsCount(userId) {
+  const row = await get(
+    `SELECT COUNT(*) AS cnt FROM user_contacts WHERE user_id = ? AND contact_id != ?`,
+    [userId, userId]
+  );
+  return row ? Number(row.cnt || 0) : 0;
+}
+
+async function createApprovedTrustedResetCode(userId, username, tempCodeHash, expiresAt) {
+  await run(
+    `UPDATE password_reset_requests SET status = 'cancelled' WHERE user_id = ? AND status IN ('pending', 'approved')`,
+    [userId]
+  );
+  return await run(
+    `INSERT INTO password_reset_requests (user_id, username, temp_code_hash, temp_code_display, expires_at, status)
+     VALUES (?, ?, ?, NULL, ?, 'approved')`,
+    [userId, username.toLowerCase().trim(), tempCodeHash, expiresAt]
+  );
 }
 
 async function updateUserPassword(userId, passwordHash) {
@@ -2292,6 +2322,9 @@ module.exports = {
   nukeUser,
   // Password Recovery exports
   setUserRecoveryPin,
+  setUserBackupKey,
+  getUserContactsCount,
+  createApprovedTrustedResetCode,
   updateUserPassword,
   createPasswordResetRequest,
   getPendingResetRequests,

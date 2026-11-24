@@ -1103,6 +1103,7 @@ app.post('/api/login', async (req, res) => {
         avatar_url: user.avatar_url,
         role: user.role,
         hasRecoveryPin: !!user.recovery_pin_hash,
+        hasBackupKey: !!user.backup_key_hash,
         inviteCode: generateUserInviteCode(user)
       },
       token
@@ -1111,6 +1112,26 @@ app.post('/api/login', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// Sovereign Backup Key Helpers (Option 1: Zero-Email Self-Recovery)
+const BACKUP_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function generateBackupKey() {
+  let part1 = '';
+  let part2 = '';
+  for (let i = 0; i < 4; i++) {
+    part1 += BACKUP_KEY_ALPHABET[crypto.randomInt(0, BACKUP_KEY_ALPHABET.length)];
+    part2 += BACKUP_KEY_ALPHABET[crypto.randomInt(0, BACKUP_KEY_ALPHABET.length)];
+  }
+  return `DIGI-${part1}-${part2}`;
+}
+
+function normalizeBackupKeyInput(raw) {
+  let clean = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length === 8) {
+    clean = 'DIGI' + clean;
+  }
+  return clean;
+}
 
 // 3b. Public Self Registration Endpoint (Rate Limited: 5 attempts per 10 minutes)
 app.post('/api/auth/register', async (req, res) => {
@@ -1121,6 +1142,10 @@ app.post('/api/auth/register', async (req, res) => {
     }
     if (password.length < 8) {
       return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' });
+    }
+    const cleanPin = String(recoveryPin || '').trim();
+    if (!/^[0-9]{4,8}$/.test(cleanPin)) {
+      return res.status(400).json({ error: 'Veuillez définir un Code PIN de secours obligatoire (4 à 8 chiffres).' });
     }
     const cleanUsername = username.toLowerCase().trim().replace(/^@+/, '').replace(/[^a-z0-9_.-]/g, '');
     if (cleanUsername.length < 3) {
@@ -1139,6 +1164,10 @@ app.post('/api/auth/register', async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
+    const pinHash = await bcrypt.hash(cleanPin, 10);
+    const plainBackupKey = generateBackupKey();
+    const backupKeyHash = await bcrypt.hash(normalizeBackupKeyInput(plainBackupKey), 10);
+
     const userId = 'usr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
     await db.createUser({
       id: userId,
@@ -1148,10 +1177,8 @@ app.post('/api/auth/register', async (req, res) => {
       role: 'family'
     });
 
-    if (recoveryPin && /^[0-9]{4,8}$/.test(String(recoveryPin).trim())) {
-      const pinHash = await bcrypt.hash(String(recoveryPin).trim(), 10);
-      await db.setUserRecoveryPin(userId, pinHash);
-    }
+    await db.setUserRecoveryPin(userId, pinHash);
+    await db.setUserBackupKey(userId, backupKeyHash);
 
     const newUser = await db.getUserById(userId);
 
@@ -1237,9 +1264,11 @@ app.post('/api/auth/register', async (req, res) => {
         avatarUrl: newUser.avatar_url,
         avatar_url: newUser.avatar_url,
         role: newUser.role,
-        hasRecoveryPin: !!(recoveryPin && /^[0-9]{4,8}$/.test(String(recoveryPin).trim())),
+        hasRecoveryPin: true,
+        hasBackupKey: true,
         inviteCode: generateUserInviteCode(newUser)
       },
+      backupKey: plainBackupKey,
       token
     });
   } catch (err) {
@@ -1248,13 +1277,13 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 // ==========================================
-// 3c. Password Recovery & PIN Endpoints
+// 3c. Password Recovery & PIN Endpoints (Option 1 + Option 3)
 // ==========================================
 
-// Check username status (does user exist, do they have a recovery PIN)
+// Check username status (does user exist, do they have PIN/Backup Key or Trusted Contacts)
 app.post('/api/auth/forgot-check', async (req, res) => {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
     if (isRateLimited(`forgot_chk_${clientIp}`, 15, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de requêtes. Veuillez patienter un moment.' });
     }
@@ -1262,23 +1291,26 @@ app.post('/api/auth/forgot-check', async (req, res) => {
     if (!username || typeof username !== 'string') {
       return res.status(400).json({ error: 'Identifiant requis.' });
     }
-    const cleanUsername = username.toLowerCase().trim().replace(/^@/, '');
+    const cleanUsername = username.toLowerCase().trim().replace(/^@+/, '');
     const user = await db.getUserByUsername(cleanUsername);
     if (!user) {
       return res.status(404).json({ error: 'Aucun compte trouvé avec cet identifiant.' });
     }
+    const contactsCount = await db.getUserContactsCount(user.id);
     res.json({
       success: true,
       username: user.username,
       displayName: user.display_name,
-      hasRecoveryPin: !!user.recovery_pin_hash
+      hasRecoveryPin: !!user.recovery_pin_hash,
+      hasBackupKey: !!user.backup_key_hash,
+      contactsCount
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Self-service reset using user's Recovery PIN
+// Self-service reset using user's Recovery PIN OR Sovereign Backup Key (DIGI-XXXX-XXXX)
 app.post('/api/auth/reset-with-pin', async (req, res) => {
   try {
     const clientIp = getClientIp(req);
@@ -1286,10 +1318,10 @@ app.post('/api/auth/reset-with-pin', async (req, res) => {
     if (!username || !pin || !newPassword) {
       return res.status(400).json({ error: 'Tous les champs sont obligatoires.' });
     }
-    const cleanUsername = username.toLowerCase().trim().replace(/^@/, '');
+    const cleanUsername = username.toLowerCase().trim().replace(/^@+/, '');
     if (isRateLimited(`reset_pin_ip_${clientIp}`, 8, 15 * 60 * 1000) ||
       isRateLimited(`reset_pin_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
-      return res.status(429).json({ error: 'Trop de tentatives de code PIN. Veuillez patienter 15 minutes.' });
+      return res.status(429).json({ error: 'Trop de tentatives. Veuillez patienter 15 minutes.' });
     }
     if (newPassword.length < 8) {
       return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
@@ -1298,60 +1330,125 @@ app.post('/api/auth/reset-with-pin', async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: 'Compte introuvable.' });
     }
-    if (!user.recovery_pin_hash) {
-      return res.status(400).json({ error: 'Ce compte n\'a pas encore de code PIN de secours configuré.' });
+    if (!user.recovery_pin_hash && !user.backup_key_hash) {
+      return res.status(400).json({ error: 'Ce compte n\'a pas encore de code PIN ni de clé de secours configurés. Utilisez un contact de confiance.' });
     }
-    const match = await bcrypt.compare(String(pin).trim(), user.recovery_pin_hash);
-    if (!match) {
-      return res.status(401).json({ error: 'Code PIN de secours incorrect.' });
+
+    const rawSecret = String(pin).trim();
+    let verifiedMethod = null;
+
+    if (user.recovery_pin_hash && /^[0-9]{4,8}$/.test(rawSecret)) {
+      const pinMatch = await bcrypt.compare(rawSecret, user.recovery_pin_hash);
+      if (pinMatch) verifiedMethod = 'PIN';
+    }
+
+    if (!verifiedMethod && user.backup_key_hash) {
+      const normalizedKey = normalizeBackupKeyInput(rawSecret);
+      if (normalizedKey.length >= 8) {
+        const keyMatch = await bcrypt.compare(normalizedKey, user.backup_key_hash);
+        if (keyMatch) verifiedMethod = 'BACKUP_KEY';
+      }
+    }
+
+    if (!verifiedMethod) {
+      return res.status(401).json({ error: 'Code PIN ou Clé de secours incorrect.' });
     }
 
     const newPasswordHash = await bcrypt.hash(newPassword, 10);
     await db.updateUserPassword(user.id, newPasswordHash);
-    console.log(`[+] Mot de passe réinitialisé via PIN pour: @${user.username}`);
-    res.json({ success: true, message: 'Mot de passe réinitialisé avec succès ! Vous pouvez maintenant vous connecter.' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Request an emergency assistance code from the Admin (for accounts without a PIN yet)
-app.post('/api/auth/request-temp-code', async (req, res) => {
-  try {
-    const clientIp = getClientIp(req);
-    if (isRateLimited(`req_temp_${clientIp}`, 5, 15 * 60 * 1000)) {
-      return res.status(429).json({ error: 'Trop de demandes. Veuillez patienter 15 minutes.' });
-    }
-    const { username } = req.body || {};
-    if (!username) return res.status(400).json({ error: 'Identifiant requis.' });
-    const cleanUsername = username.toLowerCase().trim().replace(/^@/, '');
-    const user = await db.getUserByUsername(cleanUsername);
-    if (!user) {
-      return res.status(404).json({ error: 'Compte introuvable.' });
-    }
-    await db.createPasswordResetRequest(user.id, user.username);
-    io.emit('admin_reset_request', { username: user.username });
+    console.log(`[+] Mot de passe réinitialisé via ${verifiedMethod} pour: @${user.username}`);
     res.json({
       success: true,
-      message: 'Demande transmise avec succès à l\'administrateur. Contactez-le pour obtenir votre code temporaire à 6 chiffres.'
+      message: 'Mot de passe réinitialisé avec succès ! Vous pouvez maintenant vous connecter.'
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Reset password with Admin's temporary 6-digit code
+// Option 3: Request a 6-digit unlock code delivered automatically to a Confirmed Trusted Contact on DigiCom
+app.post('/api/auth/request-trusted-code', async (req, res) => {
+  try {
+    const clientIp = getClientIp(req);
+    const { username, contactUsername } = req.body || {};
+    if (!username || !contactUsername) {
+      return res.status(400).json({ error: 'Veuillez renseigner votre identifiant et le @pseudo d\'un de vos contacts DigiCom.' });
+    }
+    const cleanUsername = String(username).toLowerCase().trim().replace(/^@+/, '');
+    const cleanContactUsername = String(contactUsername).toLowerCase().trim().replace(/^@+/, '');
+
+    if (isRateLimited(`req_trusted_ip_${clientIp}`, 6, 15 * 60 * 1000) ||
+      isRateLimited(`req_trusted_usr_${cleanUsername}`, 4, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de demandes d\'envoi de code. Veuillez patienter 15 minutes.' });
+    }
+
+    const user = await db.getUserByUsername(cleanUsername);
+    if (!user) {
+      return res.status(404).json({ error: 'Compte introuvable.' });
+    }
+
+    const contact = await db.getUserByUsername(cleanContactUsername);
+    if (!contact || contact.id === user.id) {
+      return res.status(400).json({
+        error: 'Cet identifiant ne figure pas dans vos contacts confirmés sur DigiCom. Vérifiez le @pseudo exact d\'un ami avec qui vous discutez déjà.'
+      });
+    }
+
+    const isMutualContact = await db.areUsersContacts(user.id, contact.id);
+    if (!isMutualContact) {
+      return res.status(400).json({
+        error: 'Cet utilisateur ne fait pas partie de vos contacts acceptés sur DigiCom. Choisissez un ami déjà présent dans votre liste de discussions.'
+      });
+    }
+
+    const plainCode = String(crypto.randomInt(100000, 1000000));
+    const codeHash = await bcrypt.hash(plainCode, 10);
+    const expiresAt = Date.now() + 15 * 60 * 1000;
+
+    await db.createApprovedTrustedResetCode(user.id, user.username, codeHash, expiresAt);
+
+    const senderLabel = user.display_name || user.username;
+    const friendLabel = contact.display_name || `@${contact.username}`;
+    const recoveryMsg = `🔐 Récupération de compte DigiCom\n\nBonjour ${friendLabel}, j'ai oublié mes accès (@${user.username}) et je t'ai désigné comme contact de confiance.\n\n⚠️ Si c'est bien moi qui te demande ce code en dehors de DigiCom, transmets-moi ces 6 chiffres (valables 15 min) :\n👉 ${plainCode}\n\n(Si tu n'es pas à l'origine de cet échange avec moi, ignore simplement ce message.)`;
+
+    const delivery = await processAndDeliverPrivateMessage(user.id, senderLabel, {
+      receiverId: contact.id,
+      content: recoveryMsg
+    });
+
+    if (delivery && delivery.error) {
+      return res.status(500).json({ error: 'Impossible d\'acheminer le message vers ce contact pour le moment.' });
+    }
+
+    console.log(`[+] Code de récupération envoyé via Contact de confiance (@${contact.username}) pour: @${user.username}`);
+    res.json({
+      success: true,
+      message: `Code à 6 chiffres envoyé dans votre discussion DigiCom avec @${contact.username} ! Demandez-lui ce code (valable 15 min) et saisissez-le ci-dessous.`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Legacy endpoint kept pointing to clear instructions if an older cached client calls it
+app.post('/api/auth/request-temp-code', async (req, res) => {
+  return res.status(400).json({
+    error: 'Veuillez rafraîchir l\'application et indiquer le @pseudo d\'un de vos contacts de confiance DigiCom pour recevoir votre code à 6 chiffres.'
+  });
+});
+
+// Reset password with 6-digit Trusted Contact code (or Admin emergency code)
 app.post('/api/auth/reset-with-temp-code', async (req, res) => {
   try {
     const clientIp = getClientIp(req);
     const { username, tempCode, newPassword, newPin } = req.body || {};
     if (!username || !tempCode || !newPassword || !newPin) {
-      return res.status(400).json({ error: 'Veuillez remplir tous les champs (code temporaire, nouveau mot de passe et code PIN de secours).' });
+      return res.status(400).json({ error: 'Veuillez remplir tous les champs (code à 6 chiffres, nouveau mot de passe et nouveau code PIN).' });
     }
-    const cleanUsername = username.toLowerCase().trim().replace(/^@/, '');
+    const cleanUsername = username.toLowerCase().trim().replace(/^@+/, '');
     if (isRateLimited(`reset_tmp_ip_${clientIp}`, 8, 15 * 60 * 1000) ||
       isRateLimited(`reset_tmp_usr_${cleanUsername}`, 5, 15 * 60 * 1000)) {
-      return res.status(429).json({ error: 'Trop de tentatives avec un code temporaire. Veuillez patienter.' });
+      return res.status(429).json({ error: 'Trop de tentatives avec un code temporaire. Veuillez patienter 15 minutes.' });
     }
     if (newPassword.length < 8) {
       return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
@@ -1366,32 +1463,36 @@ app.post('/api/auth/reset-with-temp-code', async (req, res) => {
 
     const activeReq = await db.getApprovedResetRequestByUsername(cleanUsername);
     if (!activeReq) {
-      return res.status(400).json({ error: 'Aucun code temporaire actif trouvé pour ce compte ou le code a expiré. Demandez à l\'administrateur d\'en générer un nouveau.' });
+      return res.status(400).json({ error: 'Aucun code actif trouvé pour ce compte ou le code a expiré (15 min). Renvoyez un nouveau code à votre contact de confiance.' });
     }
 
     const match = await bcrypt.compare(String(tempCode).trim(), activeReq.temp_code_hash);
     if (!match) {
-      return res.status(401).json({ error: 'Code temporaire incorrect.' });
+      return res.status(401).json({ error: 'Code à 6 chiffres incorrect.' });
     }
 
     const newPasswordHash = await bcrypt.hash(newPassword, 10);
     const newPinHash = await bcrypt.hash(cleanPin, 10);
+    const plainBackupKey = generateBackupKey();
+    const backupKeyHash = await bcrypt.hash(normalizeBackupKeyInput(plainBackupKey), 10);
 
     await db.updateUserPassword(user.id, newPasswordHash);
     await db.setUserRecoveryPin(user.id, newPinHash);
+    await db.setUserBackupKey(user.id, backupKeyHash);
     await db.markResetRequestUsed(activeReq.id);
 
-    console.log(`[+] Mot de passe et PIN initialisés via code temporaire admin pour: @${user.username}`);
+    console.log(`[+] Compte réinitialisé via code à 6 chiffres (Contact de confiance) pour: @${user.username}`);
     res.json({
       success: true,
-      message: 'Compte réinitialisé avec succès ! Votre nouveau mot de passe et votre code PIN de secours sont maintenant actifs.'
+      backupKey: plainBackupKey,
+      message: 'Compte débloqué avec succès ! Votre nouveau mot de passe, votre PIN et une nouvelle Clé de secours sont actifs.'
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Set or update recovery PIN for authenticated logged-in user
+// Set or update recovery PIN (and generate a fresh Backup Key) for authenticated logged-in user
 app.post('/api/auth/set-pin', authenticateToken, async (req, res) => {
   try {
     const { pin, currentPassword } = req.body || {};
@@ -1405,7 +1506,10 @@ app.post('/api/auth/set-pin', authenticateToken, async (req, res) => {
     if (!user) return res.status(404).json({ error: 'Compte introuvable.' });
 
     // If user already had a PIN, require current password confirmation
-    if (user.recovery_pin_hash && currentPassword) {
+    if (user.recovery_pin_hash) {
+      if (!currentPassword) {
+        return res.status(400).json({ error: 'Veuillez saisir votre mot de passe actuel pour modifier votre PIN.' });
+      }
       const passMatch = await bcrypt.compare(currentPassword, user.password_hash);
       if (!passMatch) {
         return res.status(401).json({ error: 'Mot de passe actuel incorrect.' });
@@ -1413,8 +1517,18 @@ app.post('/api/auth/set-pin', authenticateToken, async (req, res) => {
     }
 
     const pinHash = await bcrypt.hash(cleanPin, 10);
+    const plainBackupKey = generateBackupKey();
+    const backupKeyHash = await bcrypt.hash(normalizeBackupKeyInput(plainBackupKey), 10);
+
     await db.setUserRecoveryPin(user.id, pinHash);
-    res.json({ success: true, message: 'Code PIN de secours enregistré avec succès !' });
+    await db.setUserBackupKey(user.id, backupKeyHash);
+
+    res.json({
+      success: true,
+      backupKey: plainBackupKey,
+      hasBackupKey: true,
+      message: 'Code PIN et nouvelle Clé de secours enregistrés avec succès !'
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
