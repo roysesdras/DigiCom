@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1539" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1539">
+    <link rel="preload" href="/css/style.min.css?v=1540" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1540">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -42,6 +42,15 @@
           document.documentElement.classList.add('mobile-chat-open', 'app-launching');
         } else {
           document.documentElement.classList.add('app-launching');
+        }
+        if (
+          typeof window.DigiComAndroid !== 'undefined' ||
+          /DigiComNativeAndroid/i.test(navigator.userAgent || '') ||
+          /[?&]twa=1\b/.test(location.search || '') ||
+          localStorage.getItem('digicom_native_apk') === '1'
+        ) {
+          localStorage.setItem('digicom_native_apk', '1');
+          document.documentElement.classList.add('native-android-app');
         }
         if (window.digicomDesktop && window.digicomDesktop.isElectron) {
           document.documentElement.classList.add('electron-desktop');
@@ -4064,10 +4073,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1539" defer></script>
-    <script src="/js/idb-store.min.js?v=1539" defer></script>
-    <script src="/js/push-client.min.js?v=1539" defer></script>
-    <script src="/js/app.min.js?v=1539" defer></script>
+    <script src="/socket.io/socket.io.js?v=1540" defer></script>
+    <script src="/js/idb-store.min.js?v=1540" defer></script>
+    <script src="/js/push-client.min.js?v=1540" defer></script>
+    <script src="/js/app.min.js?v=1540" defer></script>
   </body>
 
 </html>

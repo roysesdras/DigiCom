@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1539';
+const DIGICOM_ASSET_VERSION = '1540';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -13909,9 +13909,14 @@ function createMessageRowElement(msg, isSos = false) {
     return `#${clean}`;
   }
 
-  // Helper to detect if the PWA is installed / running in standalone mode
+  // Helper to detect if the PWA or Native Android/Desktop App is already installed
   function isPWAInstalled() {
-    return window.matchMedia('(display-mode: standalone)').matches ||
+    return typeof window.DigiComAndroid !== 'undefined' ||
+      /DigiComNativeAndroid/i.test(window.navigator.userAgent || '') ||
+      localStorage.getItem('digicom_native_apk') === '1' ||
+      sessionStorage.getItem('digicom_is_twa') === '1' ||
+      Boolean(window.digicomDesktop && window.digicomDesktop.isElectron) ||
+      window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true ||
       document.referrer.includes('android-app://') ||
       localStorage.getItem('digicom_pwa_installed') === 'true';
