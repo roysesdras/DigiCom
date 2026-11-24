@@ -227,7 +227,7 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
 
         Bitmap largeIcon = null;
         try {
-            largeIcon = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
+            largeIcon = BitmapFactory.decodeResource(context.getResources(), R.drawable.ic_notif_large);
         } catch (Exception ignored) {}
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(

@@ -204,7 +204,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.2.2");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.2.3");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
