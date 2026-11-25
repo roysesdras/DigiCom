@@ -408,20 +408,80 @@ app.use((req, res, next) => {
     }
     if (req.path === "/sitemap.xml") {
       res.setHeader("Content-Type", "application/xml; charset=UTF-8");
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      return res.sendFile(path.join(__dirname, "..", "public", "sitemap-digicom.xml"));
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      try {
+        const sitemapPath = path.join(__dirname, "..", "public", "sitemap-digicom.xml");
+        const landingPath = path.join(__dirname, "..", "public", "landing.html");
+        const latestDate = fs.existsSync(landingPath)
+          ? fs.statSync(landingPath).mtime.toISOString().slice(0, 10)
+          : new Date().toISOString().slice(0, 10);
+        const xml = fs.readFileSync(sitemapPath, "utf8").replace(
+          /<loc>https:\/\/digicom\.digiroys\.app\/<\/loc>\s*<lastmod>[^<]+<\/lastmod>/,
+          `<loc>https://digicom.digiroys.app/</loc>\n        <lastmod>${latestDate}</lastmod>`
+        );
+        return res.send(xml);
+      } catch (e) {
+        return res.sendFile(path.join(__dirname, "..", "public", "sitemap-digicom.xml"));
+      }
     }
     if (req.path === "/robots.txt") {
       res.setHeader("Content-Type", "text/plain; charset=UTF-8");
       res.setHeader("Cache-Control", "public, max-age=86400");
       return res.sendFile(path.join(__dirname, "..", "public", "robots-digicom.txt"));
     }
+  } else {
+    // App host (chat.digiroys.app): prevent 404 on /robots.txt & /sitemap.xml and consolidate SEO to digicom.digiroys.app
+    if (req.path === "/robots.txt") {
+      res.setHeader("Content-Type", "text/plain; charset=UTF-8");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.send([
+        "# Robots.txt — DigiCom App (chat.digiroys.app)",
+        "User-agent: *",
+        "Allow: /.well-known/",
+        "Allow: /landing",
+        "Allow: /avis",
+        "Allow: /conditions-utilisation",
+        "Allow: /politique-confidentialite",
+        "Allow: /mentions-legales",
+        "Allow: /suppression-compte",
+        "Disallow: /api/",
+        "Disallow: /uploads/",
+        "",
+        "Sitemap: https://digicom.digiroys.app/sitemap.xml",
+        ""
+      ].join("\n"));
+    }
+    if (req.path === "/sitemap.xml") {
+      return res.redirect(301, "https://digicom.digiroys.app/sitemap.xml");
+    }
   }
 
   // Explicit Landing Showcase routes accessible from any host (e.g. chat.digiroys.app/landing)
+  if (req.path === "/llms.txt" || req.path === "/.well-known/llms.txt") {
+    res.setHeader("Content-Type", "text/plain; charset=UTF-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "llms.txt"));
+  }
+  if (req.path === "/llms-full.txt" || req.path === "/.well-known/llms-full.txt") {
+    res.setHeader("Content-Type", "text/plain; charset=UTF-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "llms-full.txt"));
+  }
   if (req.path === "/landing" || req.path === "/landing.html" || req.path === "/presentation" || req.path === "/vitrine") {
     res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     return res.sendFile(path.join(__dirname, "..", "public", "landing.html"));
+  }
+  if (req.path === "/associations-et-tontines" || req.path === "/associations-et-tontines.html") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "associations-et-tontines.html"));
+  }
+  if (req.path === "/messagerie-equipe-pme" || req.path === "/messagerie-equipe-pme.html") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "messagerie-equipe-pme.html"));
+  }
+  if (req.path === "/freelances-et-formateurs" || req.path === "/freelances-et-formateurs.html") {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    return res.sendFile(path.join(__dirname, "..", "public", "freelances-et-formateurs.html"));
   }
   if (req.path === "/DigiCom.apk") {
     const apkPath = path.join(__dirname, "..", "public", "DigiCom.apk");
@@ -2040,6 +2100,9 @@ app.get('/api/salons/:id/messages', authenticateToken, async (req, res) => {
       readerId: req.user.id,
       readerName: req.user.displayName || req.user.username
     });
+    if (!before) {
+      syncUserReadAndDismiss(req.user.id, { salonId: id });
+    }
     const messages = await db.getSalonMessages(id, limit || 20, before || null);
     res.json({ messages });
   } catch (err) {
@@ -4216,12 +4279,16 @@ app.post('/api/unsubscribe', async (req, res) => {
 // 8c. Register Native Android FCM Token (100% Chrome-free native push)
 app.post('/api/fcm/subscribe', authenticateToken, async (req, res) => {
   try {
-    const { fcmToken, oldWebPushEndpoint, deviceId } = req.body || {};
+    const { fcmToken, oldWebPushEndpoint, deviceId, dismissCapable } = req.body || {};
     if (!fcmToken || typeof fcmToken !== 'string' || fcmToken.trim().length < 20) {
       return res.status(400).json({ error: 'Token FCM invalide.' });
     }
     const cleanToken = fcmToken.trim();
     const subUserId = req.user.id;
+    const ua = String(req.headers['user-agent'] || '');
+    const uaMatch = ua.match(/DigiComNativeAndroid\/(\d+\.\d+\.\d+(?:\.\d+)?)/i);
+    const uaSupportsDismiss = Boolean(uaMatch && uaMatch[1] >= '1.0.2.4');
+    const supportsSilentDismiss = Boolean(dismissCapable || uaSupportsDismiss);
 
     // Remove any duplicate Chrome Web Push subscription on this exact phone if provided
     if (oldWebPushEndpoint && typeof oldWebPushEndpoint === 'string') {
@@ -4231,7 +4298,7 @@ app.post('/api/fcm/subscribe', authenticateToken, async (req, res) => {
     await db.saveSubscription({
       userId: subUserId,
       endpoint: `fcm:${cleanToken}`,
-      p256dh: 'fcm-native',
+      p256dh: supportsSilentDismiss ? 'fcm-native-v2' : 'fcm-native',
       auth: (deviceId && String(deviceId).slice(0, 64)) || 'android-native'
     });
     pushService.invalidateUserCache(subUserId);
@@ -4269,6 +4336,10 @@ app.post('/api/fcm/action', async (req, res) => {
           readerName: senderName
         });
       }
+      syncUserReadAndDismiss(verified.userId, {
+        contactId: verified.contactId,
+        salonId: verified.salonId
+      });
       return res.json({ success: true });
     }
 
@@ -4324,6 +4395,9 @@ app.get('/api/history/direct/:targetUserId', authenticateToken, async (req, res)
     const { limit, before } = req.query;
     await db.markMessagesAsRead(req.user.id, targetUserId);
     io.to(`user_${targetUserId}`).emit('messages_read_by_recipient', { readerId: req.user.id });
+    if (!before) {
+      syncUserReadAndDismiss(req.user.id, { contactId: targetUserId });
+    }
     const messages = await db.getDirectMessages(req.user.id, targetUserId, req.user.role, limit || 20, before || null);
     res.json({ messages });
   } catch (err) {
@@ -4559,6 +4633,7 @@ app.post('/api/messages/mark-read', authenticateToken, async (req, res) => {
     if (contactId) {
       await db.markMessagesAsRead(currentUserId, contactId);
       io.to(`user_${contactId}`).emit('messages_read_by_recipient', { readerId: currentUserId });
+      syncUserReadAndDismiss(currentUserId, { contactId });
     } else if (salonId) {
       await db.markSalonMessagesAsRead(salonId, currentUserId);
       const currentUserName = req.user.displayName || req.user.username || 'Membre';
@@ -4567,6 +4642,7 @@ app.post('/api/messages/mark-read', authenticateToken, async (req, res) => {
         readerId: currentUserId,
         readerName: currentUserName
       });
+      syncUserReadAndDismiss(currentUserId, { salonId });
     }
     return res.json({ success: true });
   } catch (err) {
@@ -5606,6 +5682,29 @@ pushService.setActiveChatChecker((userId, senderOrSalonId) => {
   return false;
 });
 
+function syncUserReadAndDismiss(userId, { contactId = null, salonId = null, all = false } = {}) {
+  if (!userId || (!contactId && !salonId && !all)) return;
+  const rawUid = String(userId);
+  const cleanUid = rawUid.replace(/^(user_|admin_)/, '');
+  const payload = {
+    contactId: contactId ? String(contactId) : null,
+    salonId: salonId ? String(salonId) : null,
+    all: Boolean(all),
+    timestamp: Date.now()
+  };
+
+  io.to(`user_${rawUid}`).emit('sync_read_state', payload);
+  if (cleanUid !== rawUid) {
+    io.to(`user_${cleanUid}`).emit('sync_read_state', payload);
+  }
+
+  if (pushService && typeof pushService.dismissNotificationsForUser === 'function') {
+    pushService.dismissNotificationsForUser(rawUid, payload).catch((err) => {
+      console.warn('[-] Cross-device notification dismiss error:', err.message);
+    });
+  }
+}
+
 async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   const msgId = data.id || 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
   const receiverId = data.receiverId;
@@ -5667,6 +5766,13 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
   };
 
   await db.saveMessage(messageRecord);
+
+  // Replying to a contact implicitly reads their previous incoming messages & clears notifications on sender's other devices
+  try {
+    await db.markMessagesAsRead(senderId, receiverId);
+    io.to(`user_${receiverId}`).emit('messages_read_by_recipient', { readerId: senderId });
+  } catch (e) { }
+  syncUserReadAndDismiss(senderId, { contactId: receiverId });
 
   // Deliver to target recipient and echo back to sender's devices
   io.to(`user_${receiverId}`).emit('private_message', messageRecord);
@@ -5796,6 +5902,12 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
   };
 
   await db.saveMessage(messageRecord);
+
+  // Replying in a salon implicitly marks previous salon messages as read & clears notifications on sender's other devices
+  try {
+    await db.markSalonMessagesAsRead(salonId, senderId);
+  } catch (e) { }
+  syncUserReadAndDismiss(senderId, { salonId });
 
   if (isReadByActiveMembers) {
     await db.markSalonMessageReadByMembers(salonId, messageRecord.id, activeMemberIds);
@@ -6079,6 +6191,7 @@ io.on('connection', (socket) => {
       if (senderId && currentUserId) {
         await db.markMessagesAsRead(currentUserId, senderId);
         io.to(`user_${senderId}`).emit('messages_read_by_recipient', { readerId: currentUserId });
+        syncUserReadAndDismiss(currentUserId, { contactId: senderId });
       }
     } catch (err) {
       console.error('[-] Error handling mark_read:', err);
@@ -6097,6 +6210,7 @@ io.on('connection', (socket) => {
           readerId: currentUserId,
           readerName: currentUserName
         });
+        syncUserReadAndDismiss(currentUserId, { salonId });
       }
     } catch (err) {
       console.error('[-] Error handling salon_mark_read:', err);

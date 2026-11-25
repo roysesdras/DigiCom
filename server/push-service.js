@@ -336,6 +336,65 @@ async function sendFcmNativeNotification(subscription, payloadObj, isCall) {
   return true;
 }
 
+async function sendFcmDismissNotification(subscription, { salonId = '', contactId = '', tag = '', all = false } = {}) {
+  const accessToken = await getFirebaseAccessToken();
+  if (!accessToken || !fcmServiceAccount || !fcmServiceAccount.project_id) {
+    return false;
+  }
+
+  const fcmToken = subscription.endpoint.slice(4).trim();
+  const subUserId = subscription.user_id || subscription.userId || '';
+  const resolvedTag = String(
+    tag || (salonId ? `salon-${salonId}` : (contactId ? `contact-${contactId}` : 'digicom_general'))
+  );
+
+  const fcmBody = {
+    message: {
+      token: fcmToken,
+      data: {
+        type: 'dismiss_notification',
+        salonId: String(salonId || ''),
+        contactId: String(contactId || ''),
+        tag: resolvedTag,
+        all: all ? 'true' : 'false'
+      },
+      android: {
+        priority: 'high',
+        ttl: '300s'
+      }
+    }
+  };
+
+  const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(fcmServiceAccount.project_id)}/messages:send`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(fcmBody)
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    if (
+      res.status === 404
+      || errText.includes('UNREGISTERED')
+      || (res.status === 400 && errText.includes('INVALID_ARGUMENT') && errText.includes('registration token'))
+    ) {
+      await db.deleteSubscriptionByEndpoint(subscription.endpoint);
+      if (subUserId) {
+        invalidateUserCache(subUserId);
+      } else {
+        invalidateAllPushCache();
+      }
+    }
+    return false;
+  }
+
+  return true;
+}
+
 async function sendNotificationToSubscription(subscription, payload) {
   try {
     let payloadObj = typeof payload === 'string' ? JSON.parse(payload) : { ...payload };
@@ -436,6 +495,8 @@ const logger = require('./logger');
 let activeChatCheckerFn = null;
 const lastPushTimestamps = new Map(); // userId -> timestamp
 const PUSH_THROTTLE_MS = 500; // 500ms minimum gap to prevent double-click duplicates without dropping normal chat messages
+const lastDismissTimestamps = new Map(); // userId:target -> timestamp
+const DISMISS_THROTTLE_MS = 400; // Prevent duplicate dismiss bursts on simultaneous mark_read + history fetch
 
 function setActiveChatChecker(fn) {
   activeChatCheckerFn = fn;
@@ -553,6 +614,86 @@ async function sendNotificationToAll(payload) {
   return { success: true, sentCount, total: allSubscriptions.length };
 }
 
+async function dismissNotificationsForUser(userId, { contactId = null, salonId = null, all = false } = {}) {
+  if (!userId || (!contactId && !salonId && !all)) {
+    return { success: false, sentCount: 0 };
+  }
+
+  const targetKey = all ? 'all' : (salonId ? `salon:${salonId}` : `contact:${contactId}`);
+  const dedupKey = `${userId}:${targetKey}`;
+  const now = Date.now();
+  const prevTs = lastDismissTimestamps.get(dedupKey) || 0;
+  if (now - prevTs < DISMISS_THROTTLE_MS) {
+    return { success: true, sentCount: 0, reason: 'Throttled' };
+  }
+  lastDismissTimestamps.set(dedupKey, now);
+  if (lastDismissTimestamps.size > 500) {
+    for (const [k, ts] of lastDismissTimestamps.entries()) {
+      if (now - ts > 60000) lastDismissTimestamps.delete(k);
+    }
+  }
+
+  const subscriptions = await getCachedSubscriptions(userId);
+  if (!subscriptions || subscriptions.length === 0) {
+    return { success: false, sentCount: 0, reason: 'No subscriptions' };
+  }
+
+  const sStr = salonId ? String(salonId) : '';
+  const cStr = contactId ? String(contactId) : '';
+  const tag = sStr ? `salon-${sStr}` : (cStr ? `contact-${cStr}` : 'digicom_general');
+
+  const webDismissPayload = JSON.stringify({
+    type: 'dismiss_notification',
+    tag,
+    salonId: sStr || null,
+    contactId: cStr || null,
+    all: Boolean(all),
+    data: {
+      type: 'dismiss_notification',
+      tag,
+      salonId: sStr || null,
+      contactId: cStr || null,
+      all: Boolean(all)
+    }
+  });
+
+  let sentCount = 0;
+  await Promise.all(
+    subscriptions.map(async (sub) => {
+      if (!sub || !sub.endpoint) return;
+      try {
+        if (sub.endpoint.startsWith('fcm:')) {
+          // Only dispatch silent dismiss FCM data messages to v2+ APKs that support type=dismiss_notification
+          if (sub.p256dh === 'fcm-native-v2') {
+            const ok = await sendFcmDismissNotification(sub, { salonId: sStr, contactId: cStr, tag, all: Boolean(all) });
+            if (ok) sentCount++;
+          }
+          return;
+        }
+        // Apple WebKit requires visible alert on Web Push; skip silent dismiss on apple.com endpoints
+        if (sub.endpoint.includes('apple.com')) return;
+
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth }
+          },
+          webDismissPayload,
+          { TTL: 300, urgency: 'high' }
+        );
+        sentCount++;
+      } catch (err) {
+        if (err && (err.statusCode === 410 || err.statusCode === 404 || err.statusCode === 400)) {
+          await db.deleteSubscriptionByEndpoint(sub.endpoint).catch(() => {});
+          invalidateUserCache(userId);
+        }
+      }
+    })
+  );
+
+  return { success: true, sentCount };
+}
+
 initVapid();
 initFirebase();
 
@@ -567,6 +708,7 @@ module.exports = {
   sendNotificationToUser,
   sendNotificationToAdmin,
   sendNotificationToAll,
+  dismissNotificationsForUser,
   invalidateUserCache,
   invalidateAllPushCache
 };

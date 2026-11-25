@@ -204,7 +204,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.2.3");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.0");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -567,6 +567,27 @@ public class LauncherActivity extends Activity {
                 @Override
                 public void run() {
                     triggerLiveNativeFcmSync();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void dismissNotification(final String tag) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (tag == null || tag.trim().isEmpty()) return;
+                    DigiComFirebaseMessagingService.dismissNativeNotification(LauncherActivity.this, tag.trim());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void dismissAllNotifications() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    DigiComFirebaseMessagingService.dismissAllNativeNotifications(LauncherActivity.this);
                 }
             });
         }

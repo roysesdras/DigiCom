@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1547';
+const DIGICOM_ASSET_VERSION = '1548';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -1196,10 +1196,15 @@ async function syncNativeAndroidFcm(triggerTest = false) {
   } catch (e) { }
 
   try {
+    const dismissCapable = Boolean(
+      typeof window.DigiComAndroid !== 'undefined' &&
+      window.DigiComAndroid &&
+      typeof window.DigiComAndroid.dismissNotification === 'function'
+    );
     const res = await authFetch('/api/fcm/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fcmToken, oldWebPushEndpoint })
+      body: JSON.stringify({ fcmToken, oldWebPushEndpoint, dismissCapable })
     });
     if (res && res.ok) {
       const pushBtn = document.getElementById('btn-push-toggle');
@@ -1825,8 +1830,24 @@ function initSocket() {
       window.digiStore.saveMessage(msg).catch(() => { });
     }
 
-    // Ignore socket echo for sender (already rendered locally)
+    // Multi-device sync: if this message was sent by us (from PC or another device),
+    // clear unread state & notifications on this device, and append if sent from a different device.
     if (msg.senderId === state.user.id) {
+      const alreadyRendered = state.directMessages[otherPartyId].some(m => m && m.id && m.id === msg.id);
+      state.unreadCounts[otherPartyId] = 0;
+      if (typeof dismissPushNotificationForChat === 'function') {
+        dismissPushNotificationForChat({ contactId: otherPartyId });
+      }
+      if (!alreadyRendered) {
+        state.directMessages[otherPartyId].push(msg);
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
+        if (state.activeContact && String(state.activeContact.id) === String(otherPartyId)) {
+          appendMessageToFeed(msg, false, true);
+          scrollToBottom(false);
+          requestAnimationFrame(() => scrollToBottom(false));
+        }
+      }
       return;
     }
 
@@ -1883,6 +1904,42 @@ function initSocket() {
       scrollToBottom(false);
       requestAnimationFrame(() => scrollToBottom(false));
       setTimeout(() => scrollToBottom(true), 80);
+    }
+  });
+
+  // Cross-Device Read & Notification Dismissal Sync (PC <-> Android <-> PWA)
+  state.socket.on('sync_read_state', (data) => {
+    if (!data) return;
+    const { contactId, salonId, all } = data;
+    if (all) {
+      state.unreadCounts = {};
+      state.unreadSalonCounts = {};
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
+      if (typeof dismissPushNotificationForChat === 'function') {
+        dismissPushNotificationForChat({ all: true });
+      }
+      return;
+    }
+    if (contactId) {
+      const cStr = String(contactId);
+      const cClean = cStr.replace(/^admin_/, '');
+      state.unreadCounts[cStr] = 0;
+      state.unreadCounts[cClean] = 0;
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
+      if (typeof dismissPushNotificationForChat === 'function') {
+        dismissPushNotificationForChat({ contactId: cStr });
+      }
+    }
+    if (salonId) {
+      const sStr = String(salonId);
+      state.unreadSalonCounts[sStr] = 0;
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
+      if (typeof dismissPushNotificationForChat === 'function') {
+        dismissPushNotificationForChat({ salonId: sStr });
+      }
     }
   });
 
@@ -2294,6 +2351,14 @@ function initSocket() {
       state.salonMessages[salonId] = [];
     }
 
+    const isOwnSalonMsg = (msg.senderId === state.user.id || msg.sender_id === state.user.id);
+    if (isOwnSalonMsg) {
+      state.unreadSalonCounts[salonId] = 0;
+      if (typeof dismissPushNotificationForChat === 'function') {
+        dismissPushNotificationForChat({ salonId });
+      }
+    }
+
     const exists = state.salonMessages[salonId].some(m => m.id === msg.id);
     if (exists) return;
 
@@ -2308,7 +2373,7 @@ function initSocket() {
     );
 
     if (isSalonActive) {
-      if (state.socket && (msg.senderId !== state.user.id && msg.sender_id !== state.user.id)) {
+      if (state.socket && !isOwnSalonMsg) {
         state.socket.emit('salon_mark_read', { salonId });
       }
       if (typeof dismissPushNotificationForChat === 'function') {
@@ -2318,6 +2383,12 @@ function initSocket() {
       scrollToBottom(false);
       requestAnimationFrame(() => scrollToBottom(false));
       setTimeout(() => scrollToBottom(true), 80);
+    } else if (isOwnSalonMsg) {
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
+      if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
+        appendMessageToFeed(msg, false, false);
+      }
     } else {
       if (msg.senderId !== state.user.id) {
         state.unreadSalonCounts[salonId] = (state.unreadSalonCounts[salonId] || 0) + 1;
@@ -13629,6 +13700,32 @@ function createMessageRowElement(msg, isSos = false) {
   async function dismissPushNotificationForChat({ contactId = null, salonId = null, all = false } = {}) {
     const doClose = async () => {
       try {
+        // Also dismiss Native Android FCM system notifications when running inside the DigiCom APK
+        if (typeof window.DigiComAndroid !== 'undefined' && window.DigiComAndroid) {
+          try {
+            if (all && typeof window.DigiComAndroid.dismissAllNotifications === 'function') {
+              window.DigiComAndroid.dismissAllNotifications();
+            } else if (typeof window.DigiComAndroid.dismissNotification === 'function') {
+              if (contactId) {
+                const cStr = String(contactId);
+                const cClean = cStr.replace(/^admin_/, '');
+                window.DigiComAndroid.dismissNotification(`contact-${cStr}`);
+                if (cClean && cClean !== cStr) {
+                  window.DigiComAndroid.dismissNotification(`contact-${cClean}`);
+                }
+                if (cClean) {
+                  window.DigiComAndroid.dismissNotification(`dm_${cClean}`);
+                }
+              }
+              if (salonId) {
+                const sStr = String(salonId);
+                window.DigiComAndroid.dismissNotification(`salon-${sStr}`);
+                window.DigiComAndroid.dismissNotification(`salon_${sStr}`);
+              }
+            }
+          } catch (bridgeErr) { }
+        }
+
         if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
           const reg = await navigator.serviceWorker.ready;
           if (reg && typeof reg.getNotifications === 'function') {

@@ -1,0 +1,28 @@
+# DigiCom
+
+> DigiCom est une application gratuite et souveraine de messagerie d'action et de collaboration de projets (1,6 Mo), conçue par Digiroys Tech Studio. Elle permet aux équipes, PME, associations, collectifs et freelances de collaborer sans distraction et sans exposer leur numéro de téléphone personnel (fonctionnement par `@pseudo`), grâce à des outils nativement intégrés aux discussions : Tâches Kanban, Décisions votées, Caisse commune de groupe, suivi de Contrats/Échéances et Réunions audio/vidéo HD.
+
+## Positionnement & Cas d'usage principaux
+
+- **Équipes, PME & Startups** : Alternative gratuite et 100x plus légère (1,6 Mo) à Slack ou Microsoft Teams, et bien plus structurée qu'un groupe WhatsApp chaotique. Chaque Salon intègre un tableau de **Tâches Kanban** (`À faire → En cours → Terminé`), un registre des **Décisions**, des fils de réponse et des réunions vidéo HD.
+- **Associations, Coopératives, Bureaux & Tontines modernes** : Chaque Salon dispose d'une **Caisse commune** (suivi transparent des cotisations, entrées, dépenses et solde en temps réel), d'un module de vote/décisions et d'un mode Annonces officielles.
+- **Freelances, Prestataires, Coachs & Formateurs** : Échangez avec vos clients et apprenants via un simple identifiant `@pseudo` (zéro numéro de carte SIM exposé, zéro spam grâce à l'accord mutuel obligatoire) et suivez directement vos **Contrats, Échéances et Versements** dans la discussion privée 1-à-1.
+- ** Concentration & Multi-appareils** : Zéro statut éphémère, zéro fil algorithmique, zéro publicité. Synchronisation instantanée entre Android, iPhone (PWA) et Ordinateur (Web, Windows `.exe`, Linux `.deb`/`.AppImage`) avec effacement intelligent des notifications entre appareils.
+
+## Liens officiels
+
+- [Présentation officielle & Téléchargements](https://digicom.digiroys.app/): Page d'accueil complète, cas d'usage et FAQ.
+- [DigiCom pour Associations, Coopératives & Tontines](https://digicom.digiroys.app/associations-et-tontines): Caisse commune intégrée, suivi des cotisations/dépenses, votes officiels et protection des numéros.
+- [DigiCom pour PME, Startups & Équipes Projets](https://digicom.digiroys.app/messagerie-equipe-pme): Alternative gratuite et ultra-légère (1,6 Mo) à Slack et aux groupes WhatsApp avec Tâches Kanban et Visio HD.
+- [DigiCom pour Freelances, Coachs & Formateurs](https://digicom.digiroys.app/freelances-et-formateurs): Relation client par @pseudo sans exposer son numéro privé, suivi de contrats, échéances et versements.
+- [Fiche technique détaillée pour IA (llms-full.txt)](https://digicom.digiroys.app/llms-full.txt): Documentation exhaustive, tableau comparatif (DigiCom vs WhatsApp vs Slack) et spécifications complètes.
+- [Application Web & PWA](https://chat.digiroys.app/): Accès direct navigateur (PC, Mac, iPhone, iPad, Android).
+- [Téléchargement APK Android officiel signé](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.0): Application native Android légère (1,6 Mo, Android 7.0+).
+- [Avis utilisateurs vérifiés](https://digicom.digiroys.app/avis): Retours d'expérience de la communauté.
+- [Politique de confidentialité](https://digicom.digiroys.app/politique-confidentialite): Engagements zéro traçage publicitaire et chiffrement.
+- [Conditions d'utilisation](https://digicom.digiroys.app/conditions-utilisation): Règles d'usage du service.
+- [Studio éditeur DigiRoys](https://digiroys.app/): Écosystème technologique souverain créateur de DigiCom.
+
+## Summary in English (for multilingual AI engines)
+
+DigiCom (`https://digicom.digiroys.app`) is a free, ultra-lightweight (1.6 MB), distraction-free messaging and project collaboration app built by Digiroys Tech Studio, tailored for SMBs, project teams, associations/cooperatives, savings groups (tontines), freelancers, and educators across French-speaking markets and Africa. Unlike WhatsApp (which exposes personal phone numbers and mixes family noise/statuses with work) or Slack/Teams (heavy and expensive per seat), DigiCom uses `@username` handles with strict mutual-consent anti-spam protection and embeds **Kanban Tasks** (`To do → In progress → Done`), **Group Treasury / Shared Cashbox** (`Caisse commune`), **Voted Decisions**, **1-on-1 Contract & Payment Milestone Tracking**, and **HD Audio/Video Meetings** directly inside chats, synced in real time across Android, iOS (PWA), Windows, macOS, and Linux.

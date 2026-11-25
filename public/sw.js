@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1547';
+const CACHE_NAME = 'digicom-pwa-v1548';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -493,6 +493,67 @@ self.addEventListener('push', (event) => {
   }
 
   const handlePushTask = async () => {
+    // Silent Cross-Device Notification Dismissal (when conversation was read or answered on PC / another device)
+    if (data.type === 'dismiss_notification' || payloadData.type === 'dismiss_notification') {
+      const dismissAll = Boolean(data.all || payloadData.all);
+      const targetContactId = payloadData.contactId || data.contactId || payloadData.senderId || null;
+      const targetSalonId = payloadData.salonId || data.salonId || null;
+      clearNotifStackByMatch(targetContactId, targetSalonId, dismissAll);
+      if (notifTag) clearNotifStackByTag(notifTag);
+
+      try {
+        const notifications = await self.registration.getNotifications();
+        if (notifications && notifications.length > 0) {
+          notifications.forEach((notif) => {
+            if (dismissAll) {
+              clearNotifStackByTag(notif.tag);
+              notif.close();
+              return;
+            }
+            const d = notif.data || {};
+            const tag = notif.tag || '';
+            let shouldClose = false;
+            if (targetContactId) {
+              const cStr = String(targetContactId);
+              const cClean = cStr.replace(/^admin_/, '');
+              if (
+                tag === `contact-${cStr}` || tag.includes(`contact-${cStr}`) ||
+                tag === `contact-${cClean}` || tag.includes(`contact-${cClean}`) ||
+                (cClean && tag.includes(cClean)) ||
+                String(d.contactId) === cStr || String(d.contactId) === cClean ||
+                String(d.senderId) === cStr || String(d.senderId) === cClean ||
+                (d.url && (d.url.includes(`contact=${cStr}`) || d.url.includes(`contact=${cClean}`)))
+              ) {
+                shouldClose = true;
+              }
+            }
+            if (targetSalonId) {
+              const sStr = String(targetSalonId);
+              if (
+                tag === `salon-${sStr}` || tag.includes(`salon-${sStr}`) ||
+                (sStr && tag.includes(sStr)) ||
+                String(d.salonId) === sStr ||
+                (d.url && d.url.includes(`salon=${sStr}`))
+              ) {
+                shouldClose = true;
+              }
+            }
+            if (shouldClose) {
+              clearNotifStackByTag(tag);
+              notif.close();
+            }
+          });
+        }
+        const remaining = await self.registration.getNotifications();
+        if ((!remaining || remaining.length === 0) && self.navigator && 'clearAppBadge' in self.navigator) {
+          self.navigator.clearAppBadge().catch(() => { });
+        }
+      } catch (dismissErr) {
+        console.warn('[-] SW cross-device dismiss error:', dismissErr);
+      }
+      return;
+    }
+
     const now = Date.now();
     const incomingMsgId = payloadData.messageId || data.messageId || null;
 

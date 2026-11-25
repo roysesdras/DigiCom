@@ -1,7 +1,40 @@
-# Robots.txt for digicom.digiroys.app
+# Robots.txt — DigiCom (https://digicom.digiroys.app)
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /uploads/
+
+# Moteurs de recherche & IA autorisés explicitement (Google, Bing, ChatGPT, Perplexity, Claude, Gemini)
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
 
 Sitemap: https://digicom.digiroys.app/sitemap.xml
-Sitemap: https://chat.digiroys.app/sitemap.xml
+
+# Contexte structuré pour moteurs IA (LLM / GEO)
+# https://digicom.digiroys.app/llms.txt
+# https://digicom.digiroys.app/llms-full.txt
+

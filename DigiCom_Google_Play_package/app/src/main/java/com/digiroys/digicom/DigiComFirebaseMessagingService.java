@@ -82,6 +82,19 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
             }
         }
 
+        // Silent cross-device dismissal when message was read or answered on Desktop/Web
+        if ("dismiss_notification".equalsIgnoreCase(type)) {
+            boolean dismissAll = data != null && "true".equalsIgnoreCase(data.get("all"));
+            if (dismissAll) {
+                dismissAllNativeNotifications(this);
+            } else {
+                String contactId = data != null ? data.get("contactId") : null;
+                String salonId = data != null ? data.get("salonId") : null;
+                dismissNativeNotification(this, tag, contactId, salonId);
+            }
+            return;
+        }
+
         if (body == null || body.isEmpty()) {
             body = "Nouveau message reçu";
         }
@@ -165,6 +178,50 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
                 .edit()
                 .remove(tag)
                 .apply();
+    }
+
+    public static void dismissNativeNotification(Context context, String tag) {
+        dismissNativeNotification(context, tag, null, null);
+    }
+
+    public static void dismissNativeNotification(Context context, String tag, String contactId, String salonId) {
+        if (context == null) return;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        List<String> candidateTags = new ArrayList<>();
+        if (tag != null && !tag.trim().isEmpty()) {
+            candidateTags.add(tag.trim());
+        }
+        if (contactId != null && !contactId.trim().isEmpty()) {
+            String cStr = contactId.trim();
+            String cClean = cStr.startsWith("admin_") ? cStr.substring(6) : cStr;
+            candidateTags.add("contact-" + cStr);
+            candidateTags.add("contact-" + cClean);
+            candidateTags.add("dm_" + cClean);
+        }
+        if (salonId != null && !salonId.trim().isEmpty()) {
+            String sStr = salonId.trim();
+            candidateTags.add("salon-" + sStr);
+            candidateTags.add("salon_" + sStr);
+        }
+
+        for (String t : candidateTags) {
+            clearMessageHistory(context, t);
+            if (nm != null) {
+                nm.cancel(t, NOTIF_ID);
+            }
+        }
+    }
+
+    public static void dismissAllNativeNotifications(Context context) {
+        if (context == null) return;
+        context.getSharedPreferences(PREFS_NOTIF_HISTORY, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply();
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancelAll();
+        }
     }
 
     public static void showNativeNotification(
