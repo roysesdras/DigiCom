@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1546';
+const DIGICOM_ASSET_VERSION = '1547';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -1705,8 +1705,11 @@ function initSocket() {
     }
     if (state.activeSalon) {
       state.socket.emit('join_salon', state.activeSalon.id);
-      if (!document.hidden && document.visibilityState === 'visible' && typeof dismissPushNotificationForChat === 'function') {
-        dismissPushNotificationForChat({ salonId: state.activeSalon.id });
+      if (!document.hidden && document.visibilityState === 'visible') {
+        state.socket.emit('enter_active_chat', { partnerId: state.activeSalon.id });
+        if (typeof dismissPushNotificationForChat === 'function') {
+          dismissPushNotificationForChat({ salonId: state.activeSalon.id });
+        }
       }
     }
     if (state.salons && state.salons.length > 0) {
@@ -4099,7 +4102,8 @@ function setupEventListeners() {
   let lastPushWakeSyncAt = Date.now();
 
   function syncActiveChatPresence() {
-    const isVisible = !document.hidden && document.visibilityState === 'visible' && (typeof document.hasFocus === 'function' ? document.hasFocus() : true);
+    const isDesktopWindow = window.innerWidth > 900 && typeof window.DigiComAndroid === 'undefined';
+    const isVisible = !document.hidden && document.visibilityState === 'visible' && (!isDesktopWindow || (typeof document.hasFocus === 'function' ? document.hasFocus() : true));
 
     if (!isVisible) {
       // 1. Immediately cancel any pending enter room timeout

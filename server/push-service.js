@@ -477,10 +477,39 @@ async function sendNotificationToUser(userId, payload, options = {}) {
     }
   }
 
-  const subscriptions = await getCachedSubscriptions(userId);
+  let subscriptions = await getCachedSubscriptions(userId);
   if (!subscriptions || subscriptions.length === 0) {
     logger.info('PUSH', `No subscriptions found for user: ${userId}`);
     return { success: false, sentCount: 0, reason: 'No subscriptions found' };
+  }
+
+  // Suppress Native Android FCM push when the user is actively viewing this exact 1-on-1 or Salon chat
+  // (Web Push endpoints continue to be filtered per-tab locally inside sw.js -> isChatActivelyViewed)
+  const isChatOrReaction = Boolean(
+    options.suppressIfActiveInChat ||
+    payloadData.channel === 'direct' ||
+    payloadData.channel === 'salon' ||
+    (payload && typeof payload.tag === 'string' && payload.tag.startsWith('reaction-'))
+  );
+  if (!isCall && !isAnnouncement && isChatOrReaction) {
+    const activeTargetId = options.salonId
+      || payloadData.salonId
+      || (payload && payload.salonId)
+      || options.contactId
+      || payloadData.contactId
+      || payloadData.senderId
+      || (payload && (payload.contactId || payload.senderId))
+      || null;
+
+    if (activeTargetId && isUserActiveInChat(userId, activeTargetId)) {
+      subscriptions = subscriptions.filter(
+        sub => !(sub && typeof sub.endpoint === 'string' && sub.endpoint.startsWith('fcm:'))
+      );
+      if (subscriptions.length === 0) {
+        logger.info('PUSH', `Suppressed FCM push for user ${userId} (actively viewing chat ${activeTargetId})`);
+        return { success: true, sentCount: 0, reason: 'Suppressed (Active chat open)' };
+      }
+    }
   }
 
   let finalPayload = payload;

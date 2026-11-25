@@ -5584,10 +5584,16 @@ const pendingCalls = new Map(); // targetUserId -> active call metadata (offer, 
 // Configure Push Service Active Chat Suppression (Suppress Push ONLY IF user is actively viewing this exact chat)
 pushService.setActiveChatChecker((userId, senderOrSalonId) => {
   if (!userId || !senderOrSalonId) return false;
+  const targetClean = String(senderOrSalonId).replace(/^admin_/, '');
+
+  const directRoom = io.sockets.adapter.rooms.get(`active_chat_${userId}_${targetClean}`);
+  if (directRoom && directRoom.size > 0) {
+    return true;
+  }
+
   const userSockets = onlineUsers.get(String(userId));
   if (!userSockets || userSockets.size === 0) return false;
 
-  const targetClean = String(senderOrSalonId).replace(/^admin_/, '');
   for (const sockId of userSockets) {
     const s = io.sockets.sockets.get(sockId);
     if (s && s.activeChatPartner) {
@@ -5947,6 +5953,17 @@ io.on('connection', (socket) => {
       socket.join('admin_room');
     }
 
+    // Apply any active chat partner sent right before authentication completed
+    if (socket.pendingActiveChatPartner) {
+      const pId = socket.pendingActiveChatPartner;
+      socket.pendingActiveChatPartner = null;
+      socket.activeChatPartner = pId;
+      socket.join(`active_chat_${verifiedUser.id}_${pId}`);
+      if (String(pId).startsWith('admin_')) {
+        socket.join(`active_chat_${pId}`);
+      }
+    }
+
     // Auto-join user's Salon rooms
     db.getSalonsForUser(verifiedUser.id).then(salons => {
       if (Array.isArray(salons)) {
@@ -6013,14 +6030,19 @@ io.on('connection', (socket) => {
   socket.on('enter_active_chat', (data) => {
     const { partnerId } = data || {};
     const currentUserId = socket.userId || (socket.user ? socket.user.id : null) || (currentUser ? currentUser.id : null);
+    if (!currentUserId && partnerId) {
+      socket.pendingActiveChatPartner = partnerId;
+      return;
+    }
     if (currentUserId && partnerId) {
+      socket.pendingActiveChatPartner = null;
       if (socket.activeChatPartner && socket.activeChatPartner !== partnerId) {
         socket.leave(`active_chat_${currentUserId}_${socket.activeChatPartner}`);
         socket.leave(`active_chat_${socket.activeChatPartner}`);
       }
       socket.activeChatPartner = partnerId;
       socket.join(`active_chat_${currentUserId}_${partnerId}`);
-      if (partnerId.startsWith('admin_')) {
+      if (String(partnerId).startsWith('admin_')) {
         socket.join(`active_chat_${partnerId}`);
       }
       console.log(`[+] Socket ${socket.id} (user ${currentUserId}) entered active chat with ${partnerId}`);
@@ -6029,6 +6051,7 @@ io.on('connection', (socket) => {
 
   socket.on('leave_active_chat', (data) => {
     const { partnerId } = data || {};
+    socket.pendingActiveChatPartner = null;
     const currentUserId = socket.userId || (socket.user ? socket.user.id : null) || (currentUser ? currentUser.id : null);
     const targetPartner = partnerId || socket.activeChatPartner;
     if (currentUserId) {
