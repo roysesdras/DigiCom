@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1550';
+const DIGICOM_ASSET_VERSION = '1551';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -4065,7 +4065,7 @@ function setupEventListeners() {
             lastBubbleTapTime = 0;
             lastDoubleReactTimestamp = now;
             if (typeof window.triggerQuickBubbleReaction === 'function') {
-              window.triggerQuickBubbleReaction(msgId, '👍');
+              window.triggerQuickBubbleReaction(msgId);
             }
           } else {
             lastBubbleTapMsgId = msgId;
@@ -4104,7 +4104,7 @@ function setupEventListeners() {
       } catch (err) { }
       lastDoubleReactTimestamp = Date.now();
       if (typeof window.triggerQuickBubbleReaction === 'function') {
-        window.triggerQuickBubbleReaction(msgId, '👍');
+        window.triggerQuickBubbleReaction(msgId);
       }
     });
 
@@ -10939,7 +10939,102 @@ window.renderReactionsBadgeHtml = function (reactionsData, msgId) {
   return `<div class="msg-reaction-badge" data-msg-id="${escapeHtml(msgId)}" title="Appuyez pour ajouter ou retirer votre réaction" onclick="window.onReactionBadgeClick(event, '${escapeHtml(msgId)}')">${badgesHtml}</div>`;
 };
 
-window.triggerQuickBubbleReaction = function (msgId, emoji = '👍') {
+window.inferSmartReactionEmoji = function (row) {
+  if (!row) return '👍';
+
+  let rawText = '';
+  const content = row._msgContent;
+  if (typeof content === 'string') {
+    const trimmed = content.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        rawText = String(parsed.text || parsed.caption || parsed.name || '');
+      } catch (e) {
+        rawText = content;
+      }
+    } else {
+      rawText = content;
+    }
+  } else if (typeof content === 'object' && content !== null) {
+    rawText = String(content.text || content.caption || content.name || '');
+  }
+
+  if (!rawText) {
+    const textEl = row.querySelector('.msg-text');
+    if (textEl) rawText = textEl.textContent || '';
+  }
+
+  const text = String(rawText || '').trim();
+  if (!text) return '👍';
+
+  const norm = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`]/g, "'");
+
+  // 1. Love, Romance & Warm Affection -> ❤️
+  if (
+    /(?:❤️|🧡|💛|💚|💙|💜|🖤|🤍|🤎|💖|💗|💓|💞|💕|💘|💝|💟|❣️|😘|😗|😙|😚|🥰|😍|😻|💋|🫶|🫂|🌹)/.test(text) ||
+    /\b(je t'aime|jtm|mon coeur|mon amour|ma vie|ma cherie|mon cheri|cheri|cherie|bebe|mon bb|mon ange|ma reine|mon roi|ma belle|mon beau|mon tresor|doudou|bisou|bisous|bises|calin|calins|tu me manques|me manques|hate de te voir|envie de toi|pense fort a toi|pense a toi|doux reves|beaux reves|love you|i love u|miss you|sweetheart|darling|xoxo|trop mignon|trop chou|adorable)\b/.test(norm)
+  ) {
+    return '❤️';
+  }
+
+  // 2. Laughter & Humor -> 😂
+  if (
+    /(?:😂|🤣|😹|😆|🤪)/.test(text) ||
+    /\b(mdr+|ptdr+|xptdr+|lol+|lmao|rofl|jpp|ahah+|haha+|hihi+|hehe+|trop drole|tu me tues|fou rire)\b/.test(norm)
+  ) {
+    return '😂';
+  }
+
+  // 3. Celebrations, Birthdays & Big Wins -> 🎉
+  if (
+    /(?:🎉|🎊|🥳|🎂|🥂|🍾|🏆|🥇|🎓)/.test(text) ||
+    /\b(joyeux anniversaire|bon anniversaire|happy birthday|hbd|felicitation|felicitations|congrats|congratulations|bonne annee|joyeux noel|bonne fete|bienvenue|victoire|on a gagne|champion)\b/.test(norm)
+  ) {
+    return '🎉';
+  }
+
+  // 4. Gratitude, Prayers, Apologies & Moral Support -> 🙏
+  if (
+    /(?:🙏|🤲|🕊️)/.test(text) ||
+    /\b(merci+|thanks|thank you|amen|inchallah|incha allah|dieu te benisse|sois beni|soyez benis|que dieu|pardon|excuse-moi|desole|bon courage|du courage|prompt retablissement|condoleances|paix a son ame)\b/.test(norm)
+  ) {
+    return '🙏';
+  }
+
+  // 5. Hype, Praise & Energy -> 🔥
+  if (
+    /(?:🔥|🚀|💪|⚡|💯|👑)/.test(text) ||
+    /\b(bravo+|chapeau|exceptionnel|genial|magnifique|excellent|trop fort|masterclass|respect)\b/.test(norm)
+  ) {
+    return '🔥';
+  }
+
+  // 6. Sadness / Empathy -> ❤️ (warm support rather than cold thumbs-up)
+  if (
+    /(?:😢|😭|💔|😞|😔)/.test(text) ||
+    /\b(triste|deprime|je pleure|mauvaise nouvelle|ca fait mal|j'ai mal)\b/.test(norm)
+  ) {
+    return '❤️';
+  }
+
+  // 7. Surprise / Amazement -> 😮
+  if (
+    /(?:😮|😲|😱|🤯)/.test(text) ||
+    /\b(pas possible|sans blague|omg|wtf|choque)\b/.test(norm)
+  ) {
+    return '😮';
+  }
+
+  // Default universal confirmation -> 👍
+  return '👍';
+};
+
+window.triggerQuickBubbleReaction = function (msgId, explicitEmoji = null) {
   if (!msgId || !state.socket) return;
   if (String(msgId).startsWith('temp_')) return;
 
@@ -10960,9 +11055,20 @@ window.triggerQuickBubbleReaction = function (msgId, emoji = '👍') {
     }, 120);
   }
 
+  let emojiToSend = explicitEmoji;
+  if (!emojiToSend) {
+    // If current user already reacted on this bubble, send their existing emoji so Double-Tap toggles it OFF cleanly
+    const existingMine = row ? row.querySelector('.msg-reaction-badge .reaction-item.is-mine') : null;
+    if (existingMine && existingMine.dataset && existingMine.dataset.emoji) {
+      emojiToSend = existingMine.dataset.emoji;
+    } else {
+      emojiToSend = window.inferSmartReactionEmoji(row);
+    }
+  }
+
   state.socket.emit('message_reaction', {
     messageId: msgId,
-    emoji: emoji || '👍'
+    emoji: emojiToSend || '👍'
   });
 };
 
