@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1554';
+const DIGICOM_ASSET_VERSION = '1555';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -12021,8 +12021,15 @@ function createMessageRowElement(msg, isSos = false) {
     const safeUrl = sanitizeMediaUrl(parsedContent.url);
     const escapedUrl = escapeHtml(safeUrl);
     const isUploading = Boolean(msg.status === 'uploading');
+    const isOfflineCached = Boolean(
+      safeUrl &&
+      window.DigiComAndroid &&
+      typeof window.DigiComAndroid.isDocumentCachedOffline === 'function' &&
+      window.DigiComAndroid.isDocumentCachedOffline(safeUrl, parsedContent.fileName || 'Document')
+    );
+    const sizeText = formatBytes(parsedContent.fileSize) + (isOfflineCached ? ' • Hors-ligne ✓' : '');
     bodyHtml = `
-      <div class="chat-file-card" data-url="${escapedUrl}" data-fn="${fn}" onclick="handleFileCardClick(event, this)" role="button" tabindex="0" style="position: relative; cursor: pointer;">
+      <div class="chat-file-card" data-url="${escapedUrl}" data-fn="${fn}" data-base-size="${escapeHtml(formatBytes(parsedContent.fileSize))}" onclick="handleFileCardClick(event, this)" role="button" tabindex="0" style="position: relative; cursor: pointer;">
         <div class="file-icon-box">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -12031,7 +12038,7 @@ function createMessageRowElement(msg, isSos = false) {
         </div>
         <div class="file-meta">
           <div class="file-name">${fn}</div>
-          <div class="file-size">${formatBytes(parsedContent.fileSize)}</div>
+          <div class="file-size">${escapeHtml(sizeText)}</div>
         </div>
         ${isUploading ? `
         <div class="optimistic-upload-spinner doc-spinner" title="Envoi en cours...">
@@ -13049,6 +13056,8 @@ function createMessageRowElement(msg, isSos = false) {
     const titleEl = document.getElementById('native-doc-title');
     const metaEl = document.getElementById('native-doc-meta');
     const previewEl = document.getElementById('native-doc-text-preview');
+    const btnOpen = document.getElementById('btn-native-doc-open');
+    const btnOpenLabel = document.getElementById('btn-native-doc-open-label');
     const btnShare = document.getElementById('btn-native-doc-share');
     const btnShareLabel = document.getElementById('btn-native-doc-share-label');
     const btnDownload = document.getElementById('btn-native-doc-download');
@@ -13061,6 +13070,14 @@ function createMessageRowElement(msg, isSos = false) {
     const safeName = fileName || cleanUrl.split('/').pop().split('?')[0] || 'Document';
     const extMatch = safeName.match(/\.([a-z0-9]{1,6})$/i) || cleanUrl.match(/\.([a-z0-9]{1,6})(\?|$)/i);
     const ext = extMatch ? extMatch[1].toUpperCase() : 'DOC';
+    const hasNativeDocOpener = Boolean(
+      window.DigiComAndroid &&
+      typeof window.DigiComAndroid.hasNativeDocumentOpener === 'function' &&
+      window.DigiComAndroid.hasNativeDocumentOpener()
+    );
+    const cachedAlready = hasNativeDocOpener &&
+      typeof window.DigiComAndroid.isDocumentCachedOffline === 'function' &&
+      window.DigiComAndroid.isDocumentCachedOffline(cleanUrl, safeName);
 
     if (titleEl) titleEl.textContent = safeName;
     if (extEl) extEl.textContent = ext;
@@ -13087,7 +13104,8 @@ function createMessageRowElement(msg, isSos = false) {
     };
     const typeDesc = typeLabelMap[ext] || `Fichier ${ext}`;
     if (metaEl) {
-      metaEl.textContent = fileSizeStr ? `${typeDesc} • ${fileSizeStr}` : typeDesc;
+      const baseMeta = fileSizeStr ? `${typeDesc} • ${fileSizeStr}` : typeDesc;
+      metaEl.textContent = cachedAlready ? `${baseMeta} • Hors-ligne ✓` : baseMeta;
     }
 
     if (previewEl) {
@@ -13106,7 +13124,22 @@ function createMessageRowElement(msg, isSos = false) {
       }
     }
 
-    if (btnShareLabel) btnShareLabel.textContent = 'Ouvrir / Partager avec…';
+    if (btnOpen && hasNativeDocOpener) {
+      btnOpen.style.display = 'inline-flex';
+      if (btnShare) btnShare.className = 'native-doc-btn native-doc-btn-secondary';
+      if (btnShareLabel) btnShareLabel.textContent = 'Partager avec…';
+      if (btnOpenLabel) {
+        btnOpenLabel.textContent = cachedAlready ? 'Ouvrir maintenant (Hors-ligne ✓)' : 'Ouvrir le document';
+      }
+      btnOpen.onclick = (ev) => {
+        ev.stopPropagation();
+        window.triggerNativeAndroidDocOpen(cleanUrl, safeName, null, btnOpenLabel);
+      };
+    } else {
+      if (btnOpen) btnOpen.style.display = 'none';
+      if (btnShare) btnShare.className = 'native-doc-btn native-doc-btn-primary';
+      if (btnShareLabel) btnShareLabel.textContent = 'Ouvrir / Partager avec…';
+    }
 
     if (btnShare) {
       btnShare.onclick = async (ev) => {
@@ -13169,6 +13202,54 @@ function createMessageRowElement(msg, isSos = false) {
     }
   };
 
+  const pendingNativeDocOpens = new Map();
+
+  window.onNativeDocOpenStatus = function (reqId, stateStr, pct, errorMsg) {
+    const entry = pendingNativeDocOpens.get(String(reqId));
+    if (!entry) return;
+    const { cardEl, labelEl, baseSizeText } = entry;
+    const sizeEl = cardEl ? cardEl.querySelector('.file-size') : null;
+
+    if (stateStr === 'PROGRESS') {
+      if (sizeEl) sizeEl.textContent = `Ouverture… ${pct}%`;
+      if (labelEl) labelEl.textContent = `Ouverture… ${pct}%`;
+      return;
+    }
+
+    pendingNativeDocOpens.delete(String(reqId));
+    if (cardEl) cardEl.dataset.opening = '';
+
+    if (stateStr === 'OPENED') {
+      if (sizeEl) {
+        const cleanBase = (baseSizeText || '').replace(/\s*•\s*Hors-ligne\s*✓/g, '').trim();
+        sizeEl.textContent = cleanBase ? `${cleanBase} • Hors-ligne ✓` : 'Hors-ligne ✓';
+      }
+      if (labelEl) labelEl.textContent = 'Ouvrir maintenant (Hors-ligne ✓)';
+      window.closeNativeDocumentSheet();
+    } else if (stateStr === 'ERROR') {
+      if (sizeEl && baseSizeText) sizeEl.textContent = baseSizeText;
+      if (labelEl) labelEl.textContent = 'Ouvrir le document';
+      if (typeof showToast === 'function') {
+        showToast(errorMsg || 'Impossible d\'ouvrir ce document hors-ligne.', 'error');
+      }
+    }
+  };
+
+  window.triggerNativeAndroidDocOpen = function (url, fileName, cardEl = null, labelEl = null) {
+    if (!window.DigiComAndroid || typeof window.DigiComAndroid.openFileNatively !== 'function') return false;
+    if (cardEl && cardEl.dataset.opening === '1') return true;
+    if (cardEl) cardEl.dataset.opening = '1';
+
+    const reqId = 'ndoc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const sizeEl = cardEl ? cardEl.querySelector('.file-size') : null;
+    const baseSizeText = cardEl ? (cardEl.dataset.baseSize || (sizeEl ? sizeEl.textContent.trim() : '')) : '';
+    pendingNativeDocOpens.set(reqId, { cardEl, labelEl, baseSizeText });
+
+    const absUrl = new URL(url, window.location.origin).href;
+    window.DigiComAndroid.openFileNatively(reqId, absUrl, fileName || 'Document', localStorage.getItem('digicom_token') || '');
+    return true;
+  };
+
   window.handleFileCardClick = function (event, cardEl) {
     if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       if (event) { event.preventDefault(); event.stopPropagation(); }
@@ -13177,8 +13258,26 @@ function createMessageRowElement(msg, isSos = false) {
     const url = cardEl.dataset.url;
     const fn = cardEl.dataset.fn || 'Document';
     const sizeEl = cardEl.querySelector('.file-size');
-    const sizeStr = sizeEl ? sizeEl.textContent.trim() : '';
+    const sizeStr = sizeEl ? sizeEl.textContent.replace(/\s*•\s*Hors-ligne\s*✓/g, '').trim() : '';
     if (!url) return;
+
+    // Étape 3: Direct 1-tap WhatsApp-style native document launch on Android APK (with 0s offline cache!)
+    if (
+      window.DigiComAndroid &&
+      typeof window.DigiComAndroid.hasNativeDocumentOpener === 'function' &&
+      window.DigiComAndroid.hasNativeDocumentOpener()
+    ) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      if (navigator.vibrate) {
+        try { navigator.vibrate(10); } catch (e) { }
+      }
+      window.triggerNativeAndroidDocOpen(url, fn, cardEl, null);
+      return;
+    }
+
     window.openNativeDocumentSheet(url, fn, sizeStr, event);
   };
 
@@ -16793,7 +16892,7 @@ function createMessageRowElement(msg, isSos = false) {
       const safeFileNameJs = escapeHtml(fname).replace(/'/g, "\\'");
       return `
       <div class="drawer-file-card">
-        <div class="drawer-file-info">
+        <div class="drawer-file-info" style="cursor:pointer;" onclick="if(window.DigiComAndroid&&window.DigiComAndroid.hasNativeDocumentOpener&&window.DigiComAndroid.hasNativeDocumentOpener()){window.triggerNativeAndroidDocOpen('${safeFileUrlJs}','${safeFileNameJs}',null,null);}else if(window.openNativeDocumentSheet){window.openNativeDocumentSheet('${safeFileUrlJs}','${safeFileNameJs}','${escapeHtml(fsize)}',event);}">
           <div class="drawer-file-name" title="${escapeHtml(fname)}">${escapeHtml(fname)}</div>
           <div class="drawer-file-meta">${escapeHtml(f.sender_name)} • ${dateStr} ${fsize ? '• ' + fsize : ''}</div>
         </div>

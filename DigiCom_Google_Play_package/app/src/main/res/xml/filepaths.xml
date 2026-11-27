@@ -1,5 +1,6 @@
 <paths>
     <files-path path="twa_splash/" name="twa_splash" />
+    <files-path path="doc_cache/" name="doc_cache" />
     <cache-path path="shared_docs/" name="shared_docs" />
     <cache-path path="camera_captures/" name="camera_captures" />
     <cache-path path="opened_docs/" name="opened_docs" />

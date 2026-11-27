@@ -78,7 +78,10 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import org.json.JSONObject;
 
@@ -251,7 +254,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.2");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.3");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -744,38 +747,44 @@ public class LauncherActivity extends Activity {
                     try {
                         String absUrl = resolveAppUrl(url);
                         String safeName = sanitizeFileName(fileName, "document_digicom");
-                        File dir = new File(getCacheDir(), "shared_docs");
-                        if (!dir.exists()) dir.mkdirs();
-                        File outFile = new File(dir, safeName);
+                        File cachedDoc = resolvePersistentDocCacheFile(absUrl, safeName);
+                        File outFile;
 
-                        conn = (HttpURLConnection) new URL(absUrl).openConnection();
-                        conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(25000);
-                        String cookie = CookieManager.getInstance().getCookie(absUrl);
-                        if (cookie != null && !cookie.isEmpty()) {
-                            conn.setRequestProperty("Cookie", cookie);
-                        }
-                        if (bearerToken != null && !bearerToken.isEmpty()) {
-                            conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
-                        }
+                        if (cachedDoc != null && cachedDoc.exists() && cachedDoc.length() > 32L) {
+                            outFile = cachedDoc;
+                        } else {
+                            File dir = new File(getCacheDir(), "shared_docs");
+                            if (!dir.exists()) dir.mkdirs();
+                            outFile = new File(dir, safeName);
 
-                        String contentType = conn.getContentType();
-                        InputStream in = conn.getInputStream();
-                        FileOutputStream fos = new FileOutputStream(outFile);
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = in.read(buf)) != -1) {
-                            fos.write(buf, 0, n);
+                            conn = (HttpURLConnection) new URL(absUrl).openConnection();
+                            conn.setConnectTimeout(15000);
+                            conn.setReadTimeout(25000);
+                            String cookie = CookieManager.getInstance().getCookie(absUrl);
+                            if (cookie != null && !cookie.isEmpty()) {
+                                conn.setRequestProperty("Cookie", cookie);
+                            }
+                            if (bearerToken != null && !bearerToken.isEmpty()) {
+                                conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                            }
+
+                            InputStream in = conn.getInputStream();
+                            FileOutputStream fos = new FileOutputStream(outFile);
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) != -1) {
+                                fos.write(buf, 0, n);
+                            }
+                            fos.flush();
+                            fos.close();
+                            in.close();
                         }
-                        fos.flush();
-                        fos.close();
-                        in.close();
 
                         final Uri contentUri = FileProvider.getUriForFile(
                                 LauncherActivity.this,
                                 getPackageName() + ".fileprovider",
                                 outFile);
-                        final String mime = determineMime(safeName, contentType);
+                        final String mime = determineRichDocumentMime(safeName, conn != null ? conn.getContentType() : null);
 
                         runOnUiThread(new Runnable() {
                             @Override
@@ -921,6 +930,32 @@ public class LauncherActivity extends Activity {
                     launchNativeDocOrAudioPickerInternal(true);
                 }
             });
+        }
+
+        // ---------------- ÉTAPE 3: NATIVE DOCUMENT CACHE & DIRECT ACTION_VIEW ----------------
+
+        @JavascriptInterface
+        public boolean hasNativeDocumentOpener() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean isDocumentCachedOffline(final String url, final String fileName) {
+            try {
+                File f = resolvePersistentDocCacheFile(url, fileName);
+                return f != null && f.exists() && f.length() > 32L;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void openFileNatively(
+                final String requestId,
+                final String url,
+                final String fileName,
+                final String bearerToken) {
+            openDocumentWithOfflineCacheAsync(requestId, url, fileName, bearerToken);
         }
     }
 
@@ -2439,6 +2474,256 @@ public class LauncherActivity extends Activity {
                         + escapeJsString(fileName) + "',"
                         + fileSize + ",'"
                         + escapeJsString(mimeType) + "','"
+                        + escapeJsString(errorMsg) + "');";
+                mWebView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    // =========================================================================
+    // ÉTAPE 3: PERSISTENT OFFLINE DOCUMENT CACHE & NATIVE ACTION_VIEW OPENER
+    // =========================================================================
+
+    private static final long MAX_DOC_CACHE_BYTES = 250L * 1024L * 1024L; // 250 MB LRU cap
+
+    private File resolvePersistentDocCacheFile(String rawUrl, String rawFileName) {
+        String absUrl = resolveAppUrl(rawUrl);
+        String cleanUrlKey = absUrl.split("#")[0].split("\\?")[0];
+        String fallbackName = Uri.parse(cleanUrlKey).getLastPathSegment();
+        if (fallbackName == null || fallbackName.isEmpty()) fallbackName = "document.pdf";
+        String safeName = sanitizeFileName(rawFileName, fallbackName);
+        if (!safeName.contains(".") && fallbackName.contains(".")) {
+            safeName = safeName + fallbackName.substring(fallbackName.lastIndexOf('.'));
+        }
+
+        String hashPrefix = shortSha256Hex(cleanUrlKey);
+        File cacheDir = new File(getFilesDir(), "doc_cache");
+        if (!cacheDir.exists()) cacheDir.mkdirs();
+        return new File(cacheDir, hashPrefix + "_" + safeName);
+    }
+
+    private String shortSha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(12);
+            for (int i = 0; i < 6 && i < digest.length; i++) {
+                sb.append(String.format("%02x", digest[i] & 0xff));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return String.valueOf(Math.abs(input.hashCode()));
+        }
+    }
+
+    private String determineRichDocumentMime(String fileName, String serverContentType) {
+        if (fileName != null) {
+            int dot = fileName.lastIndexOf('.');
+            if (dot >= 0 && dot < fileName.length() - 1) {
+                String ext = fileName.substring(dot + 1).toLowerCase();
+                switch (ext) {
+                    case "pdf": return "application/pdf";
+                    case "doc": return "application/msword";
+                    case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+                    case "xls": return "application/vnd.ms-excel";
+                    case "xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                    case "ppt": return "application/vnd.ms-powerpoint";
+                    case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+                    case "csv": return "text/csv";
+                    case "txt":
+                    case "log":
+                    case "md": return "text/plain";
+                    case "zip": return "application/zip";
+                    case "rar": return "application/vnd.rar";
+                }
+            }
+        }
+        return determineMime(fileName != null ? fileName : "", serverContentType);
+    }
+
+    private void pruneDocCacheIfNeeded(File cacheDir, File keepFile) {
+        try {
+            File[] files = cacheDir.listFiles();
+            if (files == null || files.length <= 5) return;
+            long total = 0L;
+            for (File f : files) {
+                if (f.isFile()) total += f.length();
+            }
+            if (total <= MAX_DOC_CACHE_BYTES) return;
+
+            Arrays.sort(files, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(a.lastModified(), b.lastModified());
+                }
+            });
+            for (File f : files) {
+                if (total <= (MAX_DOC_CACHE_BYTES * 80L / 100L)) break;
+                if (keepFile != null && f.getAbsolutePath().equals(keepFile.getAbsolutePath())) continue;
+                long len = f.length();
+                if (f.delete()) total -= len;
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void openDocumentWithOfflineCacheAsync(
+            final String requestId,
+            final String rawUrl,
+            final String rawFileName,
+            final String bearerToken) {
+        final String absUrl = resolveAppUrl(rawUrl);
+        final File targetFile = resolvePersistentDocCacheFile(absUrl, rawFileName);
+        final String displayFileName = (rawFileName != null && !rawFileName.trim().isEmpty())
+                ? rawFileName.trim()
+                : targetFile.getName();
+
+        // Fast-path: 0ms instant offline launch when already cached!
+        if (targetFile.exists() && targetFile.length() > 32L) {
+            try { targetFile.setLastModified(System.currentTimeMillis()); } catch (Exception ignored) {}
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    launchNativeActionViewForCachedFile(requestId, targetFile, displayFileName, null);
+                }
+            });
+            return;
+        }
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                File partFile = new File(targetFile.getParentFile(), targetFile.getName() + ".part");
+                try {
+                    notifyNativeDocStatusJs(requestId, "PROGRESS", 2, "");
+                    conn = (HttpURLConnection) new URL(absUrl).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(60000);
+                    String cookie = CookieManager.getInstance().getCookie(absUrl);
+                    if (cookie != null && !cookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie);
+                    }
+                    if (bearerToken != null && !bearerToken.isEmpty()) {
+                        conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                    }
+
+                    int status = conn.getResponseCode();
+                    if (status < 200 || status >= 300) {
+                        throw new Exception("Document introuvable ou hors-ligne (HTTP " + status + ")");
+                    }
+
+                    final String serverContentType = conn.getContentType();
+                    long contentLen = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                            ? conn.getContentLengthLong()
+                            : conn.getContentLength();
+
+                    InputStream in = conn.getInputStream();
+                    FileOutputStream fos = new FileOutputStream(partFile);
+                    byte[] buf = new byte[32768];
+                    long downloaded = 0L;
+                    int lastPct = 2;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        fos.write(buf, 0, n);
+                        downloaded += n;
+                        if (contentLen > 0) {
+                            int pct = (int) Math.min(98L, Math.round((downloaded * 100.0) / contentLen));
+                            if (pct >= lastPct + 5) {
+                                lastPct = pct;
+                                notifyNativeDocStatusJs(requestId, "PROGRESS", pct, "");
+                            }
+                        }
+                    }
+                    fos.flush();
+                    fos.close();
+                    in.close();
+
+                    if (!partFile.exists() || partFile.length() <= 32L) {
+                        try { partFile.delete(); } catch (Exception ignored) {}
+                        throw new Exception("Fichier téléchargé incomplet.");
+                    }
+
+                    if (targetFile.exists()) {
+                        try { targetFile.delete(); } catch (Exception ignored) {}
+                    }
+                    if (!partFile.renameTo(targetFile)) {
+                        // Fallback copy if rename fails
+                        FileInputStream fin = new FileInputStream(partFile);
+                        FileOutputStream fout = new FileOutputStream(targetFile);
+                        int r;
+                        while ((r = fin.read(buf)) != -1) fout.write(buf, 0, r);
+                        fout.flush();
+                        fout.close();
+                        fin.close();
+                        try { partFile.delete(); } catch (Exception ignored) {}
+                    }
+
+                    pruneDocCacheIfNeeded(targetFile.getParentFile(), targetFile);
+
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            launchNativeActionViewForCachedFile(requestId, targetFile, displayFileName, serverContentType);
+                        }
+                    });
+                } catch (Exception e) {
+                    try { if (partFile.exists()) partFile.delete(); } catch (Exception ignored) {}
+                    notifyNativeDocStatusJs(requestId, "ERROR", 0,
+                            e.getMessage() != null ? e.getMessage() : "Connexion requise pour le premier téléchargement.");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void launchNativeActionViewForCachedFile(
+            String requestId,
+            File cachedFile,
+            String displayName,
+            String serverContentType) {
+        try {
+            Uri contentUri = FileProvider.getUriForFile(
+                    this,
+                    getPackageName() + ".fileprovider",
+                    cachedFile);
+            String mime = determineRichDocumentMime(displayName, serverContentType);
+
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+            viewIntent.setDataAndType(contentUri, mime);
+            viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+            try {
+                startActivity(viewIntent);
+                notifyNativeDocStatusJs(requestId, "OPENED", 100, "");
+                return;
+            } catch (Exception noDirectViewer) {
+                // Fallback: system chooser with ACTION_VIEW or ACTION_SEND if no default viewer registered
+                Intent shareFallback = new Intent(Intent.ACTION_SEND);
+                shareFallback.setType(mime);
+                shareFallback.putExtra(Intent.EXTRA_STREAM, contentUri);
+                shareFallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(shareFallback, displayName));
+                notifyNativeDocStatusJs(requestId, "OPENED", 100, "");
+            }
+        } catch (Exception e) {
+            notifyNativeDocStatusJs(requestId, "ERROR", 0, "Aucune application compatible trouvée pour ouvrir ce fichier.");
+        }
+    }
+
+    private void notifyNativeDocStatusJs(
+            final String requestId,
+            final String stateStr,
+            final int pct,
+            final String errorMsg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mWebView == null) return;
+                String js = "window.onNativeDocOpenStatus && window.onNativeDocOpenStatus('"
+                        + escapeJsString(requestId) + "','"
+                        + escapeJsString(stateStr) + "',"
+                        + pct + ",'"
                         + escapeJsString(errorMsg) + "');";
                 mWebView.evaluateJavascript(js, null);
             }

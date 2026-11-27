@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1554" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1554">
+    <link rel="preload" href="/css/style.min.css?v=1555" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1555">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -4124,6 +4124,14 @@
         </div>
         <pre class="native-doc-text-preview" id="native-doc-text-preview" style="display: none;"></pre>
         <div class="native-doc-actions">
+          <button type="button" class="native-doc-btn native-doc-btn-primary" id="btn-native-doc-open" style="display: none;">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+            <span id="btn-native-doc-open-label">Ouvrir le document</span>
+          </button>
           <button type="button" class="native-doc-btn native-doc-btn-primary" id="btn-native-doc-share">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
               stroke-linecap="round" stroke-linejoin="round">
@@ -4149,10 +4157,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1554" defer></script>
-    <script src="/js/idb-store.min.js?v=1554" defer></script>
-    <script src="/js/push-client.min.js?v=1554" defer></script>
-    <script src="/js/app.min.js?v=1554" defer></script>
+    <script src="/socket.io/socket.io.js?v=1555" defer></script>
+    <script src="/js/idb-store.min.js?v=1555" defer></script>
+    <script src="/js/push-client.min.js?v=1555" defer></script>
+    <script src="/js/app.min.js?v=1555" defer></script>
   </body>
 
 </html>
