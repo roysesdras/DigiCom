@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1555';
+const DIGICOM_ASSET_VERSION = '1556';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -12961,6 +12961,23 @@ function createMessageRowElement(msg, isSos = false) {
     }
   };
 
+  window.onNativeGallerySaved = function (success, fileName, mediaKind, errorMsg) {
+    if (success) {
+      const label = mediaKind === 'video' ? 'Vidéo enregistrée dans la Galerie' : 'Photo enregistrée dans la Galerie';
+      if (typeof showInAppToast === 'function') {
+        showInAppToast({
+          title: label,
+          body: `Album DigiCom • ${fileName || ''}`.replace(/\s*•\s*$/, ''),
+          type: 'private'
+        });
+      } else if (typeof window.showToast === 'function') {
+        window.showToast(`${label} (Album DigiCom)`, 'success');
+      }
+    } else if (errorMsg && typeof window.showToast === 'function') {
+      window.showToast(errorMsg, 'error');
+    }
+  };
+
   // Native background Blob download helper (Zero page navigation, zero Chrome top loading bar, zero external tab)
   window.triggerNativeDownload = async function (url, fileName, event) {
     if (event) {
@@ -13966,6 +13983,11 @@ function createMessageRowElement(msg, isSos = false) {
       if (downloadBtn) {
         downloadBtn.href = url;
         downloadBtn.download = fileName || 'image_' + Date.now();
+        const dlLabel = downloadBtn.querySelector('span');
+        if (dlLabel) {
+          const isNativeGallery = Boolean(window.DigiComAndroid && typeof window.DigiComAndroid.hasNativeGallerySaver === 'function' && window.DigiComAndroid.hasNativeGallerySaver());
+          dlLabel.textContent = isNativeGallery ? 'Enregistrer dans Galerie' : 'Télécharger';
+        }
       }
       lightbox.style.display = 'flex';
     }

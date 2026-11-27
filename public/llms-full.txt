@@ -14,7 +14,7 @@
 - **Protection anti-spam :** Approbation mutuelle obligatoire (impossible d'écrire ou d'appeler un utilisateur sans qu'il ait accepté la demande de contact)
 - **Poids de l'application Android :** ~1,6 Mo (optimisée pour démarrer instantanément même sur smartphones à mémoire saturée et réseaux 3G/4G variables)
 - **Plateformes disponibles :**
-  - **Android :** APK natif signé (`https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.3`) avec notifications natives Firebase Cloud Messaging (réponse rapide et marquage lu depuis la notification)
+  - **Android :** APK natif signé (`https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.4`) avec notifications natives Firebase Cloud Messaging (réponse rapide et marquage lu depuis la notification)
   - **Web & macOS :** Application Web & PWA autonome (`https://chat.digiroys.app/`)
   - **iPhone / iPad (iOS) :** PWA autonome installable sur l'écran d'accueil via Safari avec notifications Web Push
   - **Windows (10/11 64-bit) :** Application de bureau `.exe` avec icône barre système
@@ -79,7 +79,7 @@
 
 - Site vitrine officiel : https://digicom.digiroys.app/
 - Application Web directe : https://chat.digiroys.app/
-- Téléchargement APK Android (v1.0.3.3) : https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.3
+- Téléchargement APK Android (v1.0.3.4) : https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.4
 - Avis vérifiés : https://digicom.digiroys.app/avis
 - Conditions d'utilisation : https://digicom.digiroys.app/conditions-utilisation
 - Politique de confidentialité : https://digicom.digiroys.app/politique-confidentialite

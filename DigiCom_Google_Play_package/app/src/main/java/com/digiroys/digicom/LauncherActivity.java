@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -27,6 +28,7 @@ import android.media.AudioManager;
 import android.media.ExifInterface;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
+import android.media.MediaScannerConnection;
 import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.Build;
@@ -75,6 +77,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -254,7 +257,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.3");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.4");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -957,6 +960,18 @@ public class LauncherActivity extends Activity {
                 final String bearerToken) {
             openDocumentWithOfflineCacheAsync(requestId, url, fileName, bearerToken);
         }
+
+        // ---------------- ÉTAPE 4: NATIVE GALLERY ALBUM SAVING (MediaStore) ----------------
+
+        @JavascriptInterface
+        public boolean hasNativeGallerySaver() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void saveMediaToGallery(final String url, final String fileName, final String bearerToken) {
+            saveMediaToGalleryAlbumAsync(url, fileName, bearerToken);
+        }
     }
 
     private String resolveAppUrl(String rawUrl) {
@@ -984,9 +999,29 @@ public class LauncherActivity extends Activity {
     }
 
     private void enqueueSystemDownload(String rawUrl, String rawFileName, String bearerToken) {
+        String absUrl = resolveAppUrl(rawUrl);
+        String urlPath = absUrl.split("#")[0].split("\\?")[0];
+        String candidateName = (rawFileName != null && !rawFileName.trim().isEmpty())
+                ? rawFileName.trim()
+                : Uri.parse(urlPath).getLastPathSegment();
+        if (isGalleryVisualMedia(candidateName, urlPath)) {
+            saveMediaToGalleryAlbumAsync(absUrl, candidateName, bearerToken);
+            return;
+        }
+        enqueueRawDownloadManagerOnly(absUrl, rawFileName, bearerToken, Environment.DIRECTORY_DOWNLOADS, null);
+    }
+
+    private void enqueueRawDownloadManagerOnly(
+            String absUrl,
+            String rawFileName,
+            String bearerToken,
+            String publicDir,
+            String subFolder) {
         try {
-            String absUrl = resolveAppUrl(rawUrl);
             String safeName = sanitizeFileName(rawFileName, "DigiCom_" + System.currentTimeMillis());
+            String destSubPath = (subFolder != null && !subFolder.isEmpty())
+                    ? (subFolder + "/" + safeName)
+                    : safeName;
 
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(absUrl));
             String cookie = CookieManager.getInstance().getCookie(absUrl);
@@ -999,7 +1034,9 @@ public class LauncherActivity extends Activity {
             req.setTitle(safeName);
             req.setDescription("Téléchargement DigiCom");
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName);
+            req.setDestinationInExternalPublicDir(
+                    publicDir != null ? publicDir : Environment.DIRECTORY_DOWNLOADS,
+                    destSubPath);
 
             DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm != null) {
@@ -2726,6 +2763,224 @@ public class LauncherActivity extends Activity {
                         + pct + ",'"
                         + escapeJsString(errorMsg) + "');";
                 mWebView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    // =========================================================================
+    // ÉTAPE 4: NATIVE GALLERY ALBUM SAVING (Pictures/DigiCom & Movies/DigiCom)
+    // =========================================================================
+
+    private boolean isGalleryVisualMedia(String fileName, String fallbackPath) {
+        String ext = extractLowerExt(fileName);
+        if (ext.isEmpty()) ext = extractLowerExt(fallbackPath);
+        return isGalleryImageExt(ext) || isGalleryVideoExt(ext);
+    }
+
+    private boolean isGalleryImageExt(String ext) {
+        return "jpg".equals(ext) || "jpeg".equals(ext) || "png".equals(ext)
+                || "webp".equals(ext) || "gif".equals(ext) || "heic".equals(ext);
+    }
+
+    private boolean isGalleryVideoExt(String ext) {
+        return "mp4".equals(ext) || "mov".equals(ext) || "webm".equals(ext)
+                || "mkv".equals(ext) || "3gp".equals(ext);
+    }
+
+    private String extractLowerExt(String nameOrPath) {
+        if (nameOrPath == null) return "";
+        String clean = nameOrPath.split("#")[0].split("\\?")[0].trim();
+        int dot = clean.lastIndexOf('.');
+        if (dot >= 0 && dot < clean.length() - 1) {
+            return clean.substring(dot + 1).toLowerCase();
+        }
+        return "";
+    }
+
+    private String resolveGalleryMime(String ext, boolean isVideo, String serverContentType) {
+        if (serverContentType != null && (serverContentType.startsWith("image/") || serverContentType.startsWith("video/"))) {
+            return serverContentType.split(";")[0].trim();
+        }
+        if (isVideo) {
+            if ("webm".equals(ext)) return "video/webm";
+            if ("mkv".equals(ext)) return "video/x-matroska";
+            if ("mov".equals(ext)) return "video/quicktime";
+            if ("3gp".equals(ext)) return "video/3gpp";
+            return "video/mp4";
+        }
+        if ("png".equals(ext)) return "image/png";
+        if ("webp".equals(ext)) return "image/webp";
+        if ("gif".equals(ext)) return "image/gif";
+        if ("heic".equals(ext)) return "image/heic";
+        return "image/jpeg";
+    }
+
+    private void saveMediaToGalleryAlbumAsync(
+            final String rawUrl,
+            final String rawFileName,
+            final String bearerToken) {
+        final String absUrl = resolveAppUrl(rawUrl);
+        final String urlPath = absUrl.split("#")[0].split("\\?")[0];
+        String ext = extractLowerExt(rawFileName);
+        if (ext.isEmpty()) ext = extractLowerExt(urlPath);
+        if (ext.isEmpty()) ext = "jpg";
+
+        final boolean isVideo = isGalleryVideoExt(ext);
+        final String finalExt = ext;
+        String baseFallback = (isVideo ? "DigiCom_Video_" : "DigiCom_Photo_") + System.currentTimeMillis() + "." + finalExt;
+        String cleanedName = sanitizeFileName(rawFileName, baseFallback);
+        if (!cleanedName.contains(".")) {
+            cleanedName = cleanedName + "." + finalExt;
+        }
+        final String finalSafeName = cleanedName;
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                Uri insertedMediaUri = null;
+                try {
+                    conn = (HttpURLConnection) new URL(absUrl).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(60000);
+                    String cookie = CookieManager.getInstance().getCookie(absUrl);
+                    if (cookie != null && !cookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie);
+                    }
+                    if (bearerToken != null && !bearerToken.isEmpty()) {
+                        conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                    }
+
+                    int status = conn.getResponseCode();
+                    if (status < 200 || status >= 300) {
+                        throw new Exception("HTTP " + status);
+                    }
+
+                    String mime = resolveGalleryMime(finalExt, isVideo, conn.getContentType());
+                    InputStream in = conn.getInputStream();
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContentResolver cr = getContentResolver();
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.MediaColumns.DISPLAY_NAME, finalSafeName);
+                        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                                (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/DigiCom");
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                        Uri collection = isVideo
+                                ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                                : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+
+                        insertedMediaUri = cr.insert(collection, values);
+                        if (insertedMediaUri == null) {
+                            in.close();
+                            throw new Exception("Impossible de créer l'entrée dans la Galerie.");
+                        }
+
+                        OutputStream os = cr.openOutputStream(insertedMediaUri);
+                        if (os == null) {
+                            in.close();
+                            throw new Exception("Flux d'écriture Galerie indisponible.");
+                        }
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            os.write(buf, 0, n);
+                        }
+                        os.flush();
+                        os.close();
+                        in.close();
+
+                        ContentValues ready = new ContentValues();
+                        ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        cr.update(insertedMediaUri, ready, null, null);
+                    } else {
+                        // Android 7.0 – 9.0 (API 24–28)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                            in.close();
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    enqueueRawDownloadManagerOnly(
+                                            absUrl,
+                                            finalSafeName,
+                                            bearerToken,
+                                            isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES,
+                                            "DigiCom");
+                                }
+                            });
+                            return;
+                        }
+                        File basePub = Environment.getExternalStoragePublicDirectory(
+                                isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES);
+                        File albumDir = new File(basePub, "DigiCom");
+                        if (!albumDir.exists()) albumDir.mkdirs();
+                        File outFile = new File(albumDir, finalSafeName);
+
+                        FileOutputStream fos = new FileOutputStream(outFile);
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                        }
+                        fos.flush();
+                        fos.close();
+                        in.close();
+
+                        MediaScannerConnection.scanFile(
+                                LauncherActivity.this,
+                                new String[]{outFile.getAbsolutePath()},
+                                new String[]{mime},
+                                null);
+                    }
+
+                    notifyGallerySaveJs(true, finalSafeName, isVideo ? "video" : "image", "");
+                } catch (Exception e) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && insertedMediaUri != null) {
+                        try { getContentResolver().delete(insertedMediaUri, null, null); } catch (Exception ignored) {}
+                    }
+                    // Seamless fallback to DownloadManager inside Pictures/DigiCom or Movies/DigiCom
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            enqueueRawDownloadManagerOnly(
+                                    absUrl,
+                                    finalSafeName,
+                                    bearerToken,
+                                    isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES,
+                                    "DigiCom");
+                        }
+                    });
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void notifyGallerySaveJs(
+            final boolean success,
+            final String fileName,
+            final String mediaKind,
+            final String errorMsg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mWebView != null) {
+                    String js = "window.onNativeGallerySaved && window.onNativeGallerySaved("
+                            + success + ",'"
+                            + escapeJsString(fileName) + "','"
+                            + escapeJsString(mediaKind) + "','"
+                            + escapeJsString(errorMsg) + "');";
+                    mWebView.evaluateJavascript(js, null);
+                } else if (success) {
+                    Toast.makeText(
+                            LauncherActivity.this,
+                            ("video".equals(mediaKind) ? "Vidéo" : "Photo") + " enregistrée dans la Galerie (DigiCom)",
+                            Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }
