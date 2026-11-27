@@ -362,6 +362,40 @@ body {
   box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
 }
 
+@media (max-width: 768px) {
+  .sidebar-bottom-bar,
+  .sidebar-bottom-bar.sidebar-header {
+    height: 78px;
+    min-height: 78px;
+    padding: 0 0.95rem;
+  }
+
+  .sidebar-fab-add-contact {
+    bottom: calc(78px + 16px);
+  }
+
+  .sidebar-bottom-bar .sidebar-user-avatar {
+    width: 51px;
+    height: 51px;
+    min-width: 51px;
+    font-size: 1.22rem;
+  }
+
+  .sidebar-bottom-bar .header-actions {
+    gap: 0.52rem;
+  }
+
+  .sidebar-bottom-bar .action-btn {
+    width: 47px;
+    height: 47px;
+  }
+
+  .sidebar-bottom-bar .action-btn svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
 
   .sidebar-bottom-bar,
@@ -373,6 +407,18 @@ body {
 
   .sidebar-fab-add-contact {
     bottom: calc(75px + 16px + env(safe-area-inset-bottom));
+  }
+
+  @media (max-width: 768px) {
+    .sidebar-bottom-bar,
+    .sidebar-bottom-bar.sidebar-header {
+      height: calc(78px + env(safe-area-inset-bottom));
+      min-height: calc(78px + env(safe-area-inset-bottom));
+    }
+
+    .sidebar-fab-add-contact {
+      bottom: calc(78px + 16px + env(safe-area-inset-bottom));
+    }
   }
 }
 
@@ -3792,8 +3838,15 @@ input[type="search"] {
   display: none;
   align-items: center;
   justify-content: center;
-  z-index: 200;
+  z-index: 999995;
   padding: 1.5rem;
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
+}
+
+.lightbox-backdrop * {
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
 }
 
 .lightbox-container {
@@ -3807,7 +3860,7 @@ input[type="search"] {
 
 .lightbox-container img {
   max-width: 100%;
-  max-height: 85vh;
+  max-height: 82vh;
   border-radius: var(--radius-md);
   border: 1px solid rgba(255, 255, 255, 0.12);
   object-fit: contain;
@@ -3815,13 +3868,14 @@ input[type="search"] {
 }
 
 .lightbox-header-actions {
-  position: absolute;
-  top: -45px;
-  right: 0;
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top, 16px));
+  right: 16px;
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  z-index: 10;
+  z-index: 999999;
+  pointer-events: auto;
 }
 
 .btn-lightbox-download {
@@ -8065,8 +8119,8 @@ input[type="search"] {
   .sidebar-bottom-bar,
   .sidebar-bottom-bar.sidebar-header {
     padding: 0 0.8rem;
-    height: 73px;
-    min-height: 73px;
+    height: 76px;
+    min-height: 76px;
   }
 
   .sidebar-bottom-bar .brand-box {
@@ -8075,28 +8129,28 @@ input[type="search"] {
   }
 
   .sidebar-bottom-bar .sidebar-user-avatar {
-    width: 46px;
-    height: 46px;
-    min-width: 46px;
-    font-size: 1.12rem;
+    width: 49px;
+    height: 49px;
+    min-width: 49px;
+    font-size: 1.18rem;
   }
 
   .sidebar-bottom-bar .brand-name {
-    font-size: 1.01rem;
+    font-size: 1.04rem;
   }
 
   .sidebar-bottom-bar .header-actions {
-    gap: 0.4rem;
+    gap: 0.42rem;
   }
 
   .sidebar-bottom-bar .action-btn {
-    width: 42px;
-    height: 42px;
+    width: 45px;
+    height: 45px;
   }
 
   .sidebar-bottom-bar .action-btn svg {
-    width: 21px;
-    height: 21px;
+    width: 23px;
+    height: 23px;
   }
 
   .contact-card,
@@ -14761,8 +14815,19 @@ html.electron-desktop .sidebar-top-bar a,
 html.electron-desktop .chat-header .chat-header-actions,
 html.electron-desktop .chat-header button,
 html.electron-desktop .chat-header input,
-html.electron-desktop .chat-header a {
+html.electron-desktop .chat-header a,
+html.electron-desktop .modal-backdrop,
+html.electron-desktop .modal-backdrop *,
+html.electron-desktop .native-doc-backdrop,
+html.electron-desktop .native-doc-backdrop *,
+html.electron-desktop .confirm-dialog-backdrop,
+html.electron-desktop .confirm-dialog-backdrop * {
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+
+html.electron-desktop .lightbox-header-actions {
+  top: 48px;
+  right: 16px;
 }
 

@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1551';
+const DIGICOM_ASSET_VERSION = '1552';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -12607,6 +12607,31 @@ function createMessageRowElement(msg, isSos = false) {
     if (window.DigiComAndroid && typeof window.DigiComAndroid.downloadFile === 'function') {
       const absUrl = new URL(cleanUrl, window.location.origin).href;
       window.DigiComAndroid.downloadFile(absUrl, safeName, localStorage.getItem('digicom_token') || '');
+      return;
+    }
+
+    // Electron Desktop (.deb / .exe): use same-origin attachment download so Electron's will-navigate guard
+    // never diverts blob: URLs to xdg-open, and Chromium triggers native OS file saving immediately.
+    if (window.digicomDesktop && window.digicomDesktop.isElectron) {
+      if (typeof window.digicomDesktop.downloadFile === 'function') {
+        const absUrl = new URL(cleanUrl, window.location.origin).href;
+        window.digicomDesktop.downloadFile(absUrl, safeName);
+      } else {
+        const dlUrl = new URL(cleanUrl, window.location.origin);
+        dlUrl.searchParams.set('download', '1');
+        dlUrl.searchParams.set('name', safeName);
+        let dlIframe = document.getElementById('digicom-electron-dl-frame');
+        if (!dlIframe) {
+          dlIframe = document.createElement('iframe');
+          dlIframe.id = 'digicom-electron-dl-frame';
+          dlIframe.style.display = 'none';
+          document.body.appendChild(dlIframe);
+        }
+        dlIframe.src = dlUrl.href;
+      }
+      if (typeof showInAppToast === 'function') {
+        showInAppToast({ title: 'Téléchargement lancé', body: safeName, type: 'private' });
+      }
       return;
     }
 

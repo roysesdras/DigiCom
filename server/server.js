@@ -622,8 +622,11 @@ app.get('/uploads/:filename', async (req, res) => {
       res.setHeader('Content-Type', 'audio/ogg');
     }
 
-    if (!safeInlineExts.includes(ext)) {
-      res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/["\r\n]/g, '')}"`);
+    const wantsDownload = req.query && (req.query.download === '1' || req.query.download === 'true');
+    if (wantsDownload || !safeInlineExts.includes(ext)) {
+      const requestedName = (req.query && req.query.name) ? path.basename(String(req.query.name)) : fileName;
+      const safeDispName = (requestedName || fileName).replace(/["\r\n]/g, '');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDispName}"`);
     }
     return res.sendFile(localFile);
   } else {

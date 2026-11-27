@@ -93,7 +93,7 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(APP_URL)) {
+    if (!url.startsWith(APP_URL) && !url.startsWith('blob:') && !url.startsWith('data:')) {
       event.preventDefault();
       shell.openExternal(url);
     }
@@ -154,6 +154,13 @@ ipcMain.on('window-toggle-maximize', () => {
 
 ipcMain.on('window-close', () => {
   if (mainWindow) mainWindow.close();
+});
+
+ipcMain.on('download-file', (_event, payload) => {
+  if (!mainWindow || !payload || !payload.url) return;
+  try {
+    mainWindow.webContents.downloadURL(String(payload.url));
+  } catch (e) { }
 });
 
 ipcMain.on('show-notification', (_event, payload) => {
