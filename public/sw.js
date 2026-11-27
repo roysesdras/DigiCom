@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1556';
+const CACHE_NAME = 'digicom-pwa-v1557';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -646,17 +646,23 @@ self.addEventListener('push', (event) => {
 
     let iconUrl = '/img/icon-192.png';
     let badgeUrl = '/img/badge-72.png';
+    let imageUrl = '';
     try {
       if (data.icon) iconUrl = new URL(data.icon, self.location.origin).href;
     } catch (e) { }
     try {
       if (data.badge) badgeUrl = new URL(data.badge, self.location.origin).href;
     } catch (e) { }
+    try {
+      const rawImage = data.image || payloadData.image || '';
+      if (rawImage) imageUrl = new URL(rawImage, self.location.origin).href;
+    } catch (e) { }
 
     const options = {
       body: finalBody,
       icon: iconUrl,
       badge: badgeUrl,
+      ...(imageUrl ? { image: imageUrl } : {}),
       vibrate: isAnnouncement ? [300, 150, 300] : [200, 100, 200],
       data: {
         url: payloadData.url || data.url || '/',
@@ -673,10 +679,12 @@ self.addEventListener('push', (event) => {
       requireInteraction: isCall ? true : false,
       silent: false,
       timestamp: now,
-      actions: [
-        { action: 'reply', title: 'Répondre' },
-        { action: 'mark_read', title: 'Marquer lu' }
-      ]
+      actions: isAnnouncement
+        ? [{ action: 'open', title: "Voir l'annonce" }]
+        : [
+            { action: 'reply', title: 'Répondre' },
+            { action: 'mark_read', title: 'Marquer lu' }
+          ]
     };
 
     // App Badging API for PWA app icon on mobile / desktop

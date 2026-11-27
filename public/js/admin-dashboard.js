@@ -14,6 +14,9 @@
     metrics: null,
     users: [],
     onlineUsersList: [],
+    activeAnnouncement: null,
+    broadcastImageUrl: '',
+    isUploadingBroadcastImage: false,
     searchQuery: '',
     activeTab: 'metrics', // 'metrics' | 'users' | 'broadcast'
     isLoading: false
@@ -900,18 +903,28 @@
     }
   }
 
-  async function sendBroadcast(message) {
+  async function fetchActiveAnnouncement() {
+    try {
+      const res = await adminFetch('/api/announcements/latest', { headers: { 'Accept': 'application/json' } });
+      const data = await res.json();
+      if (data.success) {
+        state.activeAnnouncement = data.announcement || null;
+      }
+    } catch (e) { }
+  }
+
+  async function sendBroadcast({ title, message, imageUrl }) {
     try {
       const res = await adminFetch('/api/admin/broadcast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message })
+        body: JSON.stringify({ title, message, imageUrl })
       });
       const data = await res.json();
       if (data.success) {
-        if (window.showToast) window.showToast('Annonce diffusée en direct et par notification Push.', 'success');
-        const txt = document.getElementById('broadcast-text');
-        if (txt) txt.value = '';
+        if (window.showToast) window.showToast('Annonce diffusée en direct et par notification Push à tous les appareils !', 'success');
+        state.broadcastImageUrl = '';
+        await fetchActiveAnnouncement();
         renderAdminContent();
       } else {
         if (window.showToast) window.showToast(data.error || 'Erreur lors de l\'envoi', 'error');
@@ -937,13 +950,14 @@
       });
       const data = await res.json();
       if (data.success) {
-        alert('L\'annonce a été désactivée avec succès.');
+        state.activeAnnouncement = null;
+        if (window.showToast) window.showToast('L\'annonce active a été désactivée avec succès.', 'success');
         renderAdminContent();
       } else {
-        alert(data.error || 'Erreur lors de la désactivation');
+        if (window.showToast) window.showToast(data.error || 'Erreur lors de la désactivation', 'error');
       }
     } catch (e) {
-      alert('Erreur réseau');
+      if (window.showToast) window.showToast('Erreur réseau', 'error');
     }
   }
 
@@ -1218,23 +1232,58 @@
         });
       });
     } else if (state.activeTab === 'broadcast') {
+      const activeAnn = state.activeAnnouncement;
       container.innerHTML = `
+        ${activeAnn ? `
+          <div class="broadcast-card" style="margin-bottom: 1rem; border: 1px solid rgba(16, 185, 129, 0.28) !important; background: rgba(16, 185, 129, 0.06);">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:0.5rem;">
+              <span style="font-size:0.76rem; font-weight:700; color:#34d399; text-transform:uppercase; letter-spacing:0.04em;">● Annonce actuellement active</span>
+              <span style="font-size:0.74rem; color:#94a3b8;">${activeAnn.created_at ? new Date(activeAnn.created_at).toLocaleString('fr-FR') : ''}</span>
+            </div>
+            <div style="font-weight:700; color:#f8fafc; font-size:0.98rem; margin-bottom:0.35rem;">${escapeHtml(activeAnn.title || 'Annonce')}</div>
+            <div style="font-size:0.85rem; color:#cbd5e1; white-space:pre-wrap; max-height:110px; overflow-y:auto;">${escapeHtml(activeAnn.content || '')}</div>
+            ${activeAnn.image_url ? `<div style="margin-top:0.5rem;"><img src="${escapeHtml(activeAnn.image_url)}" alt="Image d'annonce" style="max-height:90px; border-radius:8px; object-fit:cover;"></div>` : ''}
+          </div>
+        ` : ''}
+
         <div class="broadcast-card">
           <div class="broadcast-header">
             <div class="broadcast-icon-box">${icons.bell}</div>
             <div>
-              <h3 class="broadcast-title">Diffusion d'une annonce générale</h3>
-              <p class="broadcast-desc">Ce message sera immédiatement affiché en alerte prioritaire sur les écrans des membres connectés et transmis en notification Push aux smartphones.</p>
+              <h3 class="broadcast-title">Diffusion d'une annonce générale système</h3>
+              <p class="broadcast-desc">Affiche une fiche officielle structurée à tous les membres (en direct ou à leur prochaine ouverture) et envoie une notification Push sur tous les smartphones Android et ordinateurs.</p>
             </div>
           </div>
-          
+
+          <div class="broadcast-input-box" style="margin-bottom: 0.75rem;">
+            <label for="broadcast-title-input" style="display:block; font-size:0.78rem; font-weight:600; color:#94a3b8; margin-bottom:0.35rem;">Titre de l'annonce</label>
+            <input type="text" id="broadcast-title-input" placeholder="Ex : Mise à jour DigiCom v1.0.3.5 disponible !" maxlength="140"
+              style="width:100%; padding:0.72rem 0.9rem; border-radius:10px; background:rgba(15,23,42,0.85); color:#f8fafc; border:1px solid rgba(255,255,255,0.12) !important; font-size:0.92rem;">
+          </div>
+
           <div class="broadcast-input-box">
-            <textarea id="broadcast-text" placeholder="Saisissez votre annonce officielle ici..." rows="4"></textarea>
+            <label for="broadcast-text" style="display:block; font-size:0.78rem; font-weight:600; color:#94a3b8; margin-bottom:0.35rem;">Contenu structuré (sauts de ligne, **gras**, listes "- ", titres "### ", liens https://...)</label>
+            <textarea id="broadcast-text" placeholder="Bonjour à tous,\n\nVoici les nouveautés de cette version :\n- **Notes vocales HD** avec écoute discrète à l'oreille\n- **Ouverture hors-ligne** instantanée de vos PDF et documents\n\nTéléchargez la mise à jour : https://digicom.digiroys.app/DigiCom.apk" rows="6"></textarea>
+          </div>
+
+          <div style="margin: 0.85rem 0; display:flex; flex-wrap:wrap; align-items:center; gap:0.75rem;">
+            <input type="file" id="broadcast-image-input" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;">
+            <button type="button" id="btn-pick-broadcast-image" class="admin-btn-action" style="padding:0.55rem 0.9rem; font-size:0.82rem;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+              <span>${state.isUploadingBroadcastImage ? 'Envoi de l\'image...' : (state.broadcastImageUrl ? 'Changer l\'image jointe' : 'Joindre une image / capture (optionnel)')}</span>
+            </button>
+            ${state.broadcastImageUrl ? `
+              <div style="display:inline-flex; align-items:center; gap:0.5rem; background:rgba(15,23,42,0.8); padding:4px 10px 4px 6px; border-radius:10px;">
+                <img src="${escapeHtml(state.broadcastImageUrl)}" alt="Aperçu" style="width:42px; height:42px; object-fit:cover; border-radius:6px;">
+                <span style="font-size:0.76rem; color:#34d399; font-weight:600;">Image prête</span>
+                <button type="button" id="btn-remove-broadcast-image" style="background:none; border:none; color:#f87171; cursor:pointer; font-weight:700; padding:2px 4px;" title="Retirer l'image">✕</button>
+              </div>
+            ` : ''}
           </div>
 
           <div class="broadcast-actions">
             <button type="button" class="btn-send-broadcast" id="btn-submit-broadcast">
-              ${icons.bell} <span>Diffuser l'annonce</span>
+              ${icons.bell} <span>Diffuser l'annonce à tous</span>
             </button>
             <button type="button" class="btn-clear-broadcast" id="btn-clear-broadcast">
               ${icons.trash} <span>Désactiver l'annonce active</span>
@@ -1243,15 +1292,70 @@
         </div>
       `;
 
+      const imgInput = document.getElementById('broadcast-image-input');
+      const btnPickImg = document.getElementById('btn-pick-broadcast-image');
+      if (btnPickImg && imgInput) {
+        btnPickImg.addEventListener('click', () => {
+          if (!state.isUploadingBroadcastImage) imgInput.click();
+        });
+        imgInput.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const savedTitle = (document.getElementById('broadcast-title-input') || {}).value || '';
+          const savedText = (document.getElementById('broadcast-text') || {}).value || '';
+          state.isUploadingBroadcastImage = true;
+          renderAdminContent();
+          if (document.getElementById('broadcast-title-input')) document.getElementById('broadcast-title-input').value = savedTitle;
+          if (document.getElementById('broadcast-text')) document.getElementById('broadcast-text').value = savedText;
+
+          try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const upRes = await adminFetch('/api/upload', { method: 'POST', body: fd });
+            const upData = await upRes.json();
+            if (upRes.ok && upData && upData.url) {
+              state.broadcastImageUrl = upData.url;
+              if (window.showToast) window.showToast('Image jointe à l\'annonce avec succès.', 'success');
+            } else {
+              if (window.showToast) window.showToast((upData && upData.error) || 'Échec de l\'envoi de l\'image', 'error');
+            }
+          } catch (err) {
+            if (window.showToast) window.showToast('Erreur réseau lors de l\'envoi de l\'image', 'error');
+          } finally {
+            state.isUploadingBroadcastImage = false;
+            renderAdminContent();
+            if (document.getElementById('broadcast-title-input')) document.getElementById('broadcast-title-input').value = savedTitle;
+            if (document.getElementById('broadcast-text')) document.getElementById('broadcast-text').value = savedText;
+          }
+        });
+      }
+
+      const btnRemoveImg = document.getElementById('btn-remove-broadcast-image');
+      if (btnRemoveImg) {
+        btnRemoveImg.addEventListener('click', () => {
+          const savedTitle = (document.getElementById('broadcast-title-input') || {}).value || '';
+          const savedText = (document.getElementById('broadcast-text') || {}).value || '';
+          state.broadcastImageUrl = '';
+          renderAdminContent();
+          if (document.getElementById('broadcast-title-input')) document.getElementById('broadcast-title-input').value = savedTitle;
+          if (document.getElementById('broadcast-text')) document.getElementById('broadcast-text').value = savedText;
+        });
+      }
+
       const btn = document.getElementById('btn-submit-broadcast');
       if (btn) {
         btn.addEventListener('click', () => {
-          const text = document.getElementById('broadcast-text').value;
-          if (!text || !text.trim()) {
-            alert('Veuillez saisir un texte d\'annonce.');
+          const titleVal = (document.getElementById('broadcast-title-input') || {}).value || '';
+          const text = (document.getElementById('broadcast-text') || {}).value || '';
+          if (!text.trim()) {
+            if (window.showToast) window.showToast('Veuillez saisir le texte de votre annonce.', 'error');
             return;
           }
-          sendBroadcast(text);
+          sendBroadcast({
+            title: titleVal.trim(),
+            message: text,
+            imageUrl: state.broadcastImageUrl || null
+          });
         });
       }
 
@@ -1344,7 +1448,7 @@
 
     document.body.style.overflow = 'hidden';
     overlay.style.display = 'flex';
-    Promise.all([fetchMetrics(), fetchUsers()]).then(() => {
+    Promise.all([fetchMetrics(), fetchUsers(), fetchActiveAnnouncement()]).then(() => {
       renderAdminContent();
     });
   }

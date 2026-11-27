@@ -148,6 +148,9 @@ public class LauncherActivity extends Activity {
     private String mPendingUploadBearerToken = null;
     private File mPendingCameraPhotoFile = null;
 
+    // Étape 5: Active Salon Meeting Only (Zero 1-to-1 calls)
+    private boolean mIsSalonMeetingActive = false;
+
     private static class StagedFile {
         final File tempFile;
         final String displayName;
@@ -257,7 +260,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.4");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.5");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -972,6 +975,23 @@ public class LauncherActivity extends Activity {
         public void saveMediaToGallery(final String url, final String fileName, final String bearerToken) {
             saveMediaToGalleryAlbumAsync(url, fileName, bearerToken);
         }
+
+        // ---------------- ÉTAPE 5: SALON MEETING FOREGROUND SERVICE (SALON ONLY) ----------------
+
+        @JavascriptInterface
+        public boolean hasNativeSalonMeetingGuard() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void setSalonMeetingActive(final boolean active, final String salonName) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    setSalonMeetingForegroundInternal(active, salonName);
+                }
+            });
+        }
     }
 
     private String resolveAppUrl(String rawUrl) {
@@ -1117,6 +1137,7 @@ public class LauncherActivity extends Activity {
     protected void onDestroy() {
         stopHardwareAacRecordingInternal(true);
         updateVoiceProximityWatchInternal(false, null, 1.0f, null);
+        setSalonMeetingForegroundInternal(false, null);
         if (mWebView != null) {
             try {
                 mRootLayout.removeView(mWebView);
@@ -2983,5 +3004,33 @@ public class LauncherActivity extends Activity {
                 }
             }
         });
+    }
+
+    // =========================================================================
+    // ÉTAPE 5: SALON MEETING FOREGROUND SERVICE GUARD (SALON MEETINGS ONLY)
+    // =========================================================================
+
+    private void setSalonMeetingForegroundInternal(boolean active, String salonName) {
+        try {
+            if (active) {
+                mIsSalonMeetingActive = true;
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                Intent svc = new Intent(this, SalonMeetingForegroundService.class);
+                svc.setAction(SalonMeetingForegroundService.ACTION_START);
+                svc.putExtra(SalonMeetingForegroundService.EXTRA_SALON_NAME, salonName != null ? salonName : "Salon");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc);
+                } else {
+                    startService(svc);
+                }
+            } else {
+                if (!mIsSalonMeetingActive) return;
+                mIsSalonMeetingActive = false;
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                Intent svc = new Intent(this, SalonMeetingForegroundService.class);
+                svc.setAction(SalonMeetingForegroundService.ACTION_STOP);
+                stopService(svc);
+            }
+        } catch (Exception ignored) {}
     }
 }

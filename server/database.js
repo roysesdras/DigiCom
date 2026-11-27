@@ -180,6 +180,9 @@ if (pgUrl) {
     pgPool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_key_hash TEXT DEFAULT NULL`).catch((e) => {
       console.warn('[-] Could not ensure backup_key_hash column on PostgreSQL:', e.message);
     });
+    pgPool.query(`ALTER TABLE system_announcements ADD COLUMN IF NOT EXISTS image_url TEXT DEFAULT NULL`).catch((e) => {
+      console.warn('[-] Could not ensure image_url column on system_announcements:', e.message);
+    });
   } catch (err) {
     console.warn('[-] Could not initialize PostgreSQL pool, falling back to SQLite:', err.message);
     pgPool = null;
@@ -828,7 +831,12 @@ async function getAdminSubscriptions() {
 }
 
 async function getAllPushSubscriptions() {
-  return await all(`SELECT DISTINCT endpoint, p256dh, auth, user_id FROM push_subscriptions`);
+  return await all(`
+    SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
+    FROM push_subscriptions ps
+    INNER JOIN users u ON ps.user_id = u.id
+    WHERE COALESCE(u.is_banned, 0) = 0
+  `);
 }
 
 async function deleteSubscriptionByEndpoint(endpoint) {
@@ -836,15 +844,30 @@ async function deleteSubscriptionByEndpoint(endpoint) {
 }
 
 // System Announcements Helpers
-async function createSystemAnnouncement({ title, content, authorId, authorName }) {
-  const res = await run(
-    `INSERT INTO system_announcements (title, content, author_id, author_name) VALUES (?, ?, ?, ?)`,
-    [title || '📢 Annonce de l\'Administration', content, authorId || 'admin', authorName || 'Administration']
-  );
+async function createSystemAnnouncement({ title, content, imageUrl = null, authorId, authorName }) {
+  try {
+    await run(`UPDATE system_announcements SET is_active = 0 WHERE is_active = 1`);
+  } catch (e) { }
+  const cleanTitle = title || 'Annonce Officielle DigiCom';
+  const cleanImg = imageUrl ? String(imageUrl).trim() : null;
+  let res;
+  try {
+    res = await run(
+      `INSERT INTO system_announcements (title, content, image_url, author_id, author_name) VALUES (?, ?, ?, ?, ?)`,
+      [cleanTitle, content, cleanImg, authorId || 'admin', authorName || 'Administration']
+    );
+  } catch (colErr) {
+    try { await run(`ALTER TABLE system_announcements ADD COLUMN image_url TEXT DEFAULT NULL`); } catch (e2) { }
+    res = await run(
+      `INSERT INTO system_announcements (title, content, image_url, author_id, author_name) VALUES (?, ?, ?, ?, ?)`,
+      [cleanTitle, content, cleanImg, authorId || 'admin', authorName || 'Administration']
+    );
+  }
   return {
     id: res.lastID,
-    title: title || '📢 Annonce de l\'Administration',
+    title: cleanTitle,
     content,
+    image_url: cleanImg,
     author_id: authorId,
     author_name: authorName,
     created_at: new Date().toISOString()

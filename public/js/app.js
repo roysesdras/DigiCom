@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1556';
+const DIGICOM_ASSET_VERSION = '1557';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -1484,8 +1484,26 @@ async function navigateToTarget(targetData) {
   } catch (e) { }
 
   if (targetData.type === 'admin_announcement' || (rawUrl && rawUrl.includes('announcement'))) {
-    if (window.showAdminAnnouncementModal) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      if (cleanUrl.searchParams.has('announcement')) {
+        cleanUrl.searchParams.delete('announcement');
+        const qs = cleanUrl.searchParams.toString();
+        window.history.replaceState({}, document.title, cleanUrl.pathname + (qs ? '?' + qs : '') + cleanUrl.hash);
+      }
+    } catch (e) { }
+
+    if (targetData && targetData.content && window.showAdminAnnouncementModal) {
       window.showAdminAnnouncementModal(targetData);
+    } else {
+      authFetch('/api/announcements/latest')
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+          if (d && d.success && d.announcement && window.showAdminAnnouncementModal) {
+            window.showAdminAnnouncementModal(d.announcement);
+          }
+        })
+        .catch(() => { });
     }
     return;
   }
@@ -1786,9 +1804,10 @@ function initSocket() {
     updateActiveContactStatus();
   });
 
-  // Admin announcement modal removed per user preference
   state.socket.on('admin_announcement', (data) => {
-    // Silent / no modal
+    if (data && data.content && typeof window.showAdminAnnouncementModal === 'function') {
+      window.showAdminAnnouncementModal(data);
+    }
   });
 
   state.socket.on('admin_reset_request', (data) => {
@@ -3144,9 +3163,89 @@ window.showToast = function (msg, type = 'info') {
   }, 3200);
 };
 
+let currentActiveAnnouncementId = null;
+
+function formatStructuredAnnouncementHtml(rawText) {
+  const safe = String(rawText || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const inlineFormat = (str) => str
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+
+  const lines = safe.replace(/\r\n/g, '\n').split('\n');
+  const htmlParts = [];
+  let inList = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (/^#{1,3}\s+/.test(trimmed)) {
+      if (inList) { htmlParts.push('</ul>'); inList = false; }
+      htmlParts.push(`<h4>${inlineFormat(trimmed.replace(/^#{1,3}\s+/, ''))}</h4>`);
+    } else if (/^[-•*]\s+/.test(trimmed)) {
+      if (!inList) { htmlParts.push('<ul>'); inList = true; }
+      htmlParts.push(`<li>${inlineFormat(trimmed.replace(/^[-•*]\s+/, ''))}</li>`);
+    } else if (!trimmed) {
+      if (inList) { htmlParts.push('</ul>'); inList = false; }
+    } else {
+      if (inList) { htmlParts.push('</ul>'); inList = false; }
+      htmlParts.push(`<p>${inlineFormat(trimmed)}</p>`);
+    }
+  }
+  if (inList) htmlParts.push('</ul>');
+  return htmlParts.join('');
+}
+
 window.showAdminAnnouncementModal = function (data) {
-  // Modal removed per user preference
-  return;
+  if (!data || !data.content) return;
+  const modal = document.getElementById('modal-admin-announcement');
+  if (!modal) return;
+
+  currentActiveAnnouncementId = data.id || data.announcementId || null;
+
+  const titleEl = document.getElementById('announcement-modal-title');
+  const timeEl = document.getElementById('announcement-modal-time');
+  const imgWrap = document.getElementById('announcement-modal-image-wrap');
+  const imgEl = document.getElementById('announcement-modal-image');
+  const contentEl = document.getElementById('announcement-modal-content');
+
+  if (titleEl) {
+    titleEl.textContent = data.title || 'Annonce Officielle DigiCom';
+  }
+  if (timeEl) {
+    const author = data.author_name || 'Direction DigiCom';
+    const ts = data.created_at || data.timestamp;
+    const dateLabel = ts ? new Date(ts).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+    timeEl.textContent = dateLabel ? `Diffusé par ${author} • ${dateLabel}` : `Diffusé par ${author}`;
+  }
+
+  const imageUrl = data.image_url || data.image || '';
+  if (imgWrap && imgEl) {
+    if (imageUrl) {
+      imgEl.src = imageUrl;
+      imgEl.onclick = () => {
+        if (typeof window.openLightbox === 'function') {
+          window.openLightbox(imageUrl, 'annonce_digicom.jpg');
+        }
+      };
+      imgWrap.style.display = 'block';
+    } else {
+      imgWrap.style.display = 'none';
+      imgEl.removeAttribute('src');
+    }
+  }
+
+  if (contentEl) {
+    contentEl.innerHTML = formatStructuredAnnouncementHtml(data.content);
+  }
+
+  modal.style.display = 'flex';
+  pushAndroidBackState('modal-admin-announcement');
 };
 
 window.confirmAdminAnnouncement = function () {
@@ -21357,6 +21456,13 @@ function createMessageRowElement(msg, isSos = false) {
       const api = new window.JitsiMeetExternalAPI(domain, options);
       salonMeetingState.api = api;
 
+      // Étape 5: Activate Native Android Foreground Service strictly for Salon Meetings (keeps mic/Wi-Fi/Bluetooth alive when switching apps)
+      if (window.DigiComAndroid && typeof window.DigiComAndroid.setSalonMeetingActive === 'function') {
+        try {
+          window.DigiComAndroid.setSalonMeetingActive(true, salonName || (state.activeSalon && state.activeSalon.name) || 'Salon');
+        } catch (e) { }
+      }
+
       const immediateIframe = container.querySelector('iframe');
       if (immediateIframe) {
         immediateIframe.setAttribute('allow', iframeAllowPolicy);
@@ -21451,6 +21557,13 @@ function createMessageRowElement(msg, isSos = false) {
     // RÈGLE ABSOLUE : Seul l'hôte qui a démarré la réunion peut y mettre fin pour tout le monde.
     // Les autres participants ne font que QUITTER pour eux-mêmes (fenêtre fermée, réunion toujours en cours dans le salon).
     const shouldNotifyEnd = wasHost && (forceEndServer === true || forceEndServer !== false);
+
+    // Stop Native Android Salon Meeting Foreground Service immediately when leaving or closing
+    if (window.DigiComAndroid && typeof window.DigiComAndroid.setSalonMeetingActive === 'function') {
+      try {
+        window.DigiComAndroid.setSalonMeetingActive(false, '');
+      } catch (e) { }
+    }
 
     // Fermer la fenêtre Document PiP si active
     if (salonMeetingState.docPipWindow) {

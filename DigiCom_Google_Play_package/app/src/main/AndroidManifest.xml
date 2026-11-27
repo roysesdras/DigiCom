@@ -51,8 +51,11 @@
     <!-- Vibreur & Retours haptiques -->
     <uses-permission android:name="android.permission.VIBRATE"/>
 
-    <!-- Maintien en éveil pendant vocaux et appels + téléchargements anciens Android -->
+    <!-- Maintien en éveil pendant vocaux et réunions de Salon + téléchargements anciens Android -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     
 
@@ -265,6 +268,11 @@
         <receiver
             android:name=".FcmActionReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".SalonMeetingForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback|microphone" />
 
         <activity
             android:name=".FcmSyncActivity"

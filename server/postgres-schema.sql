@@ -285,6 +285,7 @@ CREATE TABLE IF NOT EXISTS system_announcements (
     id BIGSERIAL PRIMARY KEY,
     title VARCHAR(255) NOT NULL,
     content TEXT NOT NULL,
+    image_url TEXT DEFAULT NULL,
     author_id TEXT,
     author_name VARCHAR(150),
     is_active SMALLINT DEFAULT 1,

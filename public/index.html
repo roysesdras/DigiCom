@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1556" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1556">
+    <link rel="preload" href="/css/style.min.css?v=1557" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1557">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -3837,8 +3837,12 @@
           Annonce Générale
         </h3>
         <div id="announcement-modal-time"
-          style="font-size: 0.78rem; color: #94a3b8; margin-bottom: 1.35rem; font-weight: 500;">
+          style="font-size: 0.78rem; color: #94a3b8; margin-bottom: 1.15rem; font-weight: 500;">
           Diffusé par la Direction
+        </div>
+        <div id="announcement-modal-image-wrap" style="display: none; margin-bottom: 1rem;">
+          <img id="announcement-modal-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Illustration de l'annonce"
+            style="width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; cursor: pointer;">
         </div>
         <div id="announcement-modal-content" class="announcement-content-box">
         </div>
@@ -4157,10 +4161,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1556" defer></script>
-    <script src="/js/idb-store.min.js?v=1556" defer></script>
-    <script src="/js/push-client.min.js?v=1556" defer></script>
-    <script src="/js/app.min.js?v=1556" defer></script>
+    <script src="/socket.io/socket.io.js?v=1557" defer></script>
+    <script src="/js/idb-store.min.js?v=1557" defer></script>
+    <script src="/js/push-client.min.js?v=1557" defer></script>
+    <script src="/js/app.min.js?v=1557" defer></script>
   </body>
 
 </html>

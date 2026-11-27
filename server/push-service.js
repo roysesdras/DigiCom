@@ -282,6 +282,7 @@ async function sendFcmNativeNotification(subscription, payloadObj, isCall) {
   const actionToken = (subUserId && (salonId || contactId))
     ? signFcmActionToken({ userId: subUserId, salonId, contactId })
     : '';
+  const imageUrl = String(payloadObj.image || dataPayload.image || '');
 
   const fcmBody = {
     message: {
@@ -295,7 +296,8 @@ async function sendFcmNativeNotification(subscription, payloadObj, isCall) {
         url: targetUrl,
         type: msgType,
         tag,
-        actionToken
+        actionToken,
+        image: imageUrl
       },
       android: {
         priority: 'high',

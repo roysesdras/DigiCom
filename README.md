@@ -8,7 +8,7 @@
 
 [![Site Officiel](https://img.shields.io/badge/Site_Officiel-digicom.digiroys.app-10b981?style=for-the-badge)](https://digicom.digiroys.app/)
 [![Application Web](https://img.shields.io/badge/Lancer_sur_le_Web-chat.digiroys.app-059669?style=for-the-badge)](https://chat.digiroys.app/)
-[![APK Android](https://img.shields.io/badge/Android_APK-1.6_Mo_(Signé)-34d399?style=for-the-badge)](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.4)
+[![APK Android](https://img.shields.io/badge/Android_APK-1.6_Mo_(Signé)-34d399?style=for-the-badge)](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.5)
 
 *Conçu et propulsé par [Digiroys Tech Studio](https://digiroys.app/)*
 
@@ -63,7 +63,7 @@ Les messageries grand public mélangent votre vie familiale, des statuts vidéos
 
 | Plateforme | Accès / Téléchargement |
 | :--- | :--- |
-| **Android (Tous smartphones & Huawei)** | [Télécharger l'APK Officiel Signé (`DigiCom.apk`)](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.4) |
+| **Android (Tous smartphones & Huawei)** | [Télécharger l'APK Officiel Signé (`DigiCom.apk`)](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.5) |
 | **Navigateur Web, macOS & iPad** | [Ouvrir `chat.digiroys.app`](https://chat.digiroys.app/) |
 | **iPhone (iOS Safari PWA)** | [Installer sur l'écran d'accueil](https://chat.digiroys.app/?ios_install=1) |
 | **Windows 10 / 11 (64-bit)** | [Télécharger `DigiCom-Setup-1.0.0.exe` (GitHub Releases)](https://github.com/roysesdras/DigiCom/releases/latest/download/DigiCom-Setup-1.0.0.exe) |

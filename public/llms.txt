@@ -17,7 +17,7 @@
 - [DigiCom pour Freelances, Coachs & Formateurs](https://digicom.digiroys.app/freelances-et-formateurs): Relation client par @pseudo sans exposer son numéro privé, suivi de contrats, échéances et versements.
 - [Fiche technique détaillée pour IA (llms-full.txt)](https://digicom.digiroys.app/llms-full.txt): Documentation exhaustive, tableau comparatif (DigiCom vs WhatsApp vs Slack) et spécifications complètes.
 - [Application Web & PWA](https://chat.digiroys.app/): Accès direct navigateur (PC, Mac, iPhone, iPad, Android).
-- [Téléchargement APK Android officiel signé](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.4): Application native Android légère (1,6 Mo, Android 7.0+).
+- [Téléchargement APK Android officiel signé](https://digicom.digiroys.app/DigiCom.apk?v=1.0.3.5): Application native Android légère (1,6 Mo, Android 7.0+).
 - [Avis utilisateurs vérifiés](https://digicom.digiroys.app/avis): Retours d'expérience de la communauté.
 - [Politique de confidentialité](https://digicom.digiroys.app/politique-confidentialite): Engagements zéro traçage publicitaire et chiffrement.
 - [Conditions d'utilisation](https://digicom.digiroys.app/conditions-utilisation): Règles d'usage du service.

@@ -17,6 +17,9 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.RemoteInput;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +56,7 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
         String type = "message";
         String tag = "digicom_general";
         String actionToken = "";
+        String imageUrl = "";
 
         if (data != null && !data.isEmpty()) {
             if (data.get("title") != null && !data.get("title").isEmpty()) {
@@ -72,6 +76,9 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
             }
             if (data.get("actionToken") != null) {
                 actionToken = data.get("actionToken");
+            }
+            if (data.get("image") != null) {
+                imageUrl = data.get("image");
             }
         } else if (remoteMessage.getNotification() != null) {
             if (remoteMessage.getNotification().getTitle() != null) {
@@ -100,10 +107,37 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
         }
 
         boolean isCall = "call_incoming".equalsIgnoreCase(type);
+        boolean isAnnouncement = "admin_announcement".equalsIgnoreCase(type);
         ensureNotificationChannels(this);
 
-        List<String> lines = appendMessageHistory(this, tag, body, isCall);
-        showNativeNotification(this, title, body, lines, url, tag, actionToken, isCall);
+        Bitmap bannerBitmap = null;
+        if (isAnnouncement && imageUrl != null && imageUrl.startsWith("http")) {
+            bannerBitmap = fetchAnnouncementBannerBitmap(imageUrl);
+        }
+
+        List<String> lines = appendMessageHistory(this, tag, body, isCall || isAnnouncement);
+        showNativeNotification(this, title, body, lines, url, tag, actionToken, isCall, bannerBitmap);
+    }
+
+    private Bitmap fetchAnnouncementBannerBitmap(String imageUrl) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(imageUrl).openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(7000);
+            conn.setDoInput(true);
+            conn.connect();
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                InputStream in = conn.getInputStream();
+                Bitmap bmp = BitmapFactory.decodeStream(in);
+                in.close();
+                return bmp;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return null;
     }
 
     public static void ensureNotificationChannels(Context context) {
@@ -233,6 +267,19 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
             String tag,
             String actionToken,
             boolean isCall) {
+        showNativeNotification(context, title, latestBody, lines, relativeOrFullUrl, tag, actionToken, isCall, null);
+    }
+
+    public static void showNativeNotification(
+            Context context,
+            String title,
+            String latestBody,
+            List<String> lines,
+            String relativeOrFullUrl,
+            String tag,
+            String actionToken,
+            boolean isCall,
+            Bitmap bannerBitmap) {
 
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
@@ -300,7 +347,13 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
                 .setCategory(isCall ? NotificationCompat.CATEGORY_CALL : NotificationCompat.CATEGORY_MESSAGE)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
 
-        if (largeIcon != null) {
+        if (bannerBitmap != null) {
+            builder.setStyle(new NotificationCompat.BigPictureStyle()
+                    .bigPicture(bannerBitmap)
+                    .bigLargeIcon((Bitmap) null)
+                    .setSummaryText(latestBody));
+            builder.setLargeIcon(bannerBitmap);
+        } else if (largeIcon != null) {
             builder.setLargeIcon(largeIcon);
         }
 

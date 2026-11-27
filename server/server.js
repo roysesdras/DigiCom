@@ -4235,16 +4235,18 @@ app.post('/api/admin/broadcast', authenticateToken, async (req, res) => {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ error: 'Accès réservé au SuperAdmin.' });
     }
-    const { message, title } = req.body || {};
+    const { message, title, imageUrl } = req.body || {};
     if (!message || !message.trim()) return res.status(400).json({ error: 'Message d\'annonce requis.' });
 
-    const cleanMsg = message.trim();
-    const cleanTitle = (title && title.trim()) ? title.trim() : '📢 Annonce de l\'Administration';
+    const cleanMsg = String(message).replace(/\r\n/g, '\n').trim();
+    const cleanTitle = (title && String(title).trim()) ? String(title).trim() : 'Annonce Officielle DigiCom';
+    const cleanImageUrl = (imageUrl && String(imageUrl).trim()) ? String(imageUrl).trim() : null;
 
     // 0. Enregistrer l'annonce en base de données pour consultation ultérieure
     const createdAnnouncement = await db.createSystemAnnouncement({
       title: cleanTitle,
       content: cleanMsg,
+      imageUrl: cleanImageUrl,
       authorId: req.user.id,
       authorName: req.user.displayName || req.user.username || 'Direction'
     });
@@ -4253,6 +4255,7 @@ app.post('/api/admin/broadcast', authenticateToken, async (req, res) => {
       id: createdAnnouncement.id,
       title: cleanTitle,
       content: cleanMsg,
+      image_url: cleanImageUrl,
       timestamp: createdAnnouncement.created_at || new Date().toISOString(),
       author_name: createdAnnouncement.author_name
     };
@@ -4260,17 +4263,28 @@ app.post('/api/admin/broadcast', authenticateToken, async (req, res) => {
     // 1. Diffuser en temps réel via WebSockets à tous les utilisateurs connectés
     io.emit('admin_announcement', announcementPayload);
 
-    // 2. Diffuser par Web Push Notification à TOUS les appareils enregistrés
+    // 2. Diffuser par Push (FCM Android Natif + Web Push PWA/Desktop) à TOUS les appareils enregistrés
+    const plainPreview = cleanMsg
+      .replace(/^#{1,3}\s+/gm, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\s*\n+\s*/g, ' • ')
+      .trim();
+    const origin = process.env.APP_URL || 'https://chat.digiroys.app';
+    const absoluteImg = cleanImageUrl ? new URL(cleanImageUrl, origin).href : '';
+
     pushService.sendNotificationToAll({
       title: cleanTitle,
-      body: cleanMsg.length > 120 ? cleanMsg.substring(0, 117) + '...' : cleanMsg,
+      body: plainPreview.length > 140 ? plainPreview.substring(0, 137) + '...' : plainPreview,
       icon: '/img/logos_notif.png',
       badge: '/img/badge-72.webp',
+      image: absoluteImg || undefined,
+      tag: `announcement_${createdAnnouncement.id}`,
       data: {
         type: 'admin_announcement',
-        announcementId: createdAnnouncement.id,
+        tag: `announcement_${createdAnnouncement.id}`,
+        announcementId: String(createdAnnouncement.id),
         title: cleanTitle,
-        content: cleanMsg,
+        image: absoluteImg,
         url: `/?announcement=${createdAnnouncement.id}`
       }
     }).catch(err => console.error('[-] Error sending broadcast push notification:', err));
