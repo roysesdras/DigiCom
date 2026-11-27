@@ -14,12 +14,23 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.MediaRecorder;
+import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
@@ -76,10 +87,12 @@ public class LauncherActivity extends Activity {
     private static final int REQ_MEDIA_PERMS = 1023;
     private static final int REQ_FILE_CHOOSER = 1024;
     private static final int REQ_POST_NOTIF_SYNC = 1025;
+    private static final int REQ_NATIVE_VOICE_MIC = 1026;
 
     private static final String APP_ORIGIN = "https://chat.digiroys.app";
     private static final String MEET_HOST = "meet.digiroys.app";
     private static final String STAGE_SHARE_ENDPOINT = "https://chat.digiroys.app/api/native-share-stage";
+    private static final String UPLOAD_ENDPOINT = "https://chat.digiroys.app/api/upload";
 
     private static final int STATUS_BAR_COLOR = Color.parseColor("#0B1216");
     private static final int NAV_BAR_COLOR = Color.parseColor("#070B0E");
@@ -94,6 +107,25 @@ public class LauncherActivity extends Activity {
 
     private boolean mWasShareIntent = false;
     private String mStagedShareSp = null;
+
+    // Étape 1: Native Hardware Voice Recorder (.m4a AAC) + Proximity Earpiece Routing
+    private MediaRecorder mNativeVoiceRecorder = null;
+    private File mCurrentVoiceFile = null;
+    private long mVoiceRecordStartMs = 0L;
+    private PowerManager.WakeLock mVoiceRecordWakeLock = null;
+
+    private SensorManager mSensorManager = null;
+    private Sensor mProximitySensor = null;
+    private SensorEventListener mProximityListener = null;
+    private PowerManager.WakeLock mProximityScreenWakeLock = null;
+    private boolean mVoiceProximityWatching = false;
+    private boolean mIsEarpiecePlaying = false;
+    private String mTrackedVoiceUrl = null;
+    private String mTrackedVoiceToken = null;
+    private float mTrackedVoiceSpeed = 1.0f;
+    private MediaPlayer mEarpiecePlayer = null;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    private Runnable mEarpieceProgressRunnable = null;
 
     private static class StagedFile {
         final File tempFile;
@@ -204,7 +236,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.0");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.1");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -462,6 +494,16 @@ public class LauncherActivity extends Activity {
             return;
         }
 
+        if (requestCode == REQ_NATIVE_VOICE_MIC) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (mWebView != null) {
+                mWebView.evaluateJavascript(
+                        "window.onNativeVoiceMicPermission && window.onNativeVoiceMicPermission(" + granted + ");",
+                        null);
+            }
+            return;
+        }
+
         if (requestCode == REQ_MEDIA_PERMS && mPendingWebPermissionRequest != null) {
             PermissionRequest req = mPendingWebPermissionRequest;
             mPendingWebPermissionRequest = null;
@@ -695,6 +737,70 @@ public class LauncherActivity extends Activity {
                 }
             }).start();
         }
+
+        // ---------------- ÉTAPE 1: NATIVE VOICE RECORDER & PROXIMITY EARPIECE ----------------
+
+        @JavascriptInterface
+        public boolean hasNativeVoiceRecorder() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String startNativeVoiceRecording() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_NATIVE_VOICE_MIC);
+                    }
+                });
+                return "PERMISSION_REQUIRED";
+            }
+            return startHardwareAacRecordingInternal();
+        }
+
+        @JavascriptInterface
+        public void cancelNativeVoiceRecording() {
+            stopHardwareAacRecordingInternal(true);
+        }
+
+        @JavascriptInterface
+        public void stopAndUploadVoiceNote(final String requestId, final String bearerToken) {
+            final VoiceRecordResult rec = stopHardwareAacRecordingInternal(false);
+            if (rec == null || rec.file == null || !rec.file.exists() || rec.file.length() < 256) {
+                if (rec != null && rec.file != null) {
+                    try { rec.file.delete(); } catch (Exception ignored) {}
+                }
+                notifyVoiceUploadResultJs(requestId, false, "", 0, "Aucun son capturé par le microphone.");
+                return;
+            }
+            uploadNativeVoiceFileAsync(requestId, rec.file, rec.durationSec, bearerToken);
+        }
+
+        @JavascriptInterface
+        public void setVoiceProximityActive(
+                final boolean active,
+                final String audioUrl,
+                final float speed,
+                final String bearerToken) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    updateVoiceProximityWatchInternal(active, audioUrl, speed, bearerToken);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void startEarpiecePlaybackFromSec(final double startSec) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    startNativeEarpiecePlayerAsync(Math.max(0, (int) Math.round(startSec * 1000.0)));
+                }
+            });
+        }
     }
 
     private String resolveAppUrl(String rawUrl) {
@@ -804,6 +910,9 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (mVoiceProximityWatching && !mIsEarpiecePlaying) {
+            updateVoiceProximityWatchInternal(false, null, 1.0f, null);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
                 CookieManager.getInstance().flush();
@@ -813,6 +922,8 @@ public class LauncherActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopHardwareAacRecordingInternal(true);
+        updateVoiceProximityWatchInternal(false, null, 1.0f, null);
         if (mWebView != null) {
             try {
                 mRootLayout.removeView(mWebView);
@@ -1229,5 +1340,515 @@ public class LauncherActivity extends Activity {
         }
         fis.close();
         out.writeBytes("\r\n");
+    }
+
+    // =========================================================================
+    // ÉTAPE 1: NATIVE HARDWARE AAC VOICE RECORDER + PROXIMITY EARPIECE ROUTING
+    // =========================================================================
+
+    private static class VoiceRecordResult {
+        final File file;
+        final int durationSec;
+
+        VoiceRecordResult(File file, int durationSec) {
+            this.file = file;
+            this.durationSec = durationSec;
+        }
+    }
+
+    private synchronized String startHardwareAacRecordingInternal() {
+        stopHardwareAacRecordingInternal(true);
+        try {
+            File voiceDir = new File(getCacheDir(), "voice_notes");
+            if (!voiceDir.exists()) voiceDir.mkdirs();
+            File outFile = new File(voiceDir, "voice_" + System.currentTimeMillis() + ".m4a");
+
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                mVoiceRecordWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "digicom:VoiceRecorderLock");
+                mVoiceRecordWakeLock.setReferenceCounted(false);
+                mVoiceRecordWakeLock.acquire(10 * 60 * 1000L); // Keep CPU & mic alive up to 10 min even if screen locks
+            }
+
+            MediaRecorder recorder;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                recorder = new MediaRecorder(this);
+            } else {
+                recorder = new MediaRecorder();
+            }
+            // Pure MIC source (never VOICE_COMMUNICATION during 1-way dictation -> zero hollow metallic DSP echo)
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioChannels(1);
+            recorder.setAudioSamplingRate(44100);
+            recorder.setAudioEncodingBitRate(64000);
+            recorder.setOutputFile(outFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+
+            mNativeVoiceRecorder = recorder;
+            mCurrentVoiceFile = outFile;
+            mVoiceRecordStartMs = System.currentTimeMillis();
+            return "OK";
+        } catch (Exception e) {
+            stopHardwareAacRecordingInternal(true);
+            return "ERROR:" + (e.getMessage() != null ? e.getMessage() : "recorder_init_failed");
+        }
+    }
+
+    private synchronized VoiceRecordResult stopHardwareAacRecordingInternal(boolean discardFile) {
+        MediaRecorder rec = mNativeVoiceRecorder;
+        File out = mCurrentVoiceFile;
+        long startMs = mVoiceRecordStartMs;
+
+        mNativeVoiceRecorder = null;
+        mCurrentVoiceFile = null;
+        mVoiceRecordStartMs = 0L;
+
+        if (mVoiceRecordWakeLock != null) {
+            try {
+                if (mVoiceRecordWakeLock.isHeld()) mVoiceRecordWakeLock.release();
+            } catch (Exception ignored) {}
+            mVoiceRecordWakeLock = null;
+        }
+
+        if (rec != null) {
+            try {
+                rec.stop();
+            } catch (Exception ignored) {}
+            try {
+                rec.reset();
+                rec.release();
+            } catch (Exception ignored) {}
+        }
+
+        if (discardFile) {
+            if (out != null && out.exists()) {
+                try { out.delete(); } catch (Exception ignored) {}
+            }
+            return null;
+        }
+
+        int durSec = Math.max(1, (int) ((System.currentTimeMillis() - startMs) / 1000L));
+        return new VoiceRecordResult(out, durSec);
+    }
+
+    private void uploadNativeVoiceFileAsync(
+            final String requestId,
+            final File voiceFile,
+            final int durationSec,
+            final String bearerToken) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String uploadedUrl = null;
+                String lastError = "Échec réseau lors de l'envoi vocal.";
+
+                for (int attempt = 1; attempt <= 2; attempt++) {
+                    HttpURLConnection conn = null;
+                    try {
+                        String boundary = "----DigiComVoiceUpload" + System.currentTimeMillis();
+                        conn = (HttpURLConnection) new URL(UPLOAD_ENDPOINT).openConnection();
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(45000);
+                        conn.setDoOutput(true);
+                        conn.setDoInput(true);
+                        conn.setUseCaches(false);
+                        conn.setRequestMethod("POST");
+
+                        String cookie = CookieManager.getInstance().getCookie(UPLOAD_ENDPOINT);
+                        if (cookie != null && !cookie.isEmpty()) {
+                            conn.setRequestProperty("Cookie", cookie);
+                        }
+                        if (bearerToken != null && !bearerToken.isEmpty()) {
+                            conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                        }
+                        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+
+                        DataOutputStream out = new DataOutputStream(conn.getOutputStream());
+                        StagedFile sf = new StagedFile(voiceFile, voiceFile.getName(), "audio/mp4");
+                        writeFileField(out, boundary, "file", sf);
+                        out.writeBytes("--" + boundary + "--\r\n");
+                        out.flush();
+                        out.close();
+
+                        int status = conn.getResponseCode();
+                        InputStream is = (status >= 200 && status < 300) ? conn.getInputStream() : conn.getErrorStream();
+                        String respBody = "";
+                        if (is != null) {
+                            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                            byte[] buf = new byte[4096];
+                            int r;
+                            while ((r = is.read(buf)) != -1) baos.write(buf, 0, r);
+                            is.close();
+                            respBody = baos.toString("UTF-8");
+                        }
+
+                        if (status >= 200 && status < 300) {
+                            JSONObject json = new JSONObject(respBody);
+                            uploadedUrl = json.optString("url", null);
+                            if (uploadedUrl != null && !uploadedUrl.isEmpty()) {
+                                break;
+                            }
+                        } else if (!respBody.isEmpty()) {
+                            try {
+                                JSONObject errJson = new JSONObject(respBody);
+                                lastError = errJson.optString("error", lastError);
+                            } catch (Exception ignored) {}
+                        }
+                    } catch (Exception e) {
+                        if (e.getMessage() != null) lastError = e.getMessage();
+                    } finally {
+                        if (conn != null) conn.disconnect();
+                    }
+
+                    if (attempt == 1) {
+                        try { Thread.sleep(1200L); } catch (InterruptedException ignored) {}
+                    }
+                }
+
+                try { voiceFile.delete(); } catch (Exception ignored) {}
+
+                if (uploadedUrl != null && !uploadedUrl.isEmpty()) {
+                    notifyVoiceUploadResultJs(requestId, true, uploadedUrl, durationSec, "");
+                } else {
+                    notifyVoiceUploadResultJs(requestId, false, "", 0, lastError);
+                }
+            }
+        }).start();
+    }
+
+    private void notifyVoiceUploadResultJs(
+            final String requestId,
+            final boolean success,
+            final String url,
+            final int durationSec,
+            final String errorMsg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mWebView == null) return;
+                String safeReq = escapeJsString(requestId);
+                String safeUrl = escapeJsString(url);
+                String safeErr = escapeJsString(errorMsg);
+                String js = "window.onNativeVoiceUploadResult && window.onNativeVoiceUploadResult('"
+                        + safeReq + "'," + success + ",'" + safeUrl + "'," + durationSec + ",'" + safeErr + "');";
+                mWebView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    private String escapeJsString(String raw) {
+        if (raw == null) return "";
+        return raw.replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\r", " ")
+                .replace("\n", " ");
+    }
+
+    private void updateVoiceProximityWatchInternal(
+            boolean active,
+            String audioUrl,
+            float speed,
+            String bearerToken) {
+        if (!active) {
+            mVoiceProximityWatching = false;
+            stopNativeEarpiecePlayerInternal(false);
+            if (mSensorManager != null && mProximityListener != null) {
+                try { mSensorManager.unregisterListener(mProximityListener); } catch (Exception ignored) {}
+            }
+            if (mProximityScreenWakeLock != null) {
+                try {
+                    if (mProximityScreenWakeLock.isHeld()) mProximityScreenWakeLock.release();
+                } catch (Exception ignored) {}
+                mProximityScreenWakeLock = null;
+            }
+            return;
+        }
+
+        mTrackedVoiceUrl = resolveAppUrl(audioUrl);
+        mTrackedVoiceSpeed = (speed > 0.4f && speed <= 3.0f) ? speed : 1.0f;
+        mTrackedVoiceToken = bearerToken;
+
+        if (isExternalHeadsetConnected()) {
+            // User already has Bluetooth / wired earphones in ear -> no need for proximity earpiece switch
+            return;
+        }
+
+        if (mSensorManager == null) {
+            mSensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        }
+        if (mSensorManager != null && mProximitySensor == null) {
+            mProximitySensor = mSensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+        }
+        if (mProximitySensor == null) return;
+
+        if (mProximityScreenWakeLock == null) {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                mProximityScreenWakeLock = pm.newWakeLock(
+                        PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                        "digicom:VoiceProximityScreenOff");
+                mProximityScreenWakeLock.setReferenceCounted(false);
+            }
+        }
+        if (mProximityScreenWakeLock != null && !mProximityScreenWakeLock.isHeld()) {
+            try { mProximityScreenWakeLock.acquire(10 * 60 * 1000L); } catch (Exception ignored) {}
+        }
+
+        if (mProximityListener == null) {
+            mProximityListener = new SensorEventListener() {
+                @Override
+                public void onSensorChanged(SensorEvent event) {
+                    if (!mVoiceProximityWatching || event == null || event.values == null || event.values.length == 0) {
+                        return;
+                    }
+                    float dist = event.values[0];
+                    float maxRange = mProximitySensor != null ? mProximitySensor.getMaximumRange() : 5.0f;
+                    boolean isNear = dist < maxRange && dist < 5.0f;
+
+                    if (isNear && !mIsEarpiecePlaying) {
+                        mIsEarpiecePlaying = true;
+                        if (mWebView != null) {
+                            // Ask JS to pause HTML5 loudspeaker immediately and hand over exact currentTime in seconds
+                            mWebView.evaluateJavascript(
+                                    "window.onNativeProximityEarSwitch && window.onNativeProximityEarSwitch(true);",
+                                    null);
+                        }
+                    } else if (!isNear && mIsEarpiecePlaying) {
+                        stopNativeEarpiecePlayerInternal(true);
+                    }
+                }
+
+                @Override
+                public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+            };
+        }
+
+        if (!mVoiceProximityWatching) {
+            mVoiceProximityWatching = true;
+            try {
+                mSensorManager.registerListener(
+                        mProximityListener,
+                        mProximitySensor,
+                        SensorManager.SENSOR_DELAY_NORMAL);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private boolean isExternalHeadsetConnected() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioDeviceInfo[] devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                for (AudioDeviceInfo d : devices) {
+                    int t = d.getType();
+                    if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private void routeAudioToEarpiece(boolean enableEarpiece) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (enableEarpiece) {
+                am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    for (AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
+                        if (dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                            am.setCommunicationDevice(dev);
+                            break;
+                        }
+                    }
+                } else {
+                    am.setSpeakerphoneOn(false);
+                }
+                setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try { am.clearCommunicationDevice(); } catch (Exception ignored) {}
+                } else {
+                    am.setSpeakerphoneOn(true);
+                }
+                am.setMode(AudioManager.MODE_NORMAL);
+                setVolumeControlStream(AudioManager.STREAM_MUSIC);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void startNativeEarpiecePlayerAsync(final int seekMs) {
+        final String targetUrl = mTrackedVoiceUrl;
+        final String token = mTrackedVoiceToken;
+        final float speed = mTrackedVoiceSpeed;
+        if (targetUrl == null || targetUrl.isEmpty() || !mIsEarpiecePlaying) return;
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    File cacheDir = new File(getCacheDir(), "voice_earpiece_cache");
+                    if (!cacheDir.exists()) cacheDir.mkdirs();
+                    String fileKey = sanitizeFileName(Uri.parse(targetUrl).getLastPathSegment(), "voice_tmp.m4a");
+                    final File cachedFile = new File(cacheDir, fileKey);
+
+                    if (!cachedFile.exists() || cachedFile.length() < 64) {
+                        conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+                        conn.setConnectTimeout(10000);
+                        conn.setReadTimeout(20000);
+                        String cookie = CookieManager.getInstance().getCookie(targetUrl);
+                        if (cookie != null && !cookie.isEmpty()) {
+                            conn.setRequestProperty("Cookie", cookie);
+                        }
+                        if (token != null && !token.isEmpty()) {
+                            conn.setRequestProperty("Authorization", "Bearer " + token);
+                        }
+                        InputStream in = conn.getInputStream();
+                        FileOutputStream fos = new FileOutputStream(cachedFile);
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) != -1) fos.write(buf, 0, n);
+                        fos.flush();
+                        fos.close();
+                        in.close();
+                    }
+
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!mIsEarpiecePlaying) return;
+                            playCachedVoiceInEarpieceUi(cachedFile, seekMs, speed);
+                        }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            stopNativeEarpiecePlayerInternal(true);
+                        }
+                    });
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void playCachedVoiceInEarpieceUi(File audioFile, int seekMs, float speed) {
+        stopEarpieceMediaPlayerOnly();
+        try {
+            routeAudioToEarpiece(true);
+
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            FileInputStream fis = new FileInputStream(audioFile);
+            mp.setDataSource(fis.getFD());
+            fis.close();
+            mp.prepare();
+
+            int durMs = mp.getDuration();
+            if (seekMs > 0 && (durMs <= 0 || seekMs < durMs - 150)) {
+                mp.seekTo(seekMs);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Math.abs(speed - 1.0f) > 0.05f) {
+                try {
+                    PlaybackParams params = mp.getPlaybackParams();
+                    params.setSpeed(speed);
+                    mp.setPlaybackParams(params);
+                } catch (Exception ignored) {}
+            }
+
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer mediaPlayer) {
+                    mIsEarpiecePlaying = false;
+                    stopEarpieceMediaPlayerOnly();
+                    routeAudioToEarpiece(false);
+                    if (mWebView != null) {
+                        mWebView.evaluateJavascript(
+                                "window.onNativeEarpieceEnded && window.onNativeEarpieceEnded();",
+                                null);
+                    }
+                }
+            });
+
+            mp.start();
+            mEarpiecePlayer = mp;
+
+            mEarpieceProgressRunnable = new Runnable() {
+                @Override
+                public void run() {
+                    if (!mIsEarpiecePlaying || mEarpiecePlayer == null) return;
+                    try {
+                        if (mEarpiecePlayer.isPlaying()) {
+                            double curS = mEarpiecePlayer.getCurrentPosition() / 1000.0;
+                            double durS = Math.max(0.0, mEarpiecePlayer.getDuration() / 1000.0);
+                            if (mWebView != null) {
+                                mWebView.evaluateJavascript(
+                                        "window.onNativeEarpieceProgress && window.onNativeEarpieceProgress("
+                                                + curS + "," + durS + ");",
+                                        null);
+                            }
+                            mMainHandler.postDelayed(this, 120L);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            };
+            mMainHandler.postDelayed(mEarpieceProgressRunnable, 100L);
+        } catch (Exception e) {
+            stopNativeEarpiecePlayerInternal(true);
+        }
+    }
+
+    private void stopEarpieceMediaPlayerOnly() {
+        if (mEarpieceProgressRunnable != null) {
+            mMainHandler.removeCallbacks(mEarpieceProgressRunnable);
+            mEarpieceProgressRunnable = null;
+        }
+        if (mEarpiecePlayer != null) {
+            try {
+                if (mEarpiecePlayer.isPlaying()) mEarpiecePlayer.stop();
+            } catch (Exception ignored) {}
+            try {
+                mEarpiecePlayer.release();
+            } catch (Exception ignored) {}
+            mEarpiecePlayer = null;
+        }
+    }
+
+    private void stopNativeEarpiecePlayerInternal(boolean notifyJsPauseAtCurrentPos) {
+        double lastPosSec = -1.0;
+        if (mEarpiecePlayer != null) {
+            try {
+                lastPosSec = mEarpiecePlayer.getCurrentPosition() / 1000.0;
+            } catch (Exception ignored) {}
+        }
+        boolean wasEarpiece = mIsEarpiecePlaying;
+        mIsEarpiecePlaying = false;
+        stopEarpieceMediaPlayerOnly();
+        if (wasEarpiece) {
+            routeAudioToEarpiece(false);
+            if (notifyJsPauseAtCurrentPos && mWebView != null) {
+                final double pos = lastPosSec;
+                mWebView.evaluateJavascript(
+                        "window.onNativeProximityEarSwitch && window.onNativeProximityEarSwitch(false," + pos + ");",
+                        null);
+            }
+        }
     }
 }

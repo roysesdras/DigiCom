@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1552';
+const DIGICOM_ASSET_VERSION = '1553';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -7227,8 +7227,76 @@ function getSupportedAudioMimeType() {
   return '';
 }
 
+const pendingNativeVoiceUploads = new Map();
+
+window.onNativeVoiceUploadResult = function (reqId, success, url, durationSec, errorMsg) {
+  const resolver = pendingNativeVoiceUploads.get(String(reqId));
+  if (!resolver) return;
+  pendingNativeVoiceUploads.delete(String(reqId));
+  clearTimeout(resolver.timer);
+  if (success && url) {
+    resolver.resolve({ url: String(url), durationSec: Number(durationSec) || 1 });
+  } else {
+    resolver.reject(new Error(errorMsg || 'Échec de l\'envoi vocal natif.'));
+  }
+};
+
 async function startVoiceRecording() {
   try {
+    const canUseNativeVoice = Boolean(
+      window.DigiComAndroid &&
+      typeof window.DigiComAndroid.hasNativeVoiceRecorder === 'function' &&
+      window.DigiComAndroid.hasNativeVoiceRecorder()
+    );
+
+    if (canUseNativeVoice) {
+      const nativeStatus = String(window.DigiComAndroid.startNativeVoiceRecording() || '');
+      if (nativeStatus === 'PERMISSION_REQUIRED') {
+        window.onNativeVoiceMicPermission = function (granted) {
+          window.onNativeVoiceMicPermission = null;
+          if (granted) {
+            startVoiceRecording();
+          } else if (typeof window.showToast === 'function') {
+            window.showToast('Veuillez autoriser le microphone pour envoyer une note vocale.', 'error');
+          }
+        };
+        return;
+      }
+
+      if (nativeStatus === 'OK') {
+        voiceRecorder.isNativeAndroid = true;
+        voiceRecorder.stream = null;
+        voiceRecorder.isRecording = true;
+        voiceRecorder.startTime = Date.now();
+
+        emitVoiceRecordingSignal(true);
+        if (voiceRecorder.signalInterval) clearInterval(voiceRecorder.signalInterval);
+        voiceRecorder.signalInterval = setInterval(() => {
+          if (voiceRecorder.isRecording) {
+            emitVoiceRecordingSignal(true);
+          } else {
+            clearInterval(voiceRecorder.signalInterval);
+            voiceRecorder.signalInterval = null;
+          }
+        }, 1500);
+
+        document.getElementById('normal-composer-pill').style.display = 'none';
+        document.getElementById('voice-recording-panel').style.display = 'flex';
+
+        const timerEl = document.getElementById('recording-timer');
+        timerEl.textContent = '00:00';
+        voiceRecorder.timerInterval = setInterval(() => {
+          const elapsed = Math.floor((Date.now() - voiceRecorder.startTime) / 1000);
+          const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+          const secs = String(elapsed % 60).padStart(2, '0');
+          timerEl.textContent = `${mins}:${secs}`;
+        }, 1000);
+        return;
+      }
+      console.warn('[NativeVoice] Falling back to Web MediaRecorder:', nativeStatus);
+    }
+
+    voiceRecorder.isNativeAndroid = false;
     await acquireVoiceWakeLock();
     // Important on Android WebView / Samsung: DO NOT enable echoCancellation or autoGainControl
     // during 1-way voice note dictation (no speaker playback -> hardware VOICE_COMMUNICATION DSP causes hollow metallic echo & muffled syllables)
@@ -7317,6 +7385,10 @@ function cancelVoiceRecording() {
   if (voiceRecorder.isRecording) {
     clearInterval(voiceRecorder.timerInterval);
     voiceRecorder.isRecording = false;
+    if (voiceRecorder.isNativeAndroid && window.DigiComAndroid && typeof window.DigiComAndroid.cancelNativeVoiceRecording === 'function') {
+      try { window.DigiComAndroid.cancelNativeVoiceRecording(); } catch (e) { }
+    }
+    voiceRecorder.isNativeAndroid = false;
     if (mediaRecorder && mediaRecorder.state !== 'inactive') {
       try { mediaRecorder.stop(); } catch (e) { }
     }
@@ -7391,6 +7463,8 @@ async function stopAndSendVoiceRecording() {
 
   clearInterval(voiceRecorder.timerInterval);
   const durationSec = Math.max(1, Math.floor((Date.now() - voiceRecorder.startTime) / 1000));
+  const wasNativeAndroid = Boolean(voiceRecorder.isNativeAndroid);
+  voiceRecorder.isNativeAndroid = false;
   voiceRecorder.isRecording = false;
 
   const panel = document.getElementById('voice-recording-panel');
@@ -7447,6 +7521,29 @@ async function stopAndSendVoiceRecording() {
   }
 
   try {
+    if (wasNativeAndroid && window.DigiComAndroid && typeof window.DigiComAndroid.stopAndUploadVoiceNote === 'function') {
+      const reqId = 'nvoice_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const nativeRes = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pendingNativeVoiceUploads.delete(reqId);
+          reject(new Error('Délai dépassé lors de l\'envoi de la note vocale.'));
+        }, 65000);
+        pendingNativeVoiceUploads.set(reqId, { resolve, reject, timer });
+        window.DigiComAndroid.stopAndUploadVoiceNote(reqId, localStorage.getItem('digicom_token') || '');
+      });
+
+      if (tempBubble && tempBubble.parentNode) {
+        tempBubble.remove();
+      }
+
+      sendMessage({
+        type: 'audio',
+        url: nativeRes.url,
+        duration: nativeRes.durationSec || durationSec
+      });
+      return;
+    }
+
     const audioBlob = await new Promise((resolve, reject) => {
       if (!mediaRecorder) return reject(new Error('MediaRecorder non initialisé'));
 
@@ -12877,12 +12974,104 @@ function createMessageRowElement(msg, isSos = false) {
     } catch (e) { }
   }
 
+  window._activeVoiceAudioId = null;
+
+  function syncAndroidVoiceProximity(active, audioEl) {
+    if (!window.DigiComAndroid || typeof window.DigiComAndroid.setVoiceProximityActive !== 'function') return;
+    try {
+      const srcUrl = audioEl ? (audioEl.currentSrc || audioEl.src || '') : '';
+      const rate = audioEl ? (audioEl.playbackRate || 1.0) : 1.0;
+      const tok = localStorage.getItem('digicom_token') || '';
+      window.DigiComAndroid.setVoiceProximityActive(Boolean(active), srcUrl, rate, tok);
+    } catch (e) { }
+  }
+
+  window.onNativeProximityEarSwitch = function (toEarpiece, lastPosSec) {
+    const audioId = window._activeVoiceAudioId;
+    if (!audioId) return;
+    const audio = document.getElementById(audioId);
+    const playIcon = document.getElementById('icon_play_' + audioId);
+    const pauseIcon = document.getElementById('icon_pause_' + audioId);
+    if (!audio) return;
+
+    if (toEarpiece) {
+      const curSec = audio.currentTime || 0;
+      audio._pausedForEarpiece = true;
+      try { audio.pause(); } catch (e) { }
+      clearInterval(audio._progressInterval);
+      if (playIcon) playIcon.style.display = 'none';
+      if (pauseIcon) pauseIcon.style.display = 'block';
+      if (window.DigiComAndroid && typeof window.DigiComAndroid.startEarpiecePlaybackFromSec === 'function') {
+        window.DigiComAndroid.startEarpiecePlaybackFromSec(curSec);
+      }
+    } else {
+      audio._pausedForEarpiece = false;
+      window._activeVoiceAudioId = null;
+      syncAndroidVoiceProximity(false, null);
+      if (typeof lastPosSec === 'number' && isFinite(lastPosSec) && lastPosSec >= 0) {
+        try { audio.currentTime = lastPosSec; } catch (e) { }
+        window.updateAudioProgress(audioId);
+      }
+      if (playIcon) playIcon.style.display = 'block';
+      if (pauseIcon) pauseIcon.style.display = 'none';
+    }
+  };
+
+  window.onNativeEarpieceProgress = function (curSec, durSec) {
+    const audioId = window._activeVoiceAudioId;
+    if (!audioId) return;
+    const audio = document.getElementById(audioId);
+    const thumb = document.getElementById('thumb_' + audioId);
+    const timeEl = document.getElementById('time_' + audioId);
+    const wave = document.getElementById('wave_' + audioId);
+    if (!audio) return;
+
+    const total = (durSec && isFinite(durSec) && durSec > 0)
+      ? durSec
+      : ((isFinite(audio.duration) && audio.duration > 0) ? audio.duration : parseFloat(audio.dataset.duration || 1));
+    try { audio.currentTime = curSec; } catch (e) { }
+    const pct = Math.min(100, Math.max(0, (curSec / Math.max(total, 0.1)) * 100));
+
+    if (wave) {
+      const bars = wave.children;
+      const activeCount = Math.round((pct / 100) * bars.length);
+      for (let i = 0; i < bars.length; i++) {
+        if (i < activeCount) bars[i].classList.add('played');
+        else bars[i].classList.remove('played');
+      }
+    }
+    if (thumb) thumb.style.left = pct + '%';
+    if (timeEl) {
+      timeEl.textContent = `${formatDuration(curSec)} / ${formatDuration(total)}`;
+    }
+  };
+
+  window.onNativeEarpieceEnded = function () {
+    const audioId = window._activeVoiceAudioId;
+    window._activeVoiceAudioId = null;
+    syncAndroidVoiceProximity(false, null);
+    if (audioId) {
+      const audio = document.getElementById(audioId);
+      if (audio) audio._pausedForEarpiece = false;
+      window.resetAudioPlayback(audioId, true);
+    }
+  };
+
   window.toggleAudioPlay = async function (audioId) {
     const audio = document.getElementById(audioId);
     const playIcon = document.getElementById('icon_play_' + audioId);
     const pauseIcon = document.getElementById('icon_pause_' + audioId);
 
     if (!audio) return;
+
+    if (audio._pausedForEarpiece) {
+      audio._pausedForEarpiece = false;
+      window._activeVoiceAudioId = null;
+      syncAndroidVoiceProximity(false, null);
+      if (playIcon) playIcon.style.display = 'block';
+      if (pauseIcon) pauseIcon.style.display = 'none';
+      return;
+    }
 
     if (audio.paused) {
       // Reset currentTime if audio ended or reached near end to allow seamless replay on mobile WebKit/Chrome
@@ -12899,7 +13088,8 @@ function createMessageRowElement(msg, isSos = false) {
 
       // Pause any other playing audios and reset their icons
       document.querySelectorAll('audio').forEach(a => {
-        if (a !== audio && !a.paused) {
+        if (a !== audio && (!a.paused || a._pausedForEarpiece)) {
+          a._pausedForEarpiece = false;
           a.pause();
           clearInterval(a._progressInterval);
           const otherId = a.id;
@@ -12918,6 +13108,8 @@ function createMessageRowElement(msg, isSos = false) {
           audio.load();
         }
         await audio.play();
+        window._activeVoiceAudioId = audioId;
+        syncAndroidVoiceProximity(true, audio);
         if (playIcon) playIcon.style.display = 'none';
         if (pauseIcon) pauseIcon.style.display = 'block';
         syncNativeMediaSession(audio, 'Note vocale', activePartnerName);
@@ -12950,6 +13142,8 @@ function createMessageRowElement(msg, isSos = false) {
               audio.src = blobUrl;
               audio.load();
               await audio.play();
+              window._activeVoiceAudioId = audioId;
+              syncAndroidVoiceProximity(true, audio);
               if (playIcon) playIcon.style.display = 'none';
               if (pauseIcon) pauseIcon.style.display = 'block';
               syncNativeMediaSession(audio, 'Note vocale', activePartnerName);
@@ -12972,6 +13166,10 @@ function createMessageRowElement(msg, isSos = false) {
       }
     } else {
       audio.pause();
+      if (window._activeVoiceAudioId === audioId) {
+        window._activeVoiceAudioId = null;
+        syncAndroidVoiceProximity(false, null);
+      }
       clearInterval(audio._progressInterval);
       if (playIcon) playIcon.style.display = 'block';
       if (pauseIcon) pauseIcon.style.display = 'none';
@@ -13027,6 +13225,11 @@ function createMessageRowElement(msg, isSos = false) {
     const wave = document.getElementById('wave_' + audioId);
 
     if (audio) {
+      audio._pausedForEarpiece = false;
+      if (window._activeVoiceAudioId === audioId) {
+        window._activeVoiceAudioId = null;
+        syncAndroidVoiceProximity(false, null);
+      }
       clearInterval(audio._progressInterval);
       try { audio.currentTime = 0; } catch (e) { }
       if (audio.src && audio.src.startsWith('blob:')) {
@@ -13084,6 +13287,9 @@ function createMessageRowElement(msg, isSos = false) {
     else nextRate = 1.0;
 
     audio.playbackRate = nextRate;
+    if (window._activeVoiceAudioId === audioId && !audio.paused) {
+      syncAndroidVoiceProximity(true, audio);
+    }
     speedBtn.textContent = `${nextRate}x`;
     if (nextRate > 1.0) {
       speedBtn.classList.add('active-speed');
