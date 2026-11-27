@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1549';
+const DIGICOM_ASSET_VERSION = '1550';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -989,8 +989,20 @@ async function authFetch(url, options = {}, retries = 1) {
       headers,
       credentials: 'include'
     });
-    if (res.status === 401 && url !== '/api/login' && url !== '/api/setup') {
-      if (token) {
+    if ((res.status === 401 || res.status === 403) && url !== '/api/login' && url !== '/api/setup') {
+      if (res.status === 403) {
+        const cloned = res.clone();
+        cloned.json().then(errData => {
+          if (errData && errData.banned) {
+            if (typeof window.showToast === 'function') {
+              window.showToast(errData.error || 'Votre compte a été suspendu.', 'error');
+            }
+            if (typeof window.performSeamlessLogoutReset === 'function') {
+              window.performSeamlessLogoutReset();
+            }
+          }
+        }).catch(() => { });
+      } else if (token) {
         console.warn('[!] Session token invalid or expired. Prompting login.');
         localStorage.removeItem('digicom_token');
         localStorage.removeItem('digicom_user');
@@ -1796,6 +1808,27 @@ function initSocket() {
     if (typeof window.performSeamlessLogoutReset === 'function') {
       window.performSeamlessLogoutReset();
     }
+  });
+
+  state.socket.on('user_nuked', (data) => {
+    const nukedId = data && data.userId ? String(data.userId) : '';
+    if (!nukedId) return;
+    if (Array.isArray(state.contacts)) {
+      state.contacts = state.contacts.filter(c => String(c.id) !== nukedId);
+    }
+    if (state.directMessages && state.directMessages[nukedId]) {
+      delete state.directMessages[nukedId];
+    }
+    if (state.unreadCounts && state.unreadCounts[nukedId]) {
+      delete state.unreadCounts[nukedId];
+    }
+    if (state.activeContact && String(state.activeContact.id) === nukedId) {
+      state.activeContact = null;
+      const feedEl = document.getElementById('messages-feed');
+      if (feedEl) feedEl.innerHTML = '';
+    }
+    if (typeof renderContactsList === 'function') renderContactsList();
+    if (typeof updateUnreadBadges === 'function') updateUnreadBadges();
   });
 
   state.socket.on('auth_error', (err) => {
@@ -3792,6 +3825,37 @@ function setupEventListeners() {
     let hasGestureVibrated = false;
     let gestureLongPressTimer = null;
     let gestureIndicatorEl = null;
+    let gestureStartTime = 0;
+    let gestureLastX = 0;
+    let gestureLastY = 0;
+    let gestureStartTarget = null;
+    let lastBubbleTapMsgId = null;
+    let lastBubbleTapTime = 0;
+    let lastBubbleTapX = 0;
+    let lastBubbleTapY = 0;
+    let lastDoubleReactTimestamp = 0;
+
+    const isInteractiveBubbleChild = (el) => {
+      if (!el || typeof el.closest !== 'function') return true;
+      return Boolean(
+        el.closest('a') ||
+        el.closest('button') ||
+        el.closest('input') ||
+        el.closest('textarea') ||
+        el.closest('audio') ||
+        el.closest('video') ||
+        el.closest('.msg-reaction-badge') ||
+        el.closest('.voice-progress-container') ||
+        el.closest('.voice-play-btn') ||
+        el.closest('.voice-speed-badge') ||
+        el.closest('.msg-actions') ||
+        el.closest('.media-download-overlay') ||
+        el.closest('.btn-join-salon-meeting-card') ||
+        el.closest('.btn-contract-btn') ||
+        el.closest('.btn-task-card-action') ||
+        el.closest('.poll-option-btn')
+      );
+    };
 
     const onGlobalGestureStart = (target, clientX, clientY) => {
       if (!target) return;
@@ -3817,6 +3881,10 @@ function setupEventListeners() {
       activeGestureBubble = bubble;
       gestureStartX = clientX;
       gestureStartY = clientY;
+      gestureLastX = clientX;
+      gestureLastY = clientY;
+      gestureStartTime = Date.now();
+      gestureStartTarget = target;
       isGestureSwiping = false;
       gestureDirLocked = null;
       hasGestureVibrated = false;
@@ -3862,6 +3930,8 @@ function setupEventListeners() {
 
     const onGlobalGestureMove = (clientX, clientY, e) => {
       if (!activeGestureRow || !activeGestureBubble) return;
+      gestureLastX = clientX;
+      gestureLastY = clientY;
       const deltaX = clientX - gestureStartX;
       const deltaY = clientY - gestureStartY;
       const absX = Math.abs(deltaX);
@@ -3978,15 +4048,65 @@ function setupEventListeners() {
             currentIndicator.remove();
           }
         }, 300);
+      } else {
+        // Option A: Discreet Double-Tap reaction on message bubble (mobile touch)
+        const now = Date.now();
+        const tapDuration = now - gestureStartTime;
+        const moveDist = Math.hypot(gestureLastX - gestureStartX, gestureLastY - gestureStartY);
+        const inSelectionMode = Boolean(window.selectedMessagesMap && window.selectedMessagesMap.size > 0);
+        const tappedBubble = gestureStartTarget && typeof gestureStartTarget.closest === 'function'
+          ? gestureStartTarget.closest('.msg-bubble')
+          : null;
+
+        if (!inSelectionMode && tappedBubble && !isInteractiveBubbleChild(gestureStartTarget) && tapDuration < 260 && moveDist < 14 && msgId) {
+          const prevDist = Math.hypot(gestureStartX - lastBubbleTapX, gestureStartY - lastBubbleTapY);
+          if (lastBubbleTapMsgId === msgId && (now - lastBubbleTapTime) < 320 && prevDist < 32) {
+            lastBubbleTapMsgId = null;
+            lastBubbleTapTime = 0;
+            lastDoubleReactTimestamp = now;
+            if (typeof window.triggerQuickBubbleReaction === 'function') {
+              window.triggerQuickBubbleReaction(msgId, '👍');
+            }
+          } else {
+            lastBubbleTapMsgId = msgId;
+            lastBubbleTapTime = now;
+            lastBubbleTapX = gestureStartX;
+            lastBubbleTapY = gestureStartY;
+          }
+        }
       }
 
       activeGestureRow = null;
       activeGestureBubble = null;
+      gestureStartTarget = null;
       isGestureSwiping = false;
       gestureDirLocked = null;
       hasGestureVibrated = false;
       gestureIndicatorEl = null;
     };
+
+    // Option A: Discreet Double-Click reaction on message bubble (desktop mouse)
+    feed.addEventListener('dblclick', (e) => {
+      if (Date.now() - lastDoubleReactTimestamp < 500) return;
+      if (window.selectedMessagesMap && window.selectedMessagesMap.size > 0) return;
+      if (isInteractiveBubbleChild(e.target)) return;
+      const bubble = e.target.closest('.msg-bubble');
+      if (!bubble) return;
+      const row = bubble.closest('.message-row');
+      if (!row) return;
+      const msgId = row.dataset.msgId || row.id;
+      if (!msgId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.removeAllRanges) sel.removeAllRanges();
+      } catch (err) { }
+      lastDoubleReactTimestamp = Date.now();
+      if (typeof window.triggerQuickBubbleReaction === 'function') {
+        window.triggerQuickBubbleReaction(msgId, '👍');
+      }
+    });
 
     feed.addEventListener('dragstart', (e) => {
       if (e.target.closest('.message-row')) {
@@ -10797,6 +10917,9 @@ window.renderReactionsBadgeHtml = function (reactionsData, msgId) {
   const keys = Object.keys(reactionsObj);
   if (keys.length === 0) return '';
 
+  const myUid = state.user && state.user.id ? String(state.user.id) : '';
+  const myEmoji = (myUid && reactionsObj[myUid] && reactionsObj[myUid].emoji) ? reactionsObj[myUid].emoji : null;
+
   const emojiCounts = {};
   keys.forEach(uId => {
     const r = reactionsObj[uId];
@@ -10809,25 +10932,51 @@ window.renderReactionsBadgeHtml = function (reactionsData, msgId) {
   if (emojiEntries.length === 0) return '';
 
   const badgesHtml = emojiEntries.map(([emoji, count]) => {
-    return `<span class="reaction-item">${emoji}${count > 1 ? `<span class="reaction-count">${count}</span>` : ''}</span>`;
+    const isMine = myEmoji === emoji;
+    return `<span class="reaction-item${isMine ? ' is-mine' : ''}" data-emoji="${escapeHtml(emoji)}">${emoji}${count > 1 ? `<span class="reaction-count">${count}</span>` : ''}</span>`;
   }).join('');
 
-  return `<div class="msg-reaction-badge" data-msg-id="${escapeHtml(msgId)}" onclick="window.onReactionBadgeClick(event, '${escapeHtml(msgId)}')">${badgesHtml}</div>`;
+  return `<div class="msg-reaction-badge" data-msg-id="${escapeHtml(msgId)}" title="Appuyez pour ajouter ou retirer votre réaction" onclick="window.onReactionBadgeClick(event, '${escapeHtml(msgId)}')">${badgesHtml}</div>`;
+};
+
+window.triggerQuickBubbleReaction = function (msgId, emoji = '👍') {
+  if (!msgId || !state.socket) return;
+  if (String(msgId).startsWith('temp_')) return;
+
+  if (navigator.vibrate) {
+    try { navigator.vibrate(18); } catch (e) { }
+  }
+
+  const row = document.getElementById(msgId);
+  const bubble = row ? row.querySelector('.msg-bubble') : null;
+  if (bubble) {
+    bubble.style.transition = 'transform 0.14s cubic-bezier(0.2, 0, 0, 1)';
+    bubble.style.transform = 'scale(1.03)';
+    setTimeout(() => {
+      if (bubble) {
+        bubble.style.transform = '';
+        setTimeout(() => { if (bubble) bubble.style.transition = ''; }, 140);
+      }
+    }, 120);
+  }
+
+  state.socket.emit('message_reaction', {
+    messageId: msgId,
+    emoji: emoji || '👍'
+  });
 };
 
 window.onReactionBadgeClick = function (event, msgId) {
-  if (event) event.stopPropagation();
-  const row = document.getElementById(msgId);
-  if (!row) return;
-  const isRowMe = row.classList.contains('me') || row.dataset.isMe === 'true';
-  openMessageContextMenu(
-    row.dataset.msgId || row.id,
-    row.dataset.sender || 'Contact',
-    row._msgContent,
-    row.dataset.canDelete === 'true',
-    row.dataset.timestamp,
-    isRowMe
-  );
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (!msgId) return;
+  const itemEl = event && event.target && typeof event.target.closest === 'function'
+    ? event.target.closest('.reaction-item')
+    : null;
+  const chosenEmoji = (itemEl && itemEl.dataset && itemEl.dataset.emoji) ? itemEl.dataset.emoji : '👍';
+  window.triggerQuickBubbleReaction(msgId, chosenEmoji);
 };
 
 window.updateMessageReactionsUI = function (msgId, reactionsData) {

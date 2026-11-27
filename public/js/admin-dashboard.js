@@ -837,6 +837,12 @@
       });
       const data = await res.json();
       if (data.success) {
+        if (window.showToast) {
+          window.showToast(
+            currentBanState ? 'Utilisateur débanni avec succès.' : 'Utilisateur suspendu et déconnecté.',
+            'success'
+          );
+        }
         await fetchUsers();
         await fetchMetrics();
         renderAdminContent();
@@ -869,10 +875,12 @@
         danger: true
       })
       : null;
-    if (confirmPrompt !== username) {
-      if (confirmPrompt !== null) {
-        if (window.showToast) window.showToast('Confirmation incorrecte. Annulation de la suppression.', 'error');
-      }
+    if (confirmPrompt === null) {
+      return;
+    }
+    const normalizeUname = (s) => String(s || '').trim().replace(/^@+/, '').toLowerCase();
+    if (normalizeUname(confirmPrompt) !== normalizeUname(username)) {
+      if (window.showToast) window.showToast('Confirmation incorrecte. Annulation de la suppression.', 'error');
       return;
     }
 
@@ -1202,10 +1210,10 @@
                 });
               }
             } else {
-              alert(data.error || 'Erreur lors de la génération du code');
+              if (window.showToast) window.showToast(data.error || 'Erreur lors de la génération du code', 'error');
             }
           } catch (e) {
-            alert('Erreur réseau');
+            if (window.showToast) window.showToast('Erreur réseau', 'error');
           }
         });
       });

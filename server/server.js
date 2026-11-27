@@ -631,6 +631,20 @@ app.get('/uploads/:filename', async (req, res) => {
   }
 });
 
+// In-memory O(1) ban & purge sets (warmed from DB at startup and updated live by SuperAdmin)
+const bannedUserIds = new Set();
+const deletedUserIds = new Set();
+
+setTimeout(() => {
+  db.getAllUsersForAdmin().then(users => {
+    (users || []).forEach(u => {
+      if (Number(u.is_banned) === 1) {
+        bannedUserIds.add(String(u.id));
+      }
+    });
+  }).catch(err => console.warn('[-] Could not warm bannedUserIds cache:', err.message));
+}, 500);
+
 // Auth Middleware Helper
 function authenticateToken(req, res, next) {
   let token = req.cookies && req.cookies.digicom_token;
@@ -647,6 +661,15 @@ function authenticateToken(req, res, next) {
 
   jwt.verify(token, JWT_SECRET, (err, user) => {
     if (err) return res.status(403).json({ error: 'Session invalide ou expirée' });
+    const uid = String(user.id || '');
+    if (deletedUserIds.has(uid)) {
+      res.clearCookie('digicom_token', { path: '/' });
+      return res.status(401).json({ error: 'Ce compte a été supprimé.', banned: true });
+    }
+    if (bannedUserIds.has(uid)) {
+      res.clearCookie('digicom_token', { path: '/' });
+      return res.status(403).json({ error: 'Votre compte a été suspendu par l\'administrateur.', banned: true });
+    }
     req.user = user;
     next();
   });
@@ -1138,6 +1161,14 @@ app.post('/api/login', async (req, res) => {
     if (!match) {
       await recordFailedAuth(clientIp, cleanUsername);
       return res.status(401).json({ error: 'Pseudo ou mot de passe incorrect.' });
+    }
+
+    if (Number(user.is_banned) === 1 || bannedUserIds.has(String(user.id))) {
+      bannedUserIds.add(String(user.id));
+      return res.status(403).json({
+        error: 'Votre compte a été suspendu par l\'administrateur.',
+        banned: true
+      });
     }
 
     // Login successful: clear any previous failed attempt locks
@@ -3968,17 +3999,41 @@ app.delete('/api/users/:userId', authenticateToken, async (req, res) => {
 // ----------------------------------------------------
 // SuperAdmin Control API Endpoints
 // ----------------------------------------------------
+function disconnectAllUserSockets(targetUserId, reasonMsg) {
+  const uidKey = String(targetUserId);
+  const sockSet = onlineUsers.get(uidKey);
+  if (sockSet && sockSet.size > 0) {
+    for (const sockId of Array.from(sockSet)) {
+      const socketInstance = io.sockets.sockets.get(sockId);
+      if (socketInstance) {
+        socketInstance.emit('force_disconnect', { reason: reasonMsg });
+        socketInstance.disconnect(true);
+      }
+    }
+  }
+  onlineUsers.delete(uidKey);
+  io.emit('presence_update', {
+    userId: uidKey,
+    status: 'offline',
+    onlineUserIds: Array.from(onlineUsers.keys())
+  });
+}
+
 app.get('/api/admin/metrics', authenticateToken, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ error: 'Accès réservé au SuperAdmin.' });
     }
     const metrics = await db.getAdminMetrics();
-    const onlineSocketsCount = onlineUsers.size;
 
+    let onlineSocketsCount = 0;
     const userTabCounts = {};
-    for (const uid of onlineUsers.values()) {
-      userTabCounts[uid] = (userTabCounts[uid] || 0) + 1;
+    for (const [uid, sockSet] of onlineUsers.entries()) {
+      const count = sockSet instanceof Set ? sockSet.size : 1;
+      if (count > 0) {
+        onlineSocketsCount += count;
+        userTabCounts[uid] = count;
+      }
     }
 
     const onlineUserIds = Object.keys(userTabCounts);
@@ -4023,11 +4078,16 @@ app.get('/api/admin/users', authenticateToken, async (req, res) => {
       return res.status(403).json({ error: 'Accès réservé au SuperAdmin.' });
     }
     const users = await db.getAllUsersForAdmin();
-    const onlineUserIds = Array.from(new Set(Array.from(onlineUsers.values())));
+    const onlineSet = new Set();
+    for (const [uid, sockSet] of onlineUsers.entries()) {
+      if (!sockSet || !(sockSet instanceof Set) || sockSet.size > 0) {
+        onlineSet.add(String(uid));
+      }
+    }
 
     const enrichedUsers = users.map(u => ({
       ...u,
-      is_online: onlineUserIds.includes(u.id)
+      is_online: onlineSet.has(String(u.id))
     }));
 
     res.json({ success: true, users: enrichedUsers });
@@ -4048,15 +4108,10 @@ app.post('/api/admin/users/ban', authenticateToken, async (req, res) => {
     await db.banUser(userId, banState);
 
     if (banState) {
-      for (const [sockId, uid] of onlineUsers.entries()) {
-        if (uid === userId) {
-          const socketInstance = io.sockets.sockets.get(sockId);
-          if (socketInstance) {
-            socketInstance.emit('force_disconnect', { reason: 'Votre compte a été banni par le SuperAdmin.' });
-            socketInstance.disconnect(true);
-          }
-        }
-      }
+      bannedUserIds.add(String(userId));
+      disconnectAllUserSockets(userId, 'Votre compte a été suspendu par le SuperAdmin.');
+    } else {
+      bannedUserIds.delete(String(userId));
     }
 
     res.json({ success: true, is_banned: banState ? 1 : 0 });
@@ -4071,33 +4126,45 @@ app.delete('/api/admin/users/nuke/:userId', authenticateToken, async (req, res) 
       return res.status(403).json({ error: 'Accès réservé au SuperAdmin.' });
     }
     const { userId } = req.params;
+    if (!userId) return res.status(400).json({ error: 'userId requis.' });
     if (userId === req.user.id) return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte SuperAdmin.' });
 
-    for (const [sockId, uid] of onlineUsers.entries()) {
-      if (uid === userId) {
-        const socketInstance = io.sockets.sockets.get(sockId);
-        if (socketInstance) {
-          socketInstance.emit('force_disconnect', { reason: 'Votre compte et vos données ont été définitivement supprimés.' });
-          socketInstance.disconnect(true);
-        }
-      }
+    const targetUser = await db.getUserById(userId);
+    if (targetUser && targetUser.role === 'admin') {
+      return res.status(400).json({ error: 'Impossible de purger un compte Administrateur.' });
     }
+
+    deletedUserIds.add(String(userId));
+    bannedUserIds.delete(String(userId));
+    disconnectAllUserSockets(userId, 'Votre compte et vos données ont été définitivement supprimés.');
 
     const nukeResult = await db.nukeUser(userId);
 
     if (nukeResult.filesToUnlink && nukeResult.filesToUnlink.length > 0) {
       nukeResult.filesToUnlink.forEach(relPath => {
         try {
-          const fullPath = path.join(__dirname, '../public', relPath);
-          if (fs.existsSync(fullPath)) {
-            fs.unlinkSync(fullPath);
+          const fileName = path.basename(String(relPath || ''));
+          if (!fileName || fileName.includes('..')) return;
+
+          const localUploadPath = path.join(uploadsDir, fileName);
+          if (fs.existsSync(localUploadPath)) {
+            fs.unlinkSync(localUploadPath);
           }
+          const legacyPublicPath = path.join(__dirname, '../public/uploads', fileName);
+          if (fs.existsSync(legacyPublicPath)) {
+            fs.unlinkSync(legacyPublicPath);
+          }
+          deleteFileFromRemoteStorage(fileName);
         } catch (e) { }
       });
     }
 
+    io.emit('user_nuked', { userId: String(userId) });
+    logger.info('ADMIN', `SuperAdmin ${req.user.username} nuked user ${targetUser ? targetUser.username : userId} (${userId})`);
+
     res.json({ success: true, message: 'Utilisateur et l\'ensemble de ses données purgés avec succès.' });
   } catch (err) {
+    logger.error('ADMIN', `Error nuking user ${req.params.userId}: ${err.message}`);
     res.status(500).json({ error: err.message });
   }
 });
@@ -6142,6 +6209,27 @@ io.on('connection', (socket) => {
       role: decoded.role || 'family',
       displayName: decoded.displayName || decoded.username
     };
+
+    if (!isWidgetToken) {
+      const uidStr = String(verifiedUser.id || '');
+      if (deletedUserIds.has(uidStr)) {
+        socket.emit('force_disconnect', { reason: 'Ce compte a été définitivement supprimé.' });
+        return socket.disconnect(true);
+      }
+      if (bannedUserIds.has(uidStr)) {
+        socket.emit('force_disconnect', { reason: 'Votre compte a été suspendu par le SuperAdmin.' });
+        return socket.disconnect(true);
+      }
+      db.getUserById(uidStr).then(dbUser => {
+        if (!dbUser) {
+          deletedUserIds.add(uidStr);
+          disconnectAllUserSockets(uidStr, 'Ce compte a été définitivement supprimé.');
+        } else if (Number(dbUser.is_banned) === 1) {
+          bannedUserIds.add(uidStr);
+          disconnectAllUserSockets(uidStr, 'Votre compte a été suspendu par le SuperAdmin.');
+        }
+      }).catch(() => { });
+    }
 
     currentUser = verifiedUser;
     socket.userId = verifiedUser.id;

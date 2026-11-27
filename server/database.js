@@ -710,10 +710,7 @@ async function updateUser(id, { username, displayName, passwordHash, role }) {
 }
 
 async function deleteUser(id) {
-  // Delete user's messages, subscriptions and user entry
-  await run(`DELETE FROM messages WHERE sender_id = ? OR receiver_id = ?`, [id, id]);
-  await run(`DELETE FROM push_subscriptions WHERE user_id = ?`, [id]);
-  return await run(`DELETE FROM users WHERE id = ?`, [id]);
+  return await nukeUser(id);
 }
 
 // Push Privacy Helpers (Mode Discret)
@@ -1836,29 +1833,56 @@ async function getAdminMetrics() {
 }
 
 async function nukeUser(userId) {
+  const targetUser = await getUserById(userId);
   const msgs = await all(`
     SELECT content, context_data FROM messages 
     WHERE sender_id = ? OR receiver_id = ?
   `, [userId, userId]);
 
-  const filesToUnlink = [];
+  const filesSet = new Set();
+  const collectUploads = (str) => {
+    if (str && typeof str === 'string' && str.includes('/uploads/')) {
+      const matches = str.match(/\/uploads\/[a-zA-Z0-9_\-.]+/g);
+      if (matches) matches.forEach(m => filesSet.add(m));
+    }
+  };
+
+  if (targetUser && targetUser.avatar_url) {
+    collectUploads(targetUser.avatar_url);
+  }
   msgs.forEach(m => {
-    if (m.content && m.content.includes('/uploads/')) {
-      const matches = m.content.match(/\/uploads\/[a-zA-Z0-9_\-.]+/g);
-      if (matches) filesToUnlink.push(...matches);
-    }
-    if (m.context_data && m.context_data.includes('/uploads/')) {
-      const matches = m.context_data.match(/\/uploads\/[a-zA-Z0-9_\-.]+/g);
-      if (matches) filesToUnlink.push(...matches);
-    }
+    collectUploads(m.content);
+    collectUploads(m.context_data);
   });
 
-  await run(`DELETE FROM messages WHERE sender_id = ? OR receiver_id = ?`, [userId, userId]);
-  await run(`DELETE FROM salon_members WHERE user_id = ?`, [userId]);
-  await run(`DELETE FROM contact_requests WHERE sender_id = ? OR receiver_id = ?`, [userId, userId]);
+  try {
+    const payments = await all(`SELECT receipt_url FROM direct_payments WHERE user1_id = ? OR user2_id = ?`, [userId, userId]);
+    (payments || []).forEach(p => collectUploads(p.receipt_url));
+  } catch (e) { }
+
+  // Clean up all child tables referencing this user across PostgreSQL / SQLite
+  const safeRun = async (sql, params) => {
+    try { await run(sql, params); } catch (e) { console.warn('[-] nukeUser cleanup step warning:', e.message); }
+  };
+
+  await safeRun(`DELETE FROM messages WHERE sender_id = ? OR receiver_id = ?`, [userId, userId]);
+  await safeRun(`DELETE FROM user_contacts WHERE user_id = ? OR contact_id = ?`, [userId, userId]);
+  await safeRun(`DELETE FROM contact_requests WHERE sender_id = ? OR receiver_id = ?`, [userId, userId]);
+  await safeRun(`DELETE FROM push_subscriptions WHERE user_id = ?`, [userId]);
+  await safeRun(`DELETE FROM password_reset_requests WHERE user_id = ?`, [userId]);
+  await safeRun(`DELETE FROM salon_members WHERE user_id = ?`, [userId]);
+  await safeRun(`DELETE FROM salon_message_reads WHERE user_id = ?`, [userId]);
+  await safeRun(`DELETE FROM poll_votes WHERE user_id = ?`, [userId]);
+  await safeRun(`DELETE FROM salon_threads WHERE sender_id = ?`, [userId]);
+  await safeRun(`DELETE FROM direct_user_pins WHERE user_id = ? OR contact_id = ?`, [userId, userId]);
+  await safeRun(`DELETE FROM direct_payments WHERE user1_id = ? OR user2_id = ?`, [userId, userId]);
+  await safeRun(`DELETE FROM direct_deadlines WHERE user1_id = ? OR user2_id = ?`, [userId, userId]);
+  await safeRun(`DELETE FROM direct_contracts WHERE user1_id = ? OR user2_id = ?`, [userId, userId]);
+  await safeRun(`UPDATE salon_tasks SET assigned_to = NULL WHERE assigned_to = ?`, [userId]);
+
   await run(`DELETE FROM users WHERE id = ?`, [userId]);
 
-  return { success: true, userId, filesToUnlink };
+  return { success: true, userId, filesToUnlink: Array.from(filesSet) };
 }
 
 // Salon 6 Modules Helpers
