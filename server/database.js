@@ -845,9 +845,6 @@ async function deleteSubscriptionByEndpoint(endpoint) {
 
 // System Announcements Helpers
 async function createSystemAnnouncement({ title, content, imageUrl = null, authorId, authorName }) {
-  try {
-    await run(`UPDATE system_announcements SET is_active = 0 WHERE is_active = 1`);
-  } catch (e) { }
   const cleanTitle = title || 'Annonce Officielle DigiCom';
   const cleanImg = imageUrl ? String(imageUrl).trim() : null;
   let res;
@@ -876,6 +873,13 @@ async function createSystemAnnouncement({ title, content, imageUrl = null, autho
 
 async function getLatestSystemAnnouncement() {
   return await get(`SELECT * FROM system_announcements WHERE is_active = 1 ORDER BY id DESC LIMIT 1`);
+}
+
+async function getActiveSystemAnnouncements(limit = 50) {
+  return await all(
+    `SELECT * FROM system_announcements WHERE is_active = 1 ORDER BY id ASC LIMIT ?`,
+    [Number(limit) || 50]
+  );
 }
 
 async function deactivateAllSystemAnnouncements() {
@@ -2272,6 +2276,7 @@ module.exports = {
   deleteSubscriptionByEndpoint,
   createSystemAnnouncement,
   getLatestSystemAnnouncement,
+  getActiveSystemAnnouncements,
   deactivateAllSystemAnnouncements,
   saveMessage,
   getMessages,

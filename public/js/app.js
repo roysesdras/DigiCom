@@ -29,11 +29,13 @@ let state = {
   editingMessage: null,  // { id, text }
   processedMsgIds: new Set(),
   pinned: new Set(),
-  archived: new Set()
+  archived: new Set(),
+  systemAnnouncements: [],
+  activeOfficialChannel: false
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1558';
+const DIGICOM_ASSET_VERSION = '1559';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -81,6 +83,10 @@ try {
   const urlParams = new URLSearchParams(window.location.search);
   const incomingFcmToken = urlParams.get('fcm_token');
   const incomingFcmTest = urlParams.get('fcm_test') === '1';
+  const incomingAnnouncement = urlParams.get('announcement');
+  if (incomingAnnouncement) {
+    sessionStorage.setItem('digicom_pending_announcement', String(incomingAnnouncement).trim());
+  }
   const hasNativeBridge = typeof window.DigiComAndroid !== 'undefined';
   if (urlParams.get('twa') === '1' || incomingFcmToken || hasNativeBridge) {
     localStorage.setItem('digicom_native_apk', '1');
@@ -1296,8 +1302,11 @@ async function initAppInterface() {
   if (!hasLocalFeedData) {
     await Promise.all([
       loadContacts().catch(() => { }),
-      loadSalons().catch(() => { })
+      loadSalons().catch(() => { }),
+      loadOfficialAnnouncements().catch(() => { })
     ]);
+  } else {
+    await loadOfficialAnnouncements().catch(() => { });
   }
 
   // 2. Render initial active tab immediately
@@ -1306,13 +1315,17 @@ async function initAppInterface() {
   const urlParams = new URLSearchParams(window.location.search);
 
   // 3. Instant restoration of active chat or URL deep links
+  const coldAnnouncement = urlParams.get('announcement') || sessionStorage.getItem('digicom_pending_announcement');
   const coldSalon = urlParams.get('salon') || urlParams.get('salonId');
   const coldContact = urlParams.get('contact') || urlParams.get('contactId');
   const coldSender = urlParams.get('sender') || urlParams.get('senderId');
   const coldChannel = urlParams.get('channel') || (urlParams.get('support') ? 'support' : null);
   const coldMsg = urlParams.get('msg') || urlParams.get('messageId');
 
-  if (coldSalon || coldContact || coldSender || coldChannel) {
+  if (coldAnnouncement) {
+    sessionStorage.removeItem('digicom_pending_announcement');
+    await window.openOfficialAnnouncementsChannel(coldAnnouncement);
+  } else if (coldSalon || coldContact || coldSender || coldChannel) {
     console.log('[+] Deep link detected at startup:', { coldSalon, coldContact, coldSender, coldChannel, coldMsg });
     await navigateToTarget({
       salonId: coldSalon,
@@ -1481,7 +1494,14 @@ async function navigateToTarget(targetData) {
     }).catch(() => { });
   } catch (e) { }
 
-  if (targetData.type === 'admin_announcement' || (rawUrl && rawUrl.includes('announcement'))) {
+  if (targetData.type === 'admin_announcement' || payloadData.type === 'admin_announcement' || (rawUrl && rawUrl.includes('announcement'))) {
+    let annId = payloadData.announcementId || targetData.announcementId || payloadData.id || null;
+    if (!annId && rawUrl) {
+      try {
+        annId = new URL(rawUrl, window.location.origin).searchParams.get('announcement');
+      } catch (e) { }
+    }
+    sessionStorage.removeItem('digicom_pending_announcement');
     try {
       const cleanUrl = new URL(window.location.href);
       if (cleanUrl.searchParams.has('announcement')) {
@@ -1491,17 +1511,8 @@ async function navigateToTarget(targetData) {
       }
     } catch (e) { }
 
-    if (targetData && targetData.content && window.showAdminAnnouncementModal) {
-      window.showAdminAnnouncementModal(targetData);
-    } else {
-      authFetch('/api/announcements/latest')
-        .then(r => r.ok ? r.json() : null)
-        .then(d => {
-          if (d && d.success && d.announcement && window.showAdminAnnouncementModal) {
-            window.showAdminAnnouncementModal(d.announcement);
-          }
-        })
-        .catch(() => { });
+    if (typeof window.openOfficialAnnouncementsChannel === 'function') {
+      await window.openOfficialAnnouncementsChannel(annId);
     }
     return;
   }
@@ -1803,9 +1814,49 @@ function initSocket() {
   });
 
   state.socket.on('admin_announcement', (data) => {
-    if (data && data.content && typeof window.showAdminAnnouncementModal === 'function') {
-      window.showAdminAnnouncementModal(data);
+    if (!data || !data.content) return;
+    const incoming = {
+      id: data.id || data.announcementId || Date.now(),
+      title: data.title || 'Annonce Officielle DigiCom',
+      content: data.content,
+      image_url: data.image_url || data.image || null,
+      author_name: data.author_name || 'Direction DigiCom',
+      created_at: data.created_at || data.timestamp || new Date().toISOString()
+    };
+    if (!Array.isArray(state.systemAnnouncements)) state.systemAnnouncements = [];
+    const existsIdx = state.systemAnnouncements.findIndex(a => String(a.id) === String(incoming.id));
+    if (existsIdx >= 0) {
+      state.systemAnnouncements[existsIdx] = incoming;
+    } else {
+      state.systemAnnouncements.push(incoming);
     }
+
+    if (state.activeOfficialChannel) {
+      markOfficialAnnouncementsSeen();
+      renderOfficialAnnouncementsFeed(incoming.id);
+    } else if (typeof showInAppToast === 'function') {
+      showInAppToast({
+        title: `📢 ${incoming.title}`,
+        body: 'Nouvelle annonce officielle — appuyez pour lire',
+        type: 'private',
+        onClick: () => {
+          if (typeof window.openOfficialAnnouncementsChannel === 'function') {
+            window.openOfficialAnnouncementsChannel(incoming.id);
+          }
+        }
+      });
+    }
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
+  });
+
+  state.socket.on('admin_announcements_cleared', () => {
+    state.systemAnnouncements = [];
+    if (state.activeOfficialChannel) {
+      renderOfficialAnnouncementsFeed();
+    }
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
   });
 
   state.socket.on('admin_reset_request', (data) => {
@@ -3199,77 +3250,274 @@ function formatStructuredAnnouncementHtml(rawText) {
   return htmlParts.join('');
 }
 
-window.showAdminAnnouncementModal = function (data) {
-  if (!data || !data.content) return;
-  const modal = document.getElementById('modal-admin-announcement');
-  if (!modal) return;
-
-  currentActiveAnnouncementId = data.id || data.announcementId || null;
-
-  const titleEl = document.getElementById('announcement-modal-title');
-  const timeEl = document.getElementById('announcement-modal-time');
-  const imgWrap = document.getElementById('announcement-modal-image-wrap');
-  const imgEl = document.getElementById('announcement-modal-image');
-  const contentEl = document.getElementById('announcement-modal-content');
-
-  if (titleEl) {
-    titleEl.textContent = data.title || 'Annonce Officielle DigiCom';
+function getSeenOfficialAnnouncementId() {
+  try {
+    const uId = state.user && state.user.id ? String(state.user.id) : '';
+    const scoped = uId ? localStorage.getItem(`digicom_seen_announcement_id_${uId}`) : null;
+    if (scoped !== null) return Number(scoped) || 0;
+    return Number(localStorage.getItem('digicom_seen_announcement_id')) || 0;
+  } catch (e) {
+    return 0;
   }
-  if (timeEl) {
-    const author = data.author_name || 'Direction DigiCom';
-    const ts = data.created_at || data.timestamp;
-    const dateLabel = ts ? new Date(ts).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
-    timeEl.textContent = dateLabel ? `Diffusé par ${author} • ${dateLabel}` : `Diffusé par ${author}`;
+}
+
+function markOfficialAnnouncementsSeen() {
+  try {
+    const list = Array.isArray(state.systemAnnouncements) ? state.systemAnnouncements : [];
+    if (list.length === 0) return;
+    const maxId = list.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
+    if (maxId > 0) {
+      const uId = state.user && state.user.id ? String(state.user.id) : '';
+      if (uId) localStorage.setItem(`digicom_seen_announcement_id_${uId}`, String(maxId));
+      localStorage.setItem('digicom_seen_announcement_id', String(maxId));
+      if (typeof window.DigiComAndroid !== 'undefined' && window.DigiComAndroid && typeof window.DigiComAndroid.dismissNotification === 'function') {
+        list.forEach(a => {
+          try { window.DigiComAndroid.dismissNotification(`announcement_${a.id}`); } catch (e) { }
+        });
+      }
+    }
+  } catch (e) { }
+}
+
+function getUnreadOfficialAnnouncementsCount() {
+  const list = Array.isArray(state.systemAnnouncements) ? state.systemAnnouncements : [];
+  if (list.length === 0) return 0;
+  if (state.activeOfficialChannel) return 0;
+  const seenId = getSeenOfficialAnnouncementId();
+  return list.filter(a => (Number(a.id) || 0) > seenId).length;
+}
+
+function getOfficialChannelCardItem() {
+  const list = Array.isArray(state.systemAnnouncements) ? state.systemAnnouncements : [];
+  if (list.length === 0) return null;
+  if (state.archived && state.archived.has('official_digicom')) return null;
+  const lastAnn = list[list.length - 1];
+  const ts = lastAnn.created_at || lastAnn.timestamp;
+  const plainBody = String(lastAnn.content || '')
+    .replace(/^#{1,3}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\s*\n+\s*/g, ' ')
+    .trim();
+  const snippet = lastAnn.title ? `📢 ${lastAnn.title} — ${plainBody}` : `📢 ${plainBody}`;
+  const unreadCount = getUnreadOfficialAnnouncementsCount();
+  return {
+    type: 'official',
+    id: 'official_digicom',
+    title: 'DigiCom Officiel',
+    rawItem: lastAnn,
+    avatarInitial: 'D',
+    avatarUrl: '/img/icon-192.png',
+    isOnline: false,
+    unreadCount,
+    categoryTag: 'Officiel',
+    categoryClass: 'official',
+    lastInfo: {
+      snippet,
+      previewHtml: `<span>${escapeHtml(snippet.length > 90 ? snippet.substring(0, 87) + '...' : snippet)}</span>`,
+      timestamp: ts ? new Date(ts).getTime() : Date.now(),
+      timeStr: typeof formatConversationTime === 'function' ? formatConversationTime(ts) : '',
+      isMe: false,
+      isRead: unreadCount === 0,
+      isPending: false,
+      isRecipientOnline: false,
+      isSalon: false
+    }
+  };
+}
+
+function resetOfficialChannelBannerState() {
+  const lockedBanner = document.getElementById('broadcast-locked-banner');
+  if (lockedBanner) {
+    lockedBanner.style.display = 'none';
+    const span = lockedBanner.querySelector('span');
+    if (span) {
+      span.textContent = 'Ce salon est en mode Annonces : seuls les administrateurs peuvent publier.';
+    }
+  }
+}
+
+async function loadOfficialAnnouncements() {
+  try {
+    const res = await authFetch('/api/announcements');
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data && data.success && Array.isArray(data.announcements)) {
+      state.systemAnnouncements = data.announcements;
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
+      return state.systemAnnouncements;
+    }
+  } catch (e) {
+    console.warn('[-] Error loading official announcements:', e);
+  }
+  return state.systemAnnouncements || [];
+}
+
+function renderOfficialAnnouncementsFeed(highlightId = null) {
+  const feed = document.getElementById('messages-feed');
+  if (!feed) return;
+  const list = Array.isArray(state.systemAnnouncements) ? state.systemAnnouncements : [];
+  if (list.length === 0) {
+    feed.innerHTML = `
+      <div class="official-channel-intro">
+        📢 <strong>Canal Officiel DigiCom</strong><br>
+        Aucune annonce active pour le moment. Les mises à jour et informations officielles s'afficheront ici.
+      </div>
+    `;
+    return;
   }
 
-  const imageUrl = data.image_url || data.image || '';
-  if (imgWrap && imgEl) {
-    if (imageUrl) {
-      imgEl.src = imageUrl;
-      imgEl.onclick = () => {
-        if (typeof window.openLightbox === 'function') {
-          window.openLightbox(imageUrl, 'annonce_digicom.jpg');
-        }
-      };
-      imgWrap.style.display = 'block';
+  const cardsHtml = list.map(ann => {
+    const ts = ann.created_at || ann.timestamp;
+    const dateStr = ts
+      ? new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : '';
+    const imgUrl = ann.image_url || ann.image || '';
+    const safeImgAttr = imgUrl ? escapeHtml(imgUrl).replace(/'/g, "\\'") : '';
+    const imgHtml = imgUrl
+      ? `<img src="${escapeHtml(imgUrl)}" class="official-announcement-image" alt="Illustration" onclick="window.openLightbox && window.openLightbox('${safeImgAttr}', 'annonce_digicom.jpg')">`
+      : '';
+    return `
+      <article class="official-announcement-card" id="announcement_msg_${escapeHtml(String(ann.id))}" data-msg-id="announcement_msg_${escapeHtml(String(ann.id))}">
+        <div class="official-announcement-header">
+          <span class="official-announcement-badge">📢 Annonce Officielle DigiCom</span>
+          <span class="official-announcement-date">${escapeHtml(dateStr)}</span>
+        </div>
+        <h3 class="official-announcement-title">${escapeHtml(ann.title || 'Annonce Officielle DigiCom')}</h3>
+        ${imgHtml}
+        <div class="official-announcement-body">${formatStructuredAnnouncementHtml(ann.content || '')}</div>
+      </article>
+    `;
+  }).join('');
+
+  feed.innerHTML = `
+    <div class="official-channel-intro">
+      🔒 <strong>Canal officiel d'information DigiCom</strong> • Seule l'équipe d'administration publie ici. Cliquez directement sur les liens ci-dessous pour accéder aux mises à jour.
+    </div>
+    ${cardsHtml}
+  `;
+
+  requestAnimationFrame(() => {
+    const targetCard = highlightId
+      ? document.getElementById(`announcement_msg_${highlightId}`)
+      : feed.querySelector('.official-announcement-card:last-of-type');
+    if (targetCard) {
+      targetCard.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      if (highlightId) {
+        targetCard.classList.add('highlight-message');
+        setTimeout(() => targetCard.classList.remove('highlight-message'), 3200);
+      }
     } else {
-      imgWrap.style.display = 'none';
-      imgEl.removeAttribute('src');
+      feed.scrollTop = feed.scrollHeight;
+    }
+  });
+}
+
+window.openOfficialAnnouncementsChannel = async function (highlightId = null) {
+  if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
+  if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
+
+  if (state.socket) {
+    if (state.activeSalon) {
+      state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
+    }
+    if (state.activeContact) {
+      state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
     }
   }
 
-  if (contentEl) {
-    contentEl.innerHTML = formatStructuredAnnouncementHtml(data.content);
+  hideMentionsPopover();
+  state.activeOfficialChannel = true;
+  state.activeContact = null;
+  state.activeSalon = null;
+  state.activeSalonMembers = [];
+  state.activeSupportSession = null;
+  localStorage.removeItem('digicom_active_contact');
+  localStorage.removeItem('digicom_active_salon');
+
+  openMobileChat();
+
+  const avatarEl = document.getElementById('active-contact-avatar');
+  if (avatarEl) {
+    avatarEl.innerHTML = `<img src="/img/icon-192.png" class="chat-header-avatar-img" alt="DigiCom Officiel" onerror="this.onerror=null; this.replaceWith('D');">`;
+    avatarEl.style.cursor = 'default';
+    avatarEl.onclick = null;
+  }
+  const nameEl = document.getElementById('active-contact-name');
+  if (nameEl) {
+    nameEl.innerHTML = `DigiCom Officiel <span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#10b981;color:#052e16;font-size:10px;font-weight:900;margin-left:4px;vertical-align:middle;" title="Canal officiel vérifié">✓</span>`;
+  }
+  const statusEl = document.getElementById('active-contact-status');
+  if (statusEl) {
+    statusEl.textContent = 'Canal officiel • Lecture seule';
+    statusEl.style.display = 'block';
+  }
+  const statusDot = document.getElementById('active-contact-status-dot');
+  if (statusDot) {
+    statusDot.className = 'status-dot-overlay online';
   }
 
-  modal.style.display = 'flex';
-  pushAndroidBackState('modal-admin-announcement');
+  // Strictly read-only: hide message composer, show locked broadcast banner
+  const composer = document.getElementById('chat-input-area');
+  if (composer) composer.style.display = 'none';
+  const lockedBanner = document.getElementById('broadcast-locked-banner');
+  if (lockedBanner) {
+    const span = lockedBanner.querySelector('span');
+    if (span) {
+      span.textContent = 'Canal officiel DigiCom : les réponses sont désactivées sur ces annonces.';
+    }
+    lockedBanner.style.display = 'flex';
+  }
+
+  // Hide Salon & Direct 1-to-1 specific header/menu controls
+  const btnSalonMeeting = document.getElementById('btn-salon-meeting');
+  if (btnSalonMeeting) btnSalonMeeting.style.display = 'none';
+  const btnCreatePoll = document.getElementById('btn-create-poll');
+  if (btnCreatePoll) btnCreatePoll.style.display = 'none';
+  const btnRefreshChat = document.getElementById('btn-refresh-chat');
+  if (btnRefreshChat) btnRefreshChat.style.display = 'none';
+  const pinnedBanner = document.getElementById('pinned-message-banner');
+  if (pinnedBanner) pinnedBanner.style.display = 'none';
+
+  [
+    'menu-item-files', 'menu-item-members', 'menu-item-salon-meeting', 'menu-item-salon-tasks',
+    'menu-item-salon-broadcast', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse',
+    'menu-item-direct-contract', 'menu-item-direct-deadlines', 'menu-item-direct-privacy', 'menu-item-direct-payments', 'menu-item-direct-files'
+  ].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+
+  if (!Array.isArray(state.systemAnnouncements) || state.systemAnnouncements.length === 0) {
+    await loadOfficialAnnouncements();
+  } else {
+    loadOfficialAnnouncements().then(() => {
+      if (state.activeOfficialChannel) {
+        markOfficialAnnouncementsSeen();
+        renderOfficialAnnouncementsFeed(highlightId);
+        updateAllTabsBadges();
+      }
+    }).catch(() => { });
+  }
+
+  markOfficialAnnouncementsSeen();
+  renderOfficialAnnouncementsFeed(highlightId);
+  renderCurrentActiveTabFeed();
+  updateAllTabsBadges();
+};
+
+window.showAdminAnnouncementModal = function (data) {
+  const targetId = data && (data.id || data.announcementId) ? (data.id || data.announcementId) : null;
+  window.openOfficialAnnouncementsChannel(targetId);
 };
 
 window.confirmAdminAnnouncement = function () {
-  if (currentActiveAnnouncementId) {
-    try {
-      localStorage.setItem('digicom_seen_announcement_id', String(currentActiveAnnouncementId));
-    } catch (e) { }
-  }
+  markOfficialAnnouncementsSeen();
   closeModal('modal-admin-announcement');
 };
 
 async function checkLatestSystemAnnouncement() {
-  try {
-    const res = await authFetch('/api/announcements/latest');
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data.success && data.announcement && data.announcement.content) {
-      const ann = data.announcement;
-      const seenId = localStorage.getItem('digicom_seen_announcement_id');
-      if (!seenId || Number(seenId) < Number(ann.id)) {
-        window.showAdminAnnouncementModal(ann);
-      }
-    }
-  } catch (e) {
-    console.warn('[-] Error checking latest system announcement:', e);
-  }
+  await loadOfficialAnnouncements();
 }
 
 function showInAppToast({ title, body, type = 'private', senderId = null, onClick = null }) {
@@ -8038,8 +8286,14 @@ async function loadContacts() {
   renderCurrentActiveTabFeed();
   updateAllTabsBadges();
 
-  // Restore active salon, contact, or support session from URL on startup
+  // Restore active salon, contact, support session, or official announcement from URL on startup
   const urlParams = new URLSearchParams(window.location.search);
+  const urlAnnouncement = urlParams.get('announcement') || sessionStorage.getItem('digicom_pending_announcement');
+  if (urlAnnouncement) {
+    sessionStorage.removeItem('digicom_pending_announcement');
+    window.openOfficialAnnouncementsChannel(urlAnnouncement);
+    return;
+  }
   const urlSalon = urlParams.get('salon') || urlParams.get('salonId');
   const urlContact = urlParams.get('contact') || urlParams.get('contactId');
   const urlChannel = urlParams.get('channel') || (urlParams.get('support') ? 'support' : null);
@@ -9433,7 +9687,11 @@ window.openAvatarPreviewDialog = function (name, url, initial, type, id, e) {
   if (btnChat) {
     btnChat.onclick = () => {
       window.closeAvatarPreviewDialog();
-      if (type === 'contact') {
+      if (type === 'official') {
+        if (typeof window.openOfficialAnnouncementsChannel === 'function') {
+          window.openOfficialAnnouncementsChannel();
+        }
+      } else if (type === 'contact') {
         const c = (state.contacts || []).find(item => String(item.id) === String(id));
         if (c) selectContact(c);
       } else if (type === 'salon') {
@@ -9567,6 +9825,12 @@ function renderAllConversationsList() {
 
   const allItems = [];
 
+  // Add Official Read-Only Announcements Channel if active announcements exist
+  const officialItem = getOfficialChannelCardItem();
+  if (officialItem) {
+    allItems.push(officialItem);
+  }
+
   // Add Direct Contacts (excluding archived)
   (state.contacts || []).forEach(c => {
     if (state.archived && state.archived.has(String(c.id))) return;
@@ -9656,7 +9920,8 @@ function renderAllConversationsList() {
 
   filteredItems.forEach(item => {
     let isActive = false;
-    if (item.type === 'contact') isActive = state.activeContact && String(state.activeContact.id) === String(item.id);
+    if (item.type === 'official') isActive = Boolean(state.activeOfficialChannel);
+    else if (item.type === 'contact') isActive = state.activeContact && String(state.activeContact.id) === String(item.id);
     else if (item.type === 'salon') isActive = state.activeSalon && String(state.activeSalon.id) === String(item.id);
     else if (item.type === 'support') isActive = state.activeSupportSession && String(state.activeSupportSession) === String(item.id);
 
@@ -9678,7 +9943,8 @@ function renderAllConversationsList() {
     });
 
     card.addEventListener('click', () => {
-      if (item.type === 'contact') selectContact(item.rawItem);
+      if (item.type === 'official') window.openOfficialAnnouncementsChannel();
+      else if (item.type === 'contact') selectContact(item.rawItem);
       else if (item.type === 'salon') selectSalon(item.rawItem);
       else if (item.type === 'support') window.openSupportConversationBySenderId(item.rawItem.sender_id);
     });
@@ -9694,6 +9960,11 @@ function renderUnreadConversationsList() {
   container.innerHTML = '';
 
   const unreadItems = [];
+
+  const officialItem = getOfficialChannelCardItem();
+  if (officialItem && officialItem.unreadCount > 0) {
+    unreadItems.push(officialItem);
+  }
 
   // Direct Contacts
   (state.contacts || []).forEach(c => {
@@ -9791,7 +10062,8 @@ function renderUnreadConversationsList() {
 
   filteredItems.forEach(item => {
     let isActive = false;
-    if (item.type === 'contact') isActive = state.activeContact && String(state.activeContact.id) === String(item.id);
+    if (item.type === 'official') isActive = Boolean(state.activeOfficialChannel);
+    else if (item.type === 'contact') isActive = state.activeContact && String(state.activeContact.id) === String(item.id);
     else if (item.type === 'salon') isActive = state.activeSalon && String(state.activeSalon.id) === String(item.id);
     else if (item.type === 'support') isActive = state.activeSupportSession && String(state.activeSupportSession) === String(item.id);
 
@@ -9813,7 +10085,8 @@ function renderUnreadConversationsList() {
     });
 
     card.addEventListener('click', () => {
-      if (item.type === 'contact') selectContact(item.rawItem);
+      if (item.type === 'official') window.openOfficialAnnouncementsChannel();
+      else if (item.type === 'contact') selectContact(item.rawItem);
       else if (item.type === 'salon') selectSalon(item.rawItem);
       else if (item.type === 'support') window.openSupportConversationBySenderId(item.rawItem.sender_id);
     });
@@ -9924,7 +10197,8 @@ function renderArchivedConversationsList() {
 
   filteredItems.forEach(item => {
     let isActive = false;
-    if (item.type === 'contact') isActive = state.activeContact && String(state.activeContact.id) === String(item.id);
+    if (item.type === 'official') isActive = Boolean(state.activeOfficialChannel);
+    else if (item.type === 'contact') isActive = state.activeContact && String(state.activeContact.id) === String(item.id);
     else if (item.type === 'salon') isActive = state.activeSalon && String(state.activeSalon.id) === String(item.id);
     else if (item.type === 'support') isActive = state.activeSupportSession && String(state.activeSupportSession) === String(item.id);
 
@@ -9946,7 +10220,8 @@ function renderArchivedConversationsList() {
     });
 
     card.addEventListener('click', () => {
-      if (item.type === 'contact') selectContact(item.rawItem);
+      if (item.type === 'official') window.openOfficialAnnouncementsChannel();
+      else if (item.type === 'contact') selectContact(item.rawItem);
       else if (item.type === 'salon') selectSalon(item.rawItem);
       else if (item.type === 'support') window.openSupportConversationBySenderId(item.rawItem.sender_id);
     });
@@ -10131,6 +10406,8 @@ function selectContact(contact) {
   }
 
   hideMentionsPopover();
+  state.activeOfficialChannel = false;
+  resetOfficialChannelBannerState();
   state.activeContact = contact;
   state.activeSalon = null;
   state.activeSalonMembers = [];
@@ -14791,7 +15068,8 @@ function createMessageRowElement(msg, isSos = false) {
       if (state.archived && state.archived.has(String(c.sender_id))) return a;
       return a + (Number(c.unread_count) || 0);
     }, 0);
-    const totalUnread = contactsUnread + salonsUnread + (state.user && state.user.role === 'admin' ? supportUnread : 0);
+    const officialUnread = getUnreadOfficialAnnouncementsCount();
+    const totalUnread = contactsUnread + salonsUnread + officialUnread + (state.user && state.user.role === 'admin' ? supportUnread : 0);
 
     const allBadge = document.getElementById('all-badge');
     const unreadFilterBadge = document.getElementById('unread-filter-badge');
@@ -15049,6 +15327,8 @@ function createMessageRowElement(msg, isSos = false) {
     }
 
     switchTab('support');
+    state.activeOfficialChannel = false;
+    resetOfficialChannelBannerState();
     state.activeSupportSession = senderId;
     state.activeContact = null;
     state.activeSalon = null;
@@ -15892,6 +16172,8 @@ function createMessageRowElement(msg, isSos = false) {
 
     if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
     hideMentionsPopover();
+    state.activeOfficialChannel = false;
+    resetOfficialChannelBannerState();
     state.activeSalon = salon;
     state.activeSalonMembers = [];
     state.activeContact = null;
@@ -20194,7 +20476,11 @@ function createMessageRowElement(msg, isSos = false) {
       });
       const data = await res.json();
       if (res.ok) {
-        if (type === 'contact') {
+        if (type === 'official') {
+        if (typeof window.openOfficialAnnouncementsChannel === 'function') {
+          window.openOfficialAnnouncementsChannel();
+        }
+      } else if (type === 'contact') {
           state.directMessages[id] = [];
           if (window.digiStore && state.user) {
             window.digiStore.clearMessagesForChat(state.user.id, id).catch(() => { });

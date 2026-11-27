@@ -4295,6 +4295,16 @@ app.post('/api/admin/broadcast', authenticateToken, async (req, res) => {
   }
 });
 
+// Endpoint pour récupérer le fil complet des annonces officielles actives (Canal DigiCom Officiel)
+app.get('/api/announcements', authenticateToken, async (req, res) => {
+  try {
+    const announcements = await db.getActiveSystemAnnouncements(50);
+    res.json({ success: true, announcements: announcements || [] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Endpoint pour récupérer la dernière annonce officielle active au démarrage de l'app
 app.get('/api/announcements/latest', authenticateToken, async (req, res) => {
   try {
@@ -4312,7 +4322,8 @@ app.post('/api/admin/announcements/clear', authenticateToken, async (req, res) =
       return res.status(403).json({ error: 'Accès réservé au SuperAdmin.' });
     }
     await db.deactivateAllSystemAnnouncements();
-    res.json({ success: true, message: 'L\'annonce active a été archivée/désactivée avec succès.' });
+    io.emit('admin_announcements_cleared');
+    res.json({ success: true, message: 'Les annonces officielles ont été archivées/désactivées avec succès.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

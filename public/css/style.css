@@ -1000,6 +1000,12 @@ input[type="search"] {
   border: 1px solid rgba(244, 63, 94, 0.35);
 }
 
+.conversation-category-tag.official {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(245, 158, 11, 0.18));
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
 /* Right Panel: Chat (Seamless WhatsApp & Fluid Desktop) */
 .bento-chat {
   flex: 1 1 0%;
@@ -14873,4 +14879,126 @@ html.electron-desktop .lightbox-header-actions {
   top: 48px;
   right: 16px;
 }
+
+/* Official DigiCom Read-Only Announcements Channel Cards */
+.official-channel-intro {
+  max-width: 560px;
+  margin: 0.75rem auto 1.25rem auto;
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  color: #a7f3d0;
+  font-size: 0.78rem;
+  text-align: center;
+  line-height: 1.45;
+}
+
+.official-announcement-card {
+  max-width: 620px;
+  width: 100%;
+  margin: 0 auto 1.1rem auto;
+  background: linear-gradient(180deg, rgba(19, 31, 41, 0.96) 0%, rgba(15, 23, 32, 0.96) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  border-radius: 16px;
+  padding: 1.05rem 1.15rem;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
+  color: #f1f5f9;
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.official-announcement-card.highlight-message {
+  border-color: #34d399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.45), 0 10px 30px rgba(16, 185, 129, 0.22);
+}
+
+.official-announcement-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.official-announcement-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #34d399;
+}
+
+.official-announcement-date {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.official-announcement-title {
+  margin: 0 0 0.65rem 0;
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.35;
+}
+
+.official-announcement-image {
+  width: 100%;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 12px;
+  margin-bottom: 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: zoom-in;
+  display: block;
+}
+
+.official-announcement-body {
+  font-size: 0.92rem;
+  line-height: 1.62;
+  color: #e2e8f0;
+  word-break: break-word;
+}
+
+.official-announcement-body p {
+  margin: 0 0 0.65rem 0;
+}
+
+.official-announcement-body p:last-child {
+  margin-bottom: 0;
+}
+
+.official-announcement-body h4 {
+  margin: 0.75rem 0 0.4rem 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.official-announcement-body ul {
+  margin: 0.4rem 0 0.7rem 1.2rem;
+  padding: 0;
+}
+
+.official-announcement-body li {
+  margin-bottom: 0.3rem;
+}
+
+.official-announcement-body a {
+  color: #34d399;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  word-break: break-all;
+}
+
+.official-announcement-body a:hover {
+  color: #6ee7b7;
+}
+
 
