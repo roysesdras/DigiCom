@@ -5048,9 +5048,12 @@ app.post('/api/reviews', async (req, res) => {
   }
 });
 
-// 12. Test Push Notification
+// 12. Test Push Notification (suppressed automatic self-test spam; requires explicit forceAdminTest)
 app.post('/api/test-notification', authenticateToken, async (req, res) => {
   try {
+    if (!req.body || req.body.forceAdminTest !== true) {
+      return res.json({ success: true, suppressed: true });
+    }
     const result = await pushService.sendNotificationToUser(req.user.id, {
       title: 'DigiCom - Test de notification',
       body: 'Félicitations ! Vos notifications DigiCom fonctionnent parfaitement.',

@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1557';
+const DIGICOM_ASSET_VERSION = '1558';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -1226,11 +1226,9 @@ async function syncNativeAndroidFcm(triggerTest = false) {
       }
       if (triggerTest) {
         sessionStorage.removeItem('digicom_fcm_test_pending');
-        playNotificationSound();
         if (typeof window.showToast === 'function') {
-          window.showToast('Notifications natives DigiCom activées !', 'success');
+          window.showToast('Vos notifications DigiCom sont actives sur cet appareil.', 'success');
         }
-        authFetch('/api/test-notification', { method: 'POST' }).catch(() => { });
       }
       return true;
     }
@@ -4513,18 +4511,25 @@ function setupEventListeners() {
     btnPushToggle.addEventListener('click', async () => {
       if (window.digicomDesktop && window.digicomDesktop.isElectron) {
         btnPushToggle.classList.add('active');
-        playNotificationSound();
-        showLocalNotification('DigiCom', 'Notifications Desktop actives !');
         if (typeof window.showToast === 'function') {
-          window.showToast('Notifications Desktop actives !', 'success');
+          window.showToast('Vos notifications Desktop sont déjà actives.', 'info');
         }
         return;
       }
       if (localStorage.getItem('digicom_native_apk') === '1') {
+        const alreadyActive = btnPushToggle.classList.contains('active') && Boolean(localStorage.getItem('digicom_fcm_token'));
         btnPushToggle.style.pointerEvents = 'none';
         try {
           if (localStorage.getItem('digicom_fcm_token')) {
-            await syncNativeAndroidFcm(true);
+            await syncNativeAndroidFcm(false);
+            if (typeof window.showToast === 'function') {
+              window.showToast(
+                alreadyActive
+                  ? 'Vos notifications sont déjà actives sur cet appareil.'
+                  : 'Notifications DigiCom activées !',
+                alreadyActive ? 'info' : 'success'
+              );
+            }
           } else if (window.DigiComAndroid && typeof window.DigiComAndroid.syncFcm === 'function') {
             window.DigiComAndroid.syncFcm();
           } else {
@@ -4535,18 +4540,20 @@ function setupEventListeners() {
         }
         return;
       }
+      const wasActive = btnPushToggle.classList.contains('active');
       btnPushToggle.style.pointerEvents = 'none';
       try {
         const ok = await state.pushClient.subscribeUser(state.user ? state.user.id : null);
         if (ok) {
           btnPushToggle.classList.add('active');
-          playNotificationSound();
-          showLocalNotification('DigiCom', 'Notifications activées avec succès !');
           if (typeof window.showToast === 'function') {
-            window.showToast('Notifications Web Push activées !', 'success');
+            window.showToast(
+              wasActive
+                ? 'Vos notifications sont déjà actives sur cet appareil.'
+                : 'Notifications DigiCom activées !',
+              wasActive ? 'info' : 'success'
+            );
           }
-          // Trigger background test push from server
-          fetch('/api/test-notification', { method: 'POST' }).catch(() => { });
         } else {
           alert('Veuillez autoriser les notifications dans votre navigateur pour recevoir les alertes.');
         }
