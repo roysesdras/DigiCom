@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1553" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1553">
+    <link rel="preload" href="/css/style.min.css?v=1554" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1554">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -1121,6 +1121,7 @@
         <!-- Composer Bar -->
         <div class="composer-container" id="chat-input-area" style="display: none;">
           <!-- Clean, lightweight file inputs (prevents Samsung Galaxy OOM Intent crashes) -->
+          <input type="file" id="file-input-camera" style="display: none;" accept="image/*" capture="environment">
           <input type="file" id="file-input-media" style="display: none;" accept="image/*,video/*">
           <input type="file" id="file-input-doc" style="display: none;"
             accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,application/zip">
@@ -1145,6 +1146,17 @@
           <div class="composer-attachment-menu" id="composer-attachment-menu" style="display: none;" role="menu"
             aria-label="Menu des pièces jointes">
             <div class="attachment-menu-grid">
+              <button type="button" class="attachment-menu-item" id="btn-attach-camera" title="Prendre une photo">
+                <div class="attachment-item-icon icon-camera">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                    <circle cx="12" cy="13" r="4"></circle>
+                  </svg>
+                </div>
+                <span class="attachment-item-label">Caméra</span>
+              </button>
+
               <button type="button" class="attachment-menu-item" id="btn-attach-media" title="Photos et Vidéos">
                 <div class="attachment-item-icon icon-media">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -4137,10 +4149,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1553" defer></script>
-    <script src="/js/idb-store.min.js?v=1553" defer></script>
-    <script src="/js/push-client.min.js?v=1553" defer></script>
-    <script src="/js/app.min.js?v=1553" defer></script>
+    <script src="/socket.io/socket.io.js?v=1554" defer></script>
+    <script src="/js/idb-store.min.js?v=1554" defer></script>
+    <script src="/js/push-client.min.js?v=1554" defer></script>
+    <script src="/js/app.min.js?v=1554" defer></script>
   </body>
 
 </html>

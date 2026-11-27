@@ -2974,8 +2974,18 @@ input[type="search"] {
   background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
 }
 
+.attachment-item-icon.icon-camera {
+  background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
+}
+
 .attachment-item-icon.icon-audio {
   background: linear-gradient(135deg, #ea580c 0%, #f97316 100%);
+}
+
+@media (min-width: 769px) {
+  html:not(.native-android-app) #btn-attach-camera {
+    display: none;
+  }
 }
 
 .attachment-item-icon.icon-poll {
@@ -2990,24 +3000,28 @@ input[type="search"] {
   white-space: nowrap;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 520px) {
   .composer-attachment-menu {
-    right: 48px;
+    right: 12px;
     left: auto;
-    padding: 10px 10px;
+    padding: 12px 14px;
+    max-width: calc(100vw - 24px);
   }
 
   .attachment-menu-grid {
-    gap: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(66px, 1fr));
+    gap: 12px 14px;
+    justify-items: center;
   }
 
   .attachment-item-icon {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
 
   .attachment-item-label {
-    font-size: 0.68rem;
+    font-size: 0.7rem;
   }
 }
 

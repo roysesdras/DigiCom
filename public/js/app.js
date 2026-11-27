@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1553';
+const DIGICOM_ASSET_VERSION = '1554';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -4914,15 +4914,247 @@ function setupEventListeners() {
   // WhatsApp-style Attachment Menu & Optimistic File Upload
   const btnAttach = document.getElementById('btn-attach');
   const attachmentMenu = document.getElementById('composer-attachment-menu');
+  const fileInputCamera = document.getElementById('file-input-camera');
   const fileInputMedia = document.getElementById('file-input-media');
   const fileInputDoc = document.getElementById('file-input-doc');
   const fileInputAudio = document.getElementById('file-input-audio');
   const fileInputLegacy = document.getElementById('file-input');
 
+  const btnAttachCamera = document.getElementById('btn-attach-camera');
   const btnAttachMedia = document.getElementById('btn-attach-media');
   const btnAttachDoc = document.getElementById('btn-attach-document');
   const btnAttachAudio = document.getElementById('btn-attach-audio');
   const btnAttachPoll = document.getElementById('btn-attach-poll');
+
+  const hasNativeAndroidMediaUploader = () => Boolean(
+    window.DigiComAndroid &&
+    typeof window.DigiComAndroid.hasNativeMediaUploader === 'function' &&
+    window.DigiComAndroid.hasNativeMediaUploader()
+  );
+
+  let pendingNativeAttachTarget = null;
+  const nativeAttachmentJobs = new Map();
+
+  function captureActiveAttachTarget() {
+    if (!state.activeContact && !state.activeSalon) {
+      if (typeof showToast === 'function') showToast('Veuillez sélectionner une discussion pour envoyer un fichier.', 'info');
+      return false;
+    }
+    const isSalon = Boolean(state.activeSalon);
+    pendingNativeAttachTarget = {
+      isSalon,
+      targetId: isSalon ? state.activeSalon.id : state.activeContact.id,
+      replyData: state.replyingTo ? { ...state.replyingTo } : null
+    };
+    return true;
+  }
+
+  window.onNativeAttachmentStarted = function (jobId, fileType, fileName, fileSize, mimeType, thumbDataUrl) {
+    if (!state.user) return;
+    const ctx = pendingNativeAttachTarget || (
+      (state.activeSalon || state.activeContact)
+        ? {
+          isSalon: Boolean(state.activeSalon),
+          targetId: state.activeSalon ? state.activeSalon.id : state.activeContact.id,
+          replyData: state.replyingTo ? { ...state.replyingTo } : null
+        }
+        : null
+    );
+    if (!ctx || !ctx.targetId) return;
+
+    let replyData = ctx.replyData || null;
+    if (replyData) {
+      ctx.replyData = null; // Attach reply quote only to the first item when multi-selecting photos
+      if (state.replyingTo) cancelReply();
+    }
+
+    const tempMsgId = 'temp_' + String(jobId);
+    const ts = new Date().toISOString();
+    const optimisticContent = {
+      type: fileType || 'file',
+      url: thumbDataUrl || '',
+      fileName: fileName || 'Fichier',
+      fileSize: Number(fileSize) || 0,
+      mimeType: mimeType || 'application/octet-stream',
+      isOptimistic: true
+    };
+    if (replyData) optimisticContent.replyTo = replyData;
+
+    nativeAttachmentJobs.set(String(jobId), {
+      tempMsgId,
+      fileType: fileType || 'file',
+      fileName: fileName || 'Fichier',
+      fileSize: Number(fileSize) || 0,
+      mimeType: mimeType || 'application/octet-stream',
+      isSalon: ctx.isSalon,
+      targetId: ctx.targetId,
+      replyData,
+      timestamp: ts
+    });
+
+    const isSameVisibleChat = (ctx.isSalon && state.activeSalon && String(state.activeSalon.id) === String(ctx.targetId)) ||
+      (!ctx.isSalon && state.activeContact && String(state.activeContact.id) === String(ctx.targetId));
+
+    if (isSameVisibleChat) {
+      appendMessageToFeed({
+        id: tempMsgId,
+        senderId: state.user.id,
+        sender_id: state.user.id,
+        senderName: state.user.displayName || state.user.username,
+        sender_name: state.user.displayName || state.user.username,
+        receiverId: ctx.targetId,
+        receiver_id: ctx.targetId,
+        channelType: ctx.isSalon ? 'salon' : 'direct',
+        channel_type: ctx.isSalon ? 'salon' : 'direct',
+        content: optimisticContent,
+        replyTo: replyData,
+        status: 'uploading',
+        timestamp: ts
+      }, false, true);
+    }
+  };
+
+  window.onNativeAttachmentProgress = function (jobId, pct) {
+    const job = nativeAttachmentJobs.get(String(jobId));
+    if (!job) return;
+    const rowProgress = document.getElementById(job.tempMsgId) || document.querySelector(`[data-msg-id="${job.tempMsgId}"]`);
+    if (!rowProgress) return;
+    const sp = rowProgress.querySelector('.optimistic-upload-spinner');
+    if (sp) {
+      let pctBadge = sp.querySelector('.upload-pct-label');
+      if (!pctBadge) {
+        pctBadge = document.createElement('span');
+        pctBadge.className = 'upload-pct-label';
+        pctBadge.style.cssText = 'display:block;margin-top:4px;font-size:11px;font-weight:700;color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,0.85);';
+        sp.appendChild(pctBadge);
+      }
+      pctBadge.textContent = `${pct}%`;
+    }
+  };
+
+  window.onNativeAttachmentCompleted = async function (jobId, success, url, fileName, fileSize, mimeType, errorMsg) {
+    const job = nativeAttachmentJobs.get(String(jobId));
+    nativeAttachmentJobs.delete(String(jobId));
+    const tempMsgId = job ? job.tempMsgId : ('temp_' + String(jobId));
+    const rowEl = document.getElementById(tempMsgId) || document.querySelector(`[data-msg-id="${tempMsgId}"]`);
+
+    if (!success || !url) {
+      if (rowEl) rowEl.remove();
+      if (typeof showToast === 'function') {
+        showToast(errorMsg || 'Échec de l\'envoi du média.', 'error');
+      }
+      return;
+    }
+
+    if (!job || !state.user) return;
+
+    const realMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    const finalName = fileName || job.fileName;
+    const finalContent = {
+      type: job.fileType,
+      url: url,
+      fileName: finalName,
+      fileSize: Number(fileSize) || job.fileSize,
+      mimeType: mimeType || job.mimeType
+    };
+    if (job.replyData) finalContent.replyTo = job.replyData;
+
+    const isConnected = Boolean(state.socket && state.socket.connected);
+    const realMsgPayload = {
+      id: realMsgId,
+      senderId: state.user.id,
+      sender_id: state.user.id,
+      senderName: state.user.displayName || state.user.username,
+      sender_name: state.user.displayName || state.user.username,
+      receiverId: job.targetId,
+      receiver_id: job.targetId,
+      channelType: job.isSalon ? 'salon' : 'direct',
+      channel_type: job.isSalon ? 'salon' : 'direct',
+      content: finalContent,
+      replyTo: job.replyData,
+      status: isConnected ? 'sent' : 'pending',
+      timestamp: job.timestamp
+    };
+
+    if (rowEl) {
+      rowEl.id = realMsgId;
+      rowEl.dataset.msgId = realMsgId;
+      rowEl._msgContent = finalContent;
+      const spinner = rowEl.querySelector('.optimistic-upload-spinner');
+      if (spinner) spinner.remove();
+
+      if (job.fileType === 'image') {
+        const img = rowEl.querySelector('.chat-image-card img');
+        if (img) img.src = url;
+        const card = rowEl.querySelector('.chat-image-card');
+        if (card) card.setAttribute('onclick', `openLightbox('${escapeHtml(url)}', '${escapeHtml(finalName)}')`);
+      } else if (job.fileType === 'video') {
+        const vid = rowEl.querySelector('.chat-video-card video');
+        if (vid) vid.src = url.includes('#') ? url : `${url}#t=0.1`;
+        const vCard = rowEl.querySelector('.chat-video-card');
+        if (vCard) {
+          vCard.dataset.url = url;
+          vCard.setAttribute('onclick', `window.openVideoLightbox && window.openVideoLightbox('${escapeHtml(url).replace(/'/g, "\\'")}', '${escapeHtml(finalName).replace(/'/g, "\\'")}', event)`);
+          if (!vCard.querySelector('.native-video-play-overlay')) {
+            const overlay = document.createElement('div');
+            overlay.className = 'native-video-play-overlay';
+            overlay.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>`;
+            vCard.appendChild(overlay);
+          }
+        }
+      } else if (job.fileType === 'file') {
+        const a = rowEl.querySelector('.chat-file-card');
+        if (a) {
+          if (a.href) a.href = url;
+          a.dataset.url = url;
+        }
+      }
+
+      const meta = rowEl.querySelector('.msg-meta');
+      if (meta) {
+        const oldTick = meta.querySelector('.optimistic-upload-indicator, .msg-status-pending');
+        if (oldTick) {
+          oldTick.outerHTML = `
+            <span class="msg-read-receipt msg-status-eye sent" title="Message envoyé">
+              <svg width="12" height="11" viewBox="0 0 12 11" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1.5 6L4.5 9L10.5 2"/>
+              </svg>
+            </span>
+          `;
+        }
+      }
+    }
+
+    if (window.digiStore) {
+      await window.digiStore.saveMessage(realMsgPayload).catch(() => { });
+    }
+
+    if (!job.isSalon) {
+      if (!state.directMessages[job.targetId]) state.directMessages[job.targetId] = [];
+      state.directMessages[job.targetId].push(realMsgPayload);
+      if (isConnected) {
+        state.socket.emit('private_message', realMsgPayload);
+      } else {
+        if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => { });
+        authFetch('/api/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(realMsgPayload)
+        }).catch(() => { });
+      }
+    } else {
+      if (isConnected) {
+        state.socket.emit('salon_message', realMsgPayload);
+      } else {
+        if (window.digiStore) await window.digiStore.addToOutbox(realMsgPayload).catch(() => { });
+        authFetch('/api/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(realMsgPayload)
+        }).catch(() => { });
+      }
+    }
+  };
 
   function toggleAttachmentMenu(show) {
     if (!attachmentMenu) return;
@@ -4946,10 +5178,31 @@ function setupEventListeners() {
     });
   }
 
+  if (btnAttachCamera) {
+    btnAttachCamera.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideAttachmentMenu();
+      if (hasNativeAndroidMediaUploader()) {
+        if (!captureActiveAttachTarget()) return;
+        window.DigiComAndroid.captureCameraPhoto(localStorage.getItem('digicom_token') || '');
+        return;
+      }
+      if (fileInputCamera) {
+        try { fileInputCamera.value = ''; } catch (_) { }
+        fileInputCamera.click();
+      }
+    });
+  }
+
   if (btnAttachMedia && fileInputMedia) {
     btnAttachMedia.addEventListener('click', (e) => {
       e.stopPropagation();
       hideAttachmentMenu();
+      if (hasNativeAndroidMediaUploader()) {
+        if (!captureActiveAttachTarget()) return;
+        window.DigiComAndroid.pickMediaFromGallery(localStorage.getItem('digicom_token') || '');
+        return;
+      }
       try { fileInputMedia.value = ''; } catch (_) { }
       fileInputMedia.click();
     });
@@ -4959,6 +5212,11 @@ function setupEventListeners() {
     btnAttachDoc.addEventListener('click', (e) => {
       e.stopPropagation();
       hideAttachmentMenu();
+      if (hasNativeAndroidMediaUploader()) {
+        if (!captureActiveAttachTarget()) return;
+        window.DigiComAndroid.pickDocumentAndUpload(localStorage.getItem('digicom_token') || '');
+        return;
+      }
       try { fileInputDoc.value = ''; } catch (_) { }
       fileInputDoc.click();
     });
@@ -4968,6 +5226,11 @@ function setupEventListeners() {
     btnAttachAudio.addEventListener('click', (e) => {
       e.stopPropagation();
       hideAttachmentMenu();
+      if (hasNativeAndroidMediaUploader()) {
+        if (!captureActiveAttachTarget()) return;
+        window.DigiComAndroid.pickAudioAndUpload(localStorage.getItem('digicom_token') || '');
+        return;
+      }
       try { fileInputAudio.value = ''; } catch (_) { }
       fileInputAudio.click();
     });
@@ -5232,7 +5495,7 @@ function setupEventListeners() {
   window.handleOptimisticFileUpload = handleOptimisticFileUpload;
 
   // Bind change listener to dedicated and legacy file inputs
-  [fileInputMedia, fileInputDoc, fileInputAudio, fileInputLegacy].forEach(inp => {
+  [fileInputCamera, fileInputMedia, fileInputDoc, fileInputAudio, fileInputLegacy].forEach(inp => {
     if (!inp) return;
     inp.addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];

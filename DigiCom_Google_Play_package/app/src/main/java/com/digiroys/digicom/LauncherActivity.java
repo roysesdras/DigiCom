@@ -12,7 +12,10 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -21,6 +24,7 @@ import android.hardware.SensorManager;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.ExifInterface;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.media.PlaybackParams;
@@ -31,7 +35,9 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -88,6 +94,11 @@ public class LauncherActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1024;
     private static final int REQ_POST_NOTIF_SYNC = 1025;
     private static final int REQ_NATIVE_VOICE_MIC = 1026;
+    private static final int REQ_NATIVE_PICK_MEDIA = 1027;
+    private static final int REQ_NATIVE_CAMERA_PHOTO = 1028;
+    private static final int REQ_NATIVE_PICK_DOC = 1029;
+    private static final int REQ_NATIVE_PICK_AUDIO = 1030;
+    private static final int REQ_NATIVE_CAMERA_PERM = 1031;
 
     private static final String APP_ORIGIN = "https://chat.digiroys.app";
     private static final String MEET_HOST = "meet.digiroys.app";
@@ -126,6 +137,10 @@ public class LauncherActivity extends Activity {
     private MediaPlayer mEarpiecePlayer = null;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private Runnable mEarpieceProgressRunnable = null;
+
+    // Étape 2: Native Photo Picker, Direct Camera Capture & Background Streaming Uploader
+    private String mPendingUploadBearerToken = null;
+    private File mPendingCameraPhotoFile = null;
 
     private static class StagedFile {
         final File tempFile;
@@ -236,7 +251,7 @@ public class LauncherActivity extends Activity {
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null) {
             String cleanUa = defaultUa.replace("; wv)", ")").replace(" wv ", " ");
-            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.1");
+            settings.setUserAgentString(cleanUa + " DigiComNativeAndroid/1.0.3.2");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -316,6 +331,13 @@ public class LauncherActivity extends Activity {
                                     validTypes.add(t.trim());
                                 }
                             }
+                        }
+                        if (validTypes.size() == 1 && validTypes.get(0).startsWith("image/") && Build.VERSION.SDK_INT >= 33) {
+                            // Use modern Android 13+ Photo Picker for avatar / wallpaper image inputs too
+                            Intent photoPicker = new Intent("android.provider.action.PICK_IMAGES");
+                            photoPicker.setType("image/*");
+                            startActivityForResult(photoPicker, REQ_FILE_CHOOSER);
+                            return true;
                         }
                         if (validTypes.size() == 1) {
                             contentIntent.setType(validTypes.get(0));
@@ -504,6 +526,16 @@ public class LauncherActivity extends Activity {
             return;
         }
 
+        if (requestCode == REQ_NATIVE_CAMERA_PERM) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                launchDirectCameraCaptureInternal();
+            } else {
+                Toast.makeText(this, "Autorisez la caméra pour prendre une photo", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+
         if (requestCode == REQ_MEDIA_PERMS && mPendingWebPermissionRequest != null) {
             PermissionRequest req = mPendingWebPermissionRequest;
             mPendingWebPermissionRequest = null;
@@ -555,6 +587,39 @@ public class LauncherActivity extends Activity {
             }
             mFilePathCallback.onReceiveValue(results);
             mFilePathCallback = null;
+            return;
+        }
+
+        if (requestCode == REQ_NATIVE_PICK_MEDIA
+                || requestCode == REQ_NATIVE_PICK_DOC
+                || requestCode == REQ_NATIVE_PICK_AUDIO) {
+            if (resultCode != Activity.RESULT_OK || data == null) return;
+            List<Uri> pickedUris = new ArrayList<>();
+            if (data.getClipData() != null) {
+                ClipData clip = data.getClipData();
+                int maxItems = Math.min(clip.getItemCount(), 5);
+                for (int i = 0; i < maxItems; i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null) pickedUris.add(u);
+                }
+            } else if (data.getData() != null) {
+                pickedUris.add(data.getData());
+            }
+            String token = mPendingUploadBearerToken;
+            for (Uri uri : pickedUris) {
+                enqueueNativeAttachmentUploadAsync(uri, null, token);
+            }
+            return;
+        }
+
+        if (requestCode == REQ_NATIVE_CAMERA_PHOTO) {
+            File captured = mPendingCameraPhotoFile;
+            mPendingCameraPhotoFile = null;
+            if (resultCode == Activity.RESULT_OK && captured != null && captured.exists() && captured.length() > 256) {
+                enqueueNativeAttachmentUploadAsync(null, captured, mPendingUploadBearerToken);
+            } else if (captured != null && captured.exists()) {
+                try { captured.delete(); } catch (Exception ignored) {}
+            }
         }
     }
 
@@ -798,6 +863,62 @@ public class LauncherActivity extends Activity {
                 @Override
                 public void run() {
                     startNativeEarpiecePlayerAsync(Math.max(0, (int) Math.round(startSec * 1000.0)));
+                }
+            });
+        }
+
+        // ---------------- ÉTAPE 2: NATIVE PHOTO PICKER, CAMERA & STREAMING UPLOAD ----------------
+
+        @JavascriptInterface
+        public boolean hasNativeMediaUploader() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void pickMediaFromGallery(final String bearerToken) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    mPendingUploadBearerToken = bearerToken;
+                    launchNativeMediaPickerInternal();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void captureCameraPhoto(final String bearerToken) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    mPendingUploadBearerToken = bearerToken;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                            && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_NATIVE_CAMERA_PERM);
+                        return;
+                    }
+                    launchDirectCameraCaptureInternal();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickDocumentAndUpload(final String bearerToken) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    mPendingUploadBearerToken = bearerToken;
+                    launchNativeDocOrAudioPickerInternal(false);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickAudioAndUpload(final String bearerToken) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    mPendingUploadBearerToken = bearerToken;
+                    launchNativeDocOrAudioPickerInternal(true);
                 }
             });
         }
@@ -1850,5 +1971,477 @@ public class LauncherActivity extends Activity {
                         null);
             }
         }
+    }
+
+    // =========================================================================
+    // ÉTAPE 2: NATIVE PHOTO PICKER, DIRECT CAMERA & BACKGROUND STREAMING UPLOAD
+    // =========================================================================
+
+    private void launchNativeMediaPickerInternal() {
+        try {
+            // Try official Android Photo Picker bottom-sheet first (Android 13+ or backported Play Services)
+            Intent pickImages = new Intent("android.provider.action.PICK_IMAGES");
+            pickImages.putExtra("android.provider.extra.PICK_IMAGES_MAX", 5);
+            if (pickImages.resolveActivity(getPackageManager()) != null) {
+                startActivityForResult(pickImages, REQ_NATIVE_PICK_MEDIA);
+                return;
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
+            gallery.addCategory(Intent.CATEGORY_OPENABLE);
+            gallery.setType("*/*");
+            gallery.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+            gallery.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(Intent.createChooser(gallery, "Photos & Vidéos"), REQ_NATIVE_PICK_MEDIA);
+        } catch (Exception e) {
+            Toast.makeText(this, "Impossible d'ouvrir la galerie", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchDirectCameraCaptureInternal() {
+        try {
+            File camDir = new File(getCacheDir(), "camera_captures");
+            if (!camDir.exists()) camDir.mkdirs();
+            File photoFile = new File(camDir, "photo_" + System.currentTimeMillis() + ".jpg");
+            Uri photoUri = FileProvider.getUriForFile(
+                    this,
+                    getPackageName() + ".fileprovider",
+                    photoFile);
+
+            Intent camIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            camIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
+            camIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            mPendingCameraPhotoFile = photoFile;
+            startActivityForResult(camIntent, REQ_NATIVE_CAMERA_PHOTO);
+        } catch (Exception e) {
+            mPendingCameraPhotoFile = null;
+            Toast.makeText(this, "Caméra indisponible sur cet appareil", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchNativeDocOrAudioPickerInternal(boolean audioOnly) {
+        try {
+            Intent docIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            docIntent.addCategory(Intent.CATEGORY_OPENABLE);
+            if (audioOnly) {
+                docIntent.setType("audio/*");
+            } else {
+                docIntent.setType("*/*");
+                docIntent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/pdf",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "text/plain",
+                        "text/csv",
+                        "application/zip",
+                        "application/x-rar-compressed",
+                        "application/vnd.rar"
+                });
+            }
+            startActivityForResult(docIntent, audioOnly ? REQ_NATIVE_PICK_AUDIO : REQ_NATIVE_PICK_DOC);
+        } catch (Exception e) {
+            Toast.makeText(this, "Impossible d'ouvrir le sélecteur de fichiers", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private long queryFileSize(ContentResolver cr, Uri uri) {
+        Cursor c = null;
+        try {
+            c = cr.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0 && !c.isNull(idx)) return c.getLong(idx);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        return 0L;
+    }
+
+    private File prepareUploadTempFile(Uri sourceUri, File cameraFile, String rawMime, String displayName) throws Exception {
+        File stageDir = new File(getCacheDir(), "native_uploads");
+        if (!stageDir.exists()) stageDir.mkdirs();
+
+        boolean isCompressiblePhoto = rawMime != null
+                && (rawMime.equalsIgnoreCase("image/jpeg")
+                || rawMime.equalsIgnoreCase("image/jpg")
+                || rawMime.equalsIgnoreCase("image/png"));
+
+        if (isCompressiblePhoto) {
+            File compressedOut = tryCompressImageWithExif(sourceUri, cameraFile, stageDir);
+            if (compressedOut != null && compressedOut.exists() && compressedOut.length() > 128) {
+                if (cameraFile != null && cameraFile.exists()) {
+                    try { cameraFile.delete(); } catch (Exception ignored) {}
+                }
+                return compressedOut;
+            }
+        }
+
+        if (cameraFile != null && cameraFile.exists()) {
+            return cameraFile;
+        }
+
+        String ext = "";
+        int dot = displayName != null ? displayName.lastIndexOf('.') : -1;
+        if (dot >= 0) ext = displayName.substring(dot);
+        else if (rawMime != null) {
+            String mExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(rawMime);
+            if (mExt != null) ext = "." + mExt;
+        }
+
+        File dest = new File(stageDir, "up_" + System.currentTimeMillis() + ext);
+        InputStream in = getContentResolver().openInputStream(sourceUri);
+        if (in == null) throw new Exception("Impossible de lire le fichier sélectionné.");
+        FileOutputStream fos = new FileOutputStream(dest);
+        byte[] buf = new byte[32768];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            fos.write(buf, 0, n);
+        }
+        fos.flush();
+        fos.close();
+        in.close();
+        return dest;
+    }
+
+    private File tryCompressImageWithExif(Uri sourceUri, File sourceFile, File stageDir) {
+        InputStream boundsStream = null;
+        InputStream exifStream = null;
+        InputStream decodeStream = null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            boundsStream = sourceFile != null
+                    ? new FileInputStream(sourceFile)
+                    : getContentResolver().openInputStream(sourceUri);
+            if (boundsStream == null) return null;
+            BitmapFactory.decodeStream(boundsStream, null, bounds);
+            boundsStream.close();
+            boundsStream = null;
+
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            int maxDim = 1600;
+            int sampleSize = 1;
+            while ((bounds.outWidth / sampleSize) > maxDim * 2 || (bounds.outHeight / sampleSize) > maxDim * 2) {
+                sampleSize *= 2;
+            }
+
+            exifStream = sourceFile != null
+                    ? new FileInputStream(sourceFile)
+                    : getContentResolver().openInputStream(sourceUri);
+            int rotationDegrees = 0;
+            if (exifStream != null) {
+                ExifInterface exif = new ExifInterface(exifStream);
+                int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                if (orientation == ExifInterface.ORIENTATION_ROTATE_90) rotationDegrees = 90;
+                else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) rotationDegrees = 180;
+                else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) rotationDegrees = 270;
+                exifStream.close();
+                exifStream = null;
+            }
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sampleSize;
+            decodeStream = sourceFile != null
+                    ? new FileInputStream(sourceFile)
+                    : getContentResolver().openInputStream(sourceUri);
+            if (decodeStream == null) return null;
+            Bitmap bmp = BitmapFactory.decodeStream(decodeStream, null, opts);
+            decodeStream.close();
+            decodeStream = null;
+            if (bmp == null) return null;
+
+            int w = bmp.getWidth();
+            int h = bmp.getHeight();
+            float scale = Math.min(1.0f, (float) maxDim / Math.max(w, h));
+            if (scale < 0.99f || rotationDegrees != 0) {
+                Matrix m = new Matrix();
+                if (scale < 0.99f) m.postScale(scale, scale);
+                if (rotationDegrees != 0) m.postRotate(rotationDegrees);
+                Bitmap transformed = Bitmap.createBitmap(bmp, 0, 0, w, h, m, true);
+                if (transformed != bmp) bmp.recycle();
+                bmp = transformed;
+            }
+
+            File outJpg = new File(stageDir, "img_" + System.currentTimeMillis() + ".jpg");
+            FileOutputStream fos = new FileOutputStream(outJpg);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 83, fos);
+            fos.flush();
+            fos.close();
+            bmp.recycle();
+            return outJpg;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            try { if (boundsStream != null) boundsStream.close(); } catch (Exception ignored) {}
+            try { if (exifStream != null) exifStream.close(); } catch (Exception ignored) {}
+            try { if (decodeStream != null) decodeStream.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private String buildQuickThumbDataUrl(File imageFile) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(imageFile.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return "";
+            int sample = 1;
+            while ((bounds.outWidth / sample) > 320 || (bounds.outHeight / sample) > 320) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap tiny = BitmapFactory.decodeFile(imageFile.getAbsolutePath(), opts);
+            if (tiny == null) return "";
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            tiny.compress(Bitmap.CompressFormat.JPEG, 65, baos);
+            tiny.recycle();
+            return "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private void enqueueNativeAttachmentUploadAsync(
+            final Uri pickedUri,
+            final File directCameraFile,
+            final String bearerToken) {
+        final String jobId = "nmedia_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 9000 + 1000);
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                PowerManager.WakeLock wl = null;
+                File uploadFile = null;
+                try {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm != null) {
+                        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "digicom:NativeMediaUpload");
+                        wl.setReferenceCounted(false);
+                        wl.acquire(15 * 60 * 1000L); // Keep upload alive up to 15 min even if phone screen locks
+                    }
+
+                    ContentResolver cr = getContentResolver();
+                    String mime;
+                    String displayName;
+
+                    if (directCameraFile != null) {
+                        mime = "image/jpeg";
+                        displayName = directCameraFile.getName();
+                    } else {
+                        mime = cr.getType(pickedUri);
+                        displayName = queryDisplayName(cr, pickedUri);
+                        if (mime == null || mime.isEmpty()) {
+                            mime = determineMime(displayName != null ? displayName : "", null);
+                        }
+                        if (displayName == null || displayName.trim().isEmpty()) {
+                            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                            displayName = "media_" + System.currentTimeMillis() + (ext != null ? "." + ext : ".bin");
+                        } else if (!displayName.contains(".")) {
+                            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                            if (ext != null) displayName = displayName + "." + ext;
+                        }
+                    }
+
+                    uploadFile = prepareUploadTempFile(pickedUri, directCameraFile, mime, displayName);
+                    if (uploadFile.getName().endsWith(".jpg") && mime != null && mime.startsWith("image/") && !mime.equals("image/gif")) {
+                        mime = "image/jpeg";
+                        int dot = displayName.lastIndexOf('.');
+                        displayName = (dot > 0 ? displayName.substring(0, dot) : displayName) + ".jpg";
+                    }
+
+                    final long finalLocalSize = uploadFile.length();
+                    if (finalLocalSize > 60L * 1024L * 1024L) {
+                        notifyNativeAttachmentCompletedJs(jobId, false, "", displayName, finalLocalSize, mime,
+                                "Fichier trop volumineux (maximum 60 Mo).");
+                        return;
+                    }
+
+                    final String fileType = mime.startsWith("image/") ? "image"
+                            : (mime.startsWith("video/") ? "video"
+                            : (mime.startsWith("audio/") ? "audio" : "file"));
+                    final String thumbDataUrl = "image".equals(fileType) ? buildQuickThumbDataUrl(uploadFile) : "";
+                    final String safeDisplay = displayName;
+                    final String safeMime = mime;
+
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (mWebView == null) return;
+                            String js = "window.onNativeAttachmentStarted && window.onNativeAttachmentStarted('"
+                                    + escapeJsString(jobId) + "','"
+                                    + escapeJsString(fileType) + "','"
+                                    + escapeJsString(safeDisplay) + "',"
+                                    + finalLocalSize + ",'"
+                                    + escapeJsString(safeMime) + "','"
+                                    + escapeJsString(thumbDataUrl) + "');";
+                            mWebView.evaluateJavascript(js, null);
+                        }
+                    });
+
+                    String uploadedUrl = null;
+                    String serverFileName = displayName;
+                    long serverSize = finalLocalSize;
+                    String serverMime = mime;
+                    String lastErr = "Connexion interrompue pendant l'envoi.";
+
+                    for (int attempt = 1; attempt <= 2; attempt++) {
+                        HttpURLConnection conn = null;
+                        try {
+                            String boundary = "----DigiComNativeMedia" + System.currentTimeMillis();
+                            String safeFn = displayName.replace("\"", "_");
+                            byte[] headerBytes = ("--" + boundary + "\r\n"
+                                    + "Content-Disposition: form-data; name=\"file\"; filename=\"" + safeFn + "\"\r\n"
+                                    + "Content-Type: " + mime + "\r\n\r\n").getBytes("UTF-8");
+                            byte[] footerBytes = ("\r\n--" + boundary + "--\r\n").getBytes("UTF-8");
+                            long totalBodyBytes = headerBytes.length + finalLocalSize + footerBytes.length;
+
+                            conn = (HttpURLConnection) new URL(UPLOAD_ENDPOINT).openConnection();
+                            conn.setConnectTimeout(20000);
+                            conn.setReadTimeout(180000);
+                            conn.setDoOutput(true);
+                            conn.setDoInput(true);
+                            conn.setUseCaches(false);
+                            conn.setRequestMethod("POST");
+                            conn.setFixedLengthStreamingMode(totalBodyBytes);
+
+                            String cookie = CookieManager.getInstance().getCookie(UPLOAD_ENDPOINT);
+                            if (cookie != null && !cookie.isEmpty()) {
+                                conn.setRequestProperty("Cookie", cookie);
+                            }
+                            if (bearerToken != null && !bearerToken.isEmpty()) {
+                                conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                            }
+                            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+
+                            DataOutputStream out = new DataOutputStream(conn.getOutputStream());
+                            out.write(headerBytes);
+
+                            FileInputStream fis = new FileInputStream(uploadFile);
+                            byte[] buf = new byte[32768];
+                            long sentBytes = 0L;
+                            int lastReportedPct = -1;
+                            int r;
+                            while ((r = fis.read(buf)) != -1) {
+                                out.write(buf, 0, r);
+                                sentBytes += r;
+                                int pct = (int) Math.min(99L, Math.round((sentBytes * 100.0) / Math.max(1L, finalLocalSize)));
+                                if (pct >= lastReportedPct + 3 || pct == 99) {
+                                    lastReportedPct = pct;
+                                    notifyNativeAttachmentProgressJs(jobId, pct);
+                                }
+                            }
+                            fis.close();
+
+                            out.write(footerBytes);
+                            out.flush();
+                            out.close();
+
+                            int status = conn.getResponseCode();
+                            InputStream is = (status >= 200 && status < 300) ? conn.getInputStream() : conn.getErrorStream();
+                            String resp = "";
+                            if (is != null) {
+                                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                                byte[] rb = new byte[4096];
+                                int nr;
+                                while ((nr = is.read(rb)) != -1) baos.write(rb, 0, nr);
+                                is.close();
+                                resp = baos.toString("UTF-8");
+                            }
+
+                            if (status >= 200 && status < 300) {
+                                JSONObject json = new JSONObject(resp);
+                                uploadedUrl = json.optString("url", null);
+                                serverFileName = json.optString("fileName", displayName);
+                                serverSize = json.optLong("fileSize", finalLocalSize);
+                                serverMime = json.optString("mimeType", mime);
+                                if (uploadedUrl != null && !uploadedUrl.isEmpty()) {
+                                    break;
+                                }
+                            } else if (!resp.isEmpty()) {
+                                try {
+                                    JSONObject ej = new JSONObject(resp);
+                                    lastErr = ej.optString("error", lastErr);
+                                } catch (Exception ignored) {}
+                                if (status >= 400 && status < 500 && status != 408 && status != 429) {
+                                    break; // Client validation error -> don't retry
+                                }
+                            }
+                        } catch (Exception e) {
+                            if (e.getMessage() != null) lastErr = e.getMessage();
+                        } finally {
+                            if (conn != null) conn.disconnect();
+                        }
+
+                        if (attempt == 1) {
+                            try { Thread.sleep(1500L); } catch (InterruptedException ignored) {}
+                        }
+                    }
+
+                    if (uploadedUrl != null && !uploadedUrl.isEmpty()) {
+                        notifyNativeAttachmentCompletedJs(jobId, true, uploadedUrl, serverFileName, serverSize, serverMime, "");
+                    } else {
+                        notifyNativeAttachmentCompletedJs(jobId, false, "", displayName, finalLocalSize, mime, lastErr);
+                    }
+                } catch (Exception e) {
+                    notifyNativeAttachmentCompletedJs(jobId, false, "", "Fichier", 0L, "application/octet-stream",
+                            e.getMessage() != null ? e.getMessage() : "Erreur de lecture du fichier");
+                } finally {
+                    if (uploadFile != null && uploadFile.exists()) {
+                        try { uploadFile.delete(); } catch (Exception ignored) {}
+                    }
+                    if (wl != null && wl.isHeld()) {
+                        try { wl.release(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+        }).start();
+    }
+
+    private void notifyNativeAttachmentProgressJs(final String jobId, final int pct) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mWebView == null) return;
+                mWebView.evaluateJavascript(
+                        "window.onNativeAttachmentProgress && window.onNativeAttachmentProgress('"
+                                + escapeJsString(jobId) + "'," + pct + ");",
+                        null);
+            }
+        });
+    }
+
+    private void notifyNativeAttachmentCompletedJs(
+            final String jobId,
+            final boolean success,
+            final String url,
+            final String fileName,
+            final long fileSize,
+            final String mimeType,
+            final String errorMsg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mWebView == null) return;
+                String js = "window.onNativeAttachmentCompleted && window.onNativeAttachmentCompleted('"
+                        + escapeJsString(jobId) + "',"
+                        + success + ",'"
+                        + escapeJsString(url) + "','"
+                        + escapeJsString(fileName) + "',"
+                        + fileSize + ",'"
+                        + escapeJsString(mimeType) + "','"
+                        + escapeJsString(errorMsg) + "');";
+                mWebView.evaluateJavascript(js, null);
+            }
+        });
     }
 }
