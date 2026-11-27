@@ -33,7 +33,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1548';
+const DIGICOM_ASSET_VERSION = '1549';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -4956,7 +4956,22 @@ function setupEventListeners() {
         }
       }
 
-      const uploaded = await uploadFile(fileToUpload);
+      const uploaded = await uploadFile(fileToUpload, (pct, loaded, total) => {
+        const rowProgress = document.getElementById(tempMsgId) || document.querySelector(`[data-msg-id="${tempMsgId}"]`);
+        if (rowProgress) {
+          const sp = rowProgress.querySelector('.optimistic-upload-spinner');
+          if (sp) {
+            let pctBadge = sp.querySelector('.upload-pct-label');
+            if (!pctBadge) {
+              pctBadge = document.createElement('span');
+              pctBadge.className = 'upload-pct-label';
+              pctBadge.style.cssText = 'display:block;margin-top:4px;font-size:11px;font-weight:700;color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,0.85);';
+              sp.appendChild(pctBadge);
+            }
+            pctBadge.textContent = `${pct}%`;
+          }
+        }
+      });
 
       const realMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
       const finalContent = {
@@ -5073,18 +5088,25 @@ function setupEventListeners() {
       if (rowEl) {
         const spinner = rowEl.querySelector('.optimistic-upload-spinner');
         if (spinner) {
+          spinner.style.pointerEvents = 'auto';
+          spinner.style.cursor = 'pointer';
+          spinner.onclick = (ev) => {
+            ev.stopPropagation();
+            rowEl.remove();
+            handleOptimisticFileUpload(file);
+          };
           spinner.innerHTML = `
-            <div class="upload-error-badge" title="Erreur lors de l'envoi : ${escapeHtml(err.message)}">
+            <div class="upload-error-badge" style="display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(15,23,42,0.88);padding:8px 12px;border-radius:10px;border:1px solid rgba(239,68,68,0.6);" title="Échec de l'envoi : ${escapeHtml(err.message)} — Appuyez pour réessayer">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
               </svg>
+              <span style="font-size:11px;font-weight:700;color:#fca5a5;">Échec • Réessayer</span>
             </div>
           `;
         }
       }
-      if (typeof showToast === 'function') showToast(`Échec de l'envoi : ${err.message || 'Erreur réseau'}`, 'error');
+      if (typeof showToast === 'function') showToast(`Échec de l'envoi : ${err.message || 'Connexion interrompue — appuyez sur Réessayer'}`, 'error');
     }
   }
   window.handleOptimisticFileUpload = handleOptimisticFileUpload;
@@ -6907,30 +6929,137 @@ function hideUploadProgress() {
   if (banner) banner.style.display = 'none';
 }
 
-// ---------------- MULTIPART FILE UPLOADER (With Client-Side Image Pre-Compression) ----------------
-async function uploadFile(file) {
-  let fileToUpload = file;
-  if (file && file.type && file.type.startsWith('image/')) {
+// ---------------- MULTIPART FILE UPLOADER (With Client-Side Image Pre-Compression, WakeLock & XHR Progress) ----------------
+function ensureUploadFileExtension(file) {
+  if (!file || !file.name) return file;
+  if (/\.[a-zA-Z0-9]{2,5}$/.test(file.name)) return file;
+  const mime = String(file.type || '').toLowerCase().split(';')[0].trim();
+  const mimeExtMap = {
+    'video/mp4': '.mp4',
+    'video/x-m4v': '.m4v',
+    'video/3gpp': '.3gp',
+    'video/quicktime': '.mov',
+    'video/webm': '.webm',
+    'video/x-matroska': '.mkv',
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/gif': '.gif',
+    'audio/webm': '.webm',
+    'audio/ogg': '.ogg',
+    'audio/mp4': '.m4a',
+    'audio/x-m4a': '.m4a',
+    'audio/aac': '.aac',
+    'audio/mpeg': '.mp3',
+    'audio/wav': '.wav',
+    'application/pdf': '.pdf'
+  };
+  let ext = mimeExtMap[mime] || '';
+  if (!ext) {
+    if (mime.startsWith('video/')) ext = '.mp4';
+    else if (mime.startsWith('image/')) ext = '.jpg';
+    else if (mime.startsWith('audio/')) ext = '.m4a';
+  }
+  if (!ext) return file;
+  try {
+    return new File([file], `${file.name}${ext}`, { type: file.type, lastModified: file.lastModified || Date.now() });
+  } catch (e) {
+    return file;
+  }
+}
+
+async function uploadFile(file, onProgress = null) {
+  let fileToUpload = ensureUploadFileExtension(file);
+  if (fileToUpload && fileToUpload.type && fileToUpload.type.startsWith('image/')) {
     try {
-      fileToUpload = await compressImageForUpload(file);
+      fileToUpload = await compressImageForUpload(fileToUpload);
     } catch (e) {
       console.warn('[-] Client image compression error, sending original:', e);
     }
   }
 
-  const formData = new FormData();
-  formData.append('file', fileToUpload);
+  const isLargeUpload = Boolean(fileToUpload && fileToUpload.size > 1.5 * 1024 * 1024);
+  let uploadWakeLock = null;
+  if (isLargeUpload) {
+    try {
+      if ('wakeLock' in navigator && navigator.wakeLock.request) {
+        uploadWakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch (e) { }
+    const totalMB = (fileToUpload.size / (1024 * 1024)).toFixed(1);
+    showUploadProgress(`Envoi du fichier (0% • 0.0 / ${totalMB} Mo)... Gardez l'application ouverte`);
+  }
 
-  const res = await fetch('/api/upload', {
-    method: 'POST',
-    body: formData
+  const attemptXhrUpload = () => new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('file', fileToUpload);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload', true);
+    xhr.withCredentials = true;
+    // Allow up to 12 minutes for large 25-60MB videos on slow mobile 3G/4G connections
+    xhr.timeout = 12 * 60 * 1000;
+
+    const token = (window.state && window.state.token) || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null);
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+        if (typeof onProgress === 'function') {
+          try { onProgress(pct, evt.loaded, evt.total); } catch (_) { }
+        }
+        if (isLargeUpload) {
+          const sentMB = (evt.loaded / (1024 * 1024)).toFixed(1);
+          const totalMB = (evt.total / (1024 * 1024)).toFixed(1);
+          updateUploadProgressText(`Envoi en cours : ${pct}% (${sentMB} / ${totalMB} Mo)...`);
+        }
+      }
+    };
+
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch (parseErr) {
+        if (xhr.status === 413) {
+          return reject(new Error('Fichier trop volumineux (limite maximale : 60 Mo).'));
+        }
+        return reject(new Error(`Erreur serveur lors de l'envoi (code ${xhr.status}).`));
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data && data.url) {
+        resolve(data);
+      } else {
+        reject(new Error(data.error || `Échec de l'envoi du fichier (${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Connexion réseau interrompue pendant l\'envoi du fichier.'));
+    xhr.ontimeout = () => reject(new Error('Délai d\'envoi dépassé (connexion trop lente).'));
+    xhr.send(formData);
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Échec de l\'envoi du fichier');
+  try {
+    try {
+      return await attemptXhrUpload();
+    } catch (firstErr) {
+      // Automatic single retry on transient mobile network drop (only for network interruption, not 400 validation errors)
+      if (/Connexion réseau interrompue/i.test(firstErr.message || '')) {
+        await new Promise(r => setTimeout(r, 1200));
+        return await attemptXhrUpload();
+      }
+      throw firstErr;
+    }
+  } finally {
+    if (isLargeUpload) {
+      hideUploadProgress();
+    }
+    if (uploadWakeLock) {
+      try { uploadWakeLock.release(); } catch (e) { }
+    }
   }
-  return data;
 }
 
 // ---------------- COMPRESSED OPUS/WEBM VOICE RECORDER (24 kbps Ultra-Lightweight) ----------------
@@ -6981,25 +7110,36 @@ function getSupportedAudioMimeType() {
 async function startVoiceRecording() {
   try {
     await acquireVoiceWakeLock();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        sampleRate: 16000,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
-      }
-    });
+    // Important on Android WebView / Samsung: DO NOT enable echoCancellation or autoGainControl
+    // during 1-way voice note dictation (no speaker playback -> hardware VOICE_COMMUNICATION DSP causes hollow metallic echo & muffled syllables)
+    // and DO NOT force sampleRate: 16000 (Opus natively encodes at 48 kHz cleanly).
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: false,
+          autoGainControl: false,
+          noiseSuppression: true
+        }
+      });
+    } catch (constraintErr) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
 
     const mimeType = getSupportedAudioMimeType();
-    // Fixed 16 kbps Opus mono encoding for ultra-low data usage (~120 KB/min)
-    const recorderOptions = mimeType ? { mimeType, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 };
+    // 32 kbps Opus @ native 48 kHz = crystal-clear natural voice (~240 KB/min, ~40 KB for 10s)
+    const recorderOptions = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
 
     if (window.MediaRecorder) {
       try {
         mediaRecorder = new MediaRecorder(stream, recorderOptions);
       } catch (e) {
-        mediaRecorder = new MediaRecorder(stream);
+        try {
+          mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        } catch (e2) {
+          mediaRecorder = new MediaRecorder(stream);
+        }
       }
       recordedAudioChunks = [];
 
@@ -7009,7 +7149,8 @@ async function startVoiceRecording() {
         }
       };
 
-      mediaRecorder.start(250); // collect chunks every 250ms
+      // Start without tiny 250ms timeslices so Chromium/Android writes one clean contiguous container header without slice boundary corruption
+      mediaRecorder.start();
     }
 
     voiceRecorder.stream = stream;
@@ -7070,8 +7211,57 @@ function cancelVoiceRecording() {
   document.getElementById('normal-composer-pill').style.display = 'flex';
 }
 
+async function detectVoiceBlobFormat(blob, fallbackMime) {
+  let mime = String((blob && blob.type) || fallbackMime || 'audio/webm').toLowerCase();
+  let ext = 'webm';
+  if (mime.includes('ogg') || mime.includes('opus') && !mime.includes('webm')) ext = 'ogg';
+  else if (mime.includes('mp4') || mime.includes('aac') || mime.includes('m4a') || mime.includes('3gp')) ext = 'm4a';
+  else if (mime.includes('wav')) ext = 'wav';
+  else if (mime.includes('mpeg') || mime.includes('mp3')) ext = 'mp3';
+
+  try {
+    const headerBuf = await blob.slice(0, 16).arrayBuffer();
+    const u8 = new Uint8Array(headerBuf);
+    if (u8.length >= 4) {
+      // Strip duplicate 0x1A or leading 0x00 before WebM EBML 1A 45 DF A3
+      for (let i = 0; i <= Math.min(8, u8.length - 4); i++) {
+        if (u8[i] === 0x1a && u8[i + 1] === 0x45 && u8[i + 2] === 0xdf && u8[i + 3] === 0xa3) {
+          if (i > 0) blob = blob.slice(i, blob.size, 'audio/webm');
+          return { blob, ext: 'webm', mime: 'audio/webm' };
+        }
+      }
+      // OggS
+      if (u8[0] === 0x4f && u8[1] === 0x67 && u8[2] === 0x67 && u8[3] === 0x53) {
+        return { blob, ext: 'ogg', mime: 'audio/ogg' };
+      }
+      // RIFF....WAVE
+      if (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+          u8[8] === 0x57 && u8[9] === 0x41 && u8[10] === 0x56 && u8[11] === 0x45) {
+        return { blob, ext: 'wav', mime: 'audio/wav' };
+      }
+      // ISO BMFF ftyp / moov / mdat (MP4 / M4A / 3GP)
+      if (u8.length >= 8) {
+        const box = String.fromCharCode(u8[4], u8[5], u8[6], u8[7]);
+        if (box === 'ftyp' || box === 'moov' || box === 'mdat' || box === 'free') {
+          return { blob, ext: 'm4a', mime: 'audio/mp4' };
+        }
+      }
+    }
+  } catch (e) { }
+  return { blob, ext, mime: mime || 'audio/webm' };
+}
+
 async function stopAndSendVoiceRecording() {
   if (!voiceRecorder.isRecording) return;
+
+  const elapsedMs = Date.now() - (voiceRecorder.startTime || Date.now());
+  if (elapsedMs < 450) {
+    cancelVoiceRecording();
+    if (typeof showToast === 'function') {
+      showToast('Note vocale trop courte. Parlez au moins 1 seconde avant d\'envoyer.', 'info');
+    }
+    return;
+  }
 
   if (voiceRecorder.signalInterval) {
     clearInterval(voiceRecorder.signalInterval);
@@ -7142,21 +7332,18 @@ async function stopAndSendVoiceRecording() {
 
       mediaRecorder.onstop = async () => {
         const mimeType = mediaRecorder.mimeType || 'audio/webm';
-        let blob = new Blob(recordedAudioChunks, { type: mimeType });
-        try {
-          const sliceHeader = await blob.slice(0, 4).arrayBuffer();
-          const u8 = new Uint8Array(sliceHeader);
-          if (u8[0] === 0x1a && u8[1] === 0x1a && u8[2] === 0x45 && u8[3] === 0xdf) {
-            blob = blob.slice(1, blob.size, mimeType);
-            console.log('[+] Client-side auto-repaired duplicated 0x1A WebM header');
-          }
-        } catch (e) { }
-        resolve(blob);
+        const rawBlob = new Blob(recordedAudioChunks, { type: mimeType });
+        resolve({ rawBlob, mimeType });
       };
 
       mediaRecorder.onerror = (err) => reject(err);
 
       if (mediaRecorder.state !== 'inactive') {
+        try {
+          if (typeof mediaRecorder.requestData === 'function') {
+            mediaRecorder.requestData();
+          }
+        } catch (e) { }
         mediaRecorder.stop();
       }
     });
@@ -7166,9 +7353,15 @@ async function stopAndSendVoiceRecording() {
       voiceRecorder.stream = null;
     }
 
-    const isMp4 = audioBlob.type.includes('mp4') || audioBlob.type.includes('aac');
-    const ext = isMp4 ? 'm4a' : 'webm';
-    const audioFile = new File([audioBlob], `voice_${Date.now()}.${ext}`, { type: audioBlob.type || 'audio/webm' });
+    const detected = await detectVoiceBlobFormat(audioBlob.rawBlob, audioBlob.mimeType);
+    if (!detected.blob || detected.blob.size < 64) {
+      if (tempBubble && tempBubble.parentNode) tempBubble.remove();
+      if (typeof showToast === 'function') {
+        showToast('Aucun son capturé par le microphone. Veuillez réessayer.', 'info');
+      }
+      return;
+    }
+    const audioFile = new File([detected.blob], `voice_${Date.now()}.${detected.ext}`, { type: detected.mime });
 
     console.log(`[+] Voice note compressed: ${(audioFile.size / 1024).toFixed(1)} KB for ${durationSec}s`);
 
@@ -20211,21 +20404,50 @@ function createMessageRowElement(msg, isSos = false) {
         toolbarButtons.push('hangup');
       }
 
+      // Inject iframe WebRTC permissions SYNCHRONOUSLY as soon as Jitsi inserts the iframe (critical on Android WebView!)
+      const iframeAllowPolicy = 'camera *; microphone *; display-capture *; autoplay *; clipboard-write *; fullscreen *; speaker-selection *';
+      let permObserver = null;
+      if (typeof MutationObserver !== 'undefined') {
+        permObserver = new MutationObserver((mutations) => {
+          for (const m of mutations) {
+            for (const node of m.addedNodes) {
+              if (node && node.tagName === 'IFRAME') {
+                node.setAttribute('allow', iframeAllowPolicy);
+              }
+            }
+          }
+        });
+        permObserver.observe(container, { childList: true, subtree: true });
+      }
+
       const domain = 'meet.digiroys.app';
       const options = {
         roomName: roomName,
         width: '100%',
         height: '100%',
         parentNode: container,
+        onload: () => {
+          const ifr = container.querySelector('iframe');
+          if (ifr) ifr.setAttribute('allow', iframeAllowPolicy);
+        },
         userInfo: {
           displayName: myDisplayName
         },
         configOverwrite: {
           prejoinPageEnabled: false,
-          startWithAudioMuted: true,
+          startWithAudioMuted: false,
           startWithVideoMuted: true,
           disableDeepLinking: true,
-          enableWelcomePage: false
+          enableWelcomePage: false,
+          enableNoAudioDetection: true,
+          enableNoisyMicDetection: true,
+          p2p: {
+            enabled: true,
+            stunServers: [
+              { urls: 'stun:chat.digiroys.app:3478' },
+              { urls: 'stun:stun.l.google.com:19302' }
+            ]
+          }
         },
         interfaceConfigOverwrite: {
           SHOW_JITSI_WATERMARK: false,
@@ -20265,13 +20487,15 @@ function createMessageRowElement(msg, isSos = false) {
       const api = new window.JitsiMeetExternalAPI(domain, options);
       salonMeetingState.api = api;
 
-      // Configurer les permissions iframe WebRTC
-      setTimeout(() => {
-        const iframe = container.querySelector('iframe');
-        if (iframe) {
-          iframe.setAttribute('allow', 'camera *; microphone *; display-capture *; autoplay *; clipboard-write *; fullscreen *');
-        }
-      }, 250);
+      const immediateIframe = container.querySelector('iframe');
+      if (immediateIframe) {
+        immediateIframe.setAttribute('allow', iframeAllowPolicy);
+      }
+      if (permObserver) {
+        setTimeout(() => {
+          try { permObserver.disconnect(); } catch (e) { }
+        }, 3000);
+      }
 
       salonMeetingState.participantCount = 1;
       api.addEventListener('participantJoined', () => {
@@ -20305,11 +20529,6 @@ function createMessageRowElement(msg, isSos = false) {
 
       api.addEventListener('videoConferenceJoined', () => {
         try {
-          if (typeof api.isAudioMuted === 'function') {
-            Promise.resolve(api.isAudioMuted()).then(muted => {
-              if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleAudio');
-            }).catch(() => { });
-          }
           if (typeof api.isVideoMuted === 'function') {
             Promise.resolve(api.isVideoMuted()).then(muted => {
               if (!muted && typeof api.executeCommand === 'function') api.executeCommand('toggleVideo');

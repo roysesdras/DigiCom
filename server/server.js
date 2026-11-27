@@ -326,10 +326,10 @@ app.use((req, res, next) => {
   // 4. Referrer Policy: Protect user privacy on external links
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-  // 5. Permissions Policy: Grant camera, mic, display-capture, fullscreen for WebRTC and self-hosted Jitsi (meet.digiroys.app)
+  // 5. Permissions Policy: Grant camera, mic, display-capture, fullscreen, autoplay for WebRTC and self-hosted Jitsi (meet.digiroys.app)
   res.setHeader(
     'Permissions-Policy',
-    'camera=(self "https://meet.digiroys.app"), microphone=(self "https://meet.digiroys.app"), display-capture=(self "https://meet.digiroys.app"), fullscreen=(self "https://meet.digiroys.app"), geolocation=(), payment=()'
+    'camera=(self "https://meet.digiroys.app"), microphone=(self "https://meet.digiroys.app"), display-capture=(self "https://meet.digiroys.app"), fullscreen=(self "https://meet.digiroys.app"), autoplay=(self "https://meet.digiroys.app"), geolocation=(), payment=()'
   );
 
   // 6. Cross-Origin Isolation (Safe for Jitsi WebRTC)
@@ -339,7 +339,7 @@ app.use((req, res, next) => {
   // 7. Content Security Policy (Hardened against script injection and exfiltration)
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https://meet.digiroys.app; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.app https://chat.digiroys.app wss://meet.digiroys.app https://meet.digiroys.app https://cloudflareinsights.com stun: turn: turns: chat.digiroys.app:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.app; object-src 'none';"
+    "default-src 'self' https://meet.digiroys.app; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.app https://chat.digiroys.app wss://meet.digiroys.app https://meet.digiroys.app https://cloudflareinsights.com stun: turn: turns: chat.digiroys.app:* meet.digiroys.app:* 2.24.61.10:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.app; object-src 'none';"
   );
   next();
 });
@@ -571,7 +571,7 @@ app.get('/uploads/:filename', async (req, res) => {
   }
 
   const ext = path.extname(fileName).toLowerCase();
-  const safeInlineExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.mp3', '.ogg', '.wav', '.m4a'];
+  const safeInlineExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.m4v', '.3gp', '.3gpp', '.mov', '.mkv', '.webm', '.weba', '.mp3', '.ogg', '.opus', '.aac', '.wav', '.m4a'];
   const dangerousExts = ['.html', '.htm', '.svg', '.xml', '.php', '.phtml', '.sh', '.bash', '.exe', '.bat', '.cmd', '.js', '.mjs', '.vbs'];
 
   if (dangerousExts.includes(ext)) {
@@ -5032,6 +5032,9 @@ const ALLOWED_UPLOAD_TYPES = {
 
   // Vidéos (Max 60MB)
   '.mp4': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo MP4 (60 Mo max)' },
+  '.m4v': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo M4V (60 Mo max)' },
+  '.3gp': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo 3GP (60 Mo max)' },
+  '.3gpp': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo 3GP (60 Mo max)' },
   '.webm': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo WebM (60 Mo max)' },
   '.mov': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo MOV (60 Mo max)' },
   '.mkv': { type: 'video', maxSize: 60 * 1024 * 1024, label: 'Vidéo MKV (60 Mo max)' }
@@ -5039,12 +5042,73 @@ const ALLOWED_UPLOAD_TYPES = {
 
 const DANGEROUS_EXT_PATTERN = /\.(php[0-9]?|phtml|phar|sh|bash|exe|bat|cmd|js|mjs|vbs|vbe|wsf|ps1|scr|dll|iso|jar|cgi|pl|jsp|asp|aspx|shtml|hta)(\.|$)/i;
 
+function findWebmEbmlOffset(buffer, bytesRead) {
+  const limit = Math.min(bytesRead - 3, 48);
+  for (let i = 0; i < limit; i++) {
+    if (buffer[i] === 0x1A && buffer[i + 1] === 0x45 && buffer[i + 2] === 0xDF && buffer[i + 3] === 0xA3) {
+      // Only allow leading 0x00 or duplicate 0x1A padding bytes before EBML magic
+      let cleanPrefix = true;
+      for (let j = 0; j < i; j++) {
+        if (buffer[j] !== 0x00 && buffer[j] !== 0x1A) {
+          cleanPrefix = false;
+          break;
+        }
+      }
+      if (cleanPrefix) return i;
+    }
+  }
+  return -1;
+}
+
+function detectTrueMediaContainer(filePath, isVoiceOrAudioHint = false) {
+  try {
+    const buffer = Buffer.alloc(64);
+    const fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, buffer, 0, 64, 0);
+    fs.closeSync(fd);
+    if (bytesRead < 4) return null;
+
+    if (findWebmEbmlOffset(buffer, bytesRead) >= 0) {
+      return { ext: '.webm', mime: isVoiceOrAudioHint ? 'audio/webm' : 'video/webm' };
+    }
+    if (buffer.toString('ascii', 0, 4) === 'OggS') {
+      return { ext: '.ogg', mime: 'audio/ogg' };
+    }
+    if (bytesRead >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WAVE') {
+      return { ext: '.wav', mime: 'audio/wav' };
+    }
+    if (bytesRead >= 8) {
+      const boxType = buffer.toString('ascii', 4, 8);
+      if (boxType === 'ftyp' || boxType === 'moov' || boxType === 'mdat' || boxType === 'free' || boxType === 'wide') {
+        const brand = bytesRead >= 12 ? buffer.toString('ascii', 8, 12).toLowerCase() : '';
+        if (isVoiceOrAudioHint || brand === 'm4a ' || brand === 'm4b ') {
+          return { ext: '.m4a', mime: 'audio/mp4' };
+        }
+        if (brand.startsWith('3gp')) {
+          return { ext: '.3gp', mime: 'video/3gpp' };
+        }
+        if (brand === 'qt  ') {
+          return { ext: '.mov', mime: 'video/quicktime' };
+        }
+        return { ext: '.mp4', mime: 'video/mp4' };
+      }
+    }
+    if (buffer.toString('ascii', 0, 3) === 'ID3' || (buffer[0] === 0xFF && (buffer[1] & 0xE0) === 0xE0)) {
+      return { ext: '.mp3', mime: 'audio/mpeg' };
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function verifyFileMagicBytes(filePath, ext) {
   try {
-    const buffer = Buffer.alloc(12);
+    const buffer = Buffer.alloc(64);
     const fd = fs.openSync(filePath, 'r');
-    fs.readSync(fd, buffer, 0, 12, 0);
+    const bytesRead = fs.readSync(fd, buffer, 0, 64, 0);
     fs.closeSync(fd);
+    if (bytesRead < 4) return false;
 
     if (ext === '.jpg' || ext === '.jpeg') {
       return buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
@@ -5056,15 +5120,13 @@ function verifyFileMagicBytes(filePath, ext) {
       return buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46;
     }
     if (ext === '.webp') {
-      return buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+      return bytesRead >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
     }
     if (ext === '.pdf') {
       return buffer.toString('ascii', 0, 4) === '%PDF';
     }
-    if (ext === '.webm') {
-      // Standard WebM EBML ID is 0x1A 0x45 0xDF 0xA3, or duplicate 0x1A glitch from Chromium MediaRecorder
-      return (buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3) ||
-        (buffer[0] === 0x1A && buffer[1] === 0x1A && buffer[2] === 0x45 && buffer[3] === 0xDF);
+    if (ext === '.webm' || ext === '.weba' || ext === '.mkv') {
+      return findWebmEbmlOffset(buffer, bytesRead) >= 0;
     }
     return true;
   } catch (e) {
@@ -5120,9 +5182,40 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
     if (!req.file) {
       return res.status(400).json({ error: 'Aucun fichier fourni' });
     }
+    if (!req.file.size || req.file.size < 32) {
+      try { fs.unlinkSync(req.file.path); } catch (e) { }
+      return res.status(400).json({
+        error: 'L\'enregistrement ou le fichier est vide. Maintenez la note vocale au moins 1 seconde.'
+      });
+    }
 
-    const ext = (path.extname(req.file.originalname) || '').toLowerCase();
-    const typeConfig = ALLOWED_UPLOAD_TYPES[ext];
+    let ext = (path.extname(req.file.originalname) || '').toLowerCase();
+    let typeConfig = ALLOWED_UPLOAD_TYPES[ext];
+    const isVoiceHint = /voice_/i.test(req.file.originalname || '') || (req.file.mimetype && req.file.mimetype.startsWith('audio/'));
+
+    // Auto-heal Android WebView / Samsung MediaRecorder container mismatch (e.g. OGG, MP4/M4A, 3GP or WAV sent with .webm name)
+    if (!verifyFileMagicBytes(req.file.path, ext)) {
+      const detectedMedia = detectTrueMediaContainer(req.file.path, isVoiceHint);
+      const detectedImagePdf = !detectedMedia ? detectMagicBytesExtension(req.file.path) : null;
+      const realExt = detectedMedia ? detectedMedia.ext : detectedImagePdf;
+
+      if (realExt && ALLOWED_UPLOAD_TYPES[realExt]) {
+        const newFilename = req.file.filename.replace(/\.[^.]+$/, '') + realExt;
+        const newPath = path.join(uploadsDir, newFilename);
+        try {
+          fs.renameSync(req.file.path, newPath);
+          logger.info('UPLOAD', `Auto-corrected uploaded media extension ${ext} -> ${realExt}: ${newFilename}`);
+          req.file.path = newPath;
+          req.file.filename = newFilename;
+          req.file.originalname = (req.file.originalname || 'fichier').replace(/\.[^.]+$/, '') + realExt;
+          if (detectedMedia && detectedMedia.mime) {
+            req.file.mimetype = detectedMedia.mime;
+          }
+          ext = realExt;
+          typeConfig = ALLOWED_UPLOAD_TYPES[ext];
+        } catch (renameErr) { }
+      }
+    }
 
     // 1. Dynamic category quota validation
     if (typeConfig && req.file.size > typeConfig.maxSize) {
@@ -5141,17 +5234,19 @@ app.post('/api/upload', authenticateSupportOrUser, (req, res, next) => {
       });
     }
 
-    // Auto-repair duplicate 0x1A header byte glitch from Chromium/Android MediaRecorder slice boundary
-    if (ext === '.webm') {
+    // Auto-repair leading 0x00 / duplicate 0x1A header byte glitch from Chromium/Android MediaRecorder
+    if (ext === '.webm' || ext === '.weba') {
       try {
-        const headerBuf = Buffer.alloc(4);
+        const headerBuf = Buffer.alloc(64);
         const fd = fs.openSync(req.file.path, 'r');
-        fs.readSync(fd, headerBuf, 0, 4, 0);
+        const bytesRead = fs.readSync(fd, headerBuf, 0, 64, 0);
         fs.closeSync(fd);
-        if (headerBuf[0] === 0x1a && headerBuf[1] === 0x1a && headerBuf[2] === 0x45 && headerBuf[3] === 0xdf) {
+        const ebmlOffset = findWebmEbmlOffset(headerBuf, bytesRead);
+        if (ebmlOffset > 0) {
           const rawBuf = fs.readFileSync(req.file.path);
-          fs.writeFileSync(req.file.path, rawBuf.subarray(1));
-          logger.info('UPLOAD', `Auto-repaired duplicated 0x1A header byte in uploaded WebM: ${req.file.filename}`);
+          fs.writeFileSync(req.file.path, rawBuf.subarray(ebmlOffset));
+          req.file.size = rawBuf.length - ebmlOffset;
+          logger.info('UPLOAD', `Auto-repaired ${ebmlOffset}-byte prefix before EBML header in WebM: ${req.file.filename}`);
         }
       } catch (e) { }
     }
@@ -5195,7 +5290,9 @@ const MIME_TO_SHARE_EXT = {
   'image/gif': '.gif',
   'image/bmp': '.bmp',
   'video/mp4': '.mp4',
-  'video/3gpp': '.mp4',
+  'video/x-m4v': '.m4v',
+  'video/3gpp': '.3gp',
+  'video/3gpp2': '.3gp',
   'video/quicktime': '.mov',
   'video/webm': '.webm',
   'video/x-matroska': '.mkv',
@@ -5205,6 +5302,7 @@ const MIME_TO_SHARE_EXT = {
   'audio/opus': '.opus',
   'audio/mp4': '.m4a',
   'audio/x-m4a': '.m4a',
+  'audio/3gpp': '.m4a',
   'audio/aac': '.aac',
   'audio/wav': '.wav',
   'audio/x-wav': '.wav',
