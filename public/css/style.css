@@ -1569,30 +1569,39 @@ input[type="search"] {
 /* WhatsApp / Telegram Miniature Message Reaction Pill Badge */
 .msg-reaction-badge {
   position: absolute;
-  bottom: -11px;
+  bottom: -12px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  background: rgba(30, 41, 52, 0.95);
+  background: rgba(30, 41, 52, 0.97);
   border: 1.5px solid #111b21;
   border-radius: 12px;
-  padding: 1px 6px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  font-size: 0.82rem;
+  padding: 2px 7px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.48);
+  font-size: 0.84rem;
   line-height: 1.2;
   cursor: pointer;
-  z-index: 5;
+  z-index: 15;
   transition: transform 0.15s ease, background 0.15s ease;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.message-row.me .msg-reaction-badge {
-  left: 6px;
+/* Invisible generous finger touch target so 1-tap un-react never triggers image/file underneath */
+.msg-reaction-badge::before {
+  content: '';
+  position: absolute;
+  inset: -9px -10px;
 }
 
+.message-row.me .msg-reaction-badge,
 .message-row.other .msg-reaction-badge {
-  right: 6px;
+  left: 10px;
+  right: auto;
+}
+
+.message-row:has(.msg-reaction-badge) {
+  margin-bottom: 14px !important;
 }
 
 .msg-reaction-badge:hover,
