@@ -183,6 +183,33 @@ if (pgUrl) {
     pgPool.query(`ALTER TABLE system_announcements ADD COLUMN IF NOT EXISTS image_url TEXT DEFAULT NULL`).catch((e) => {
       console.warn('[-] Could not ensure image_url column on system_announcements:', e.message);
     });
+    pgPool.query(`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS platform TEXT DEFAULT NULL`)
+      .then(async () => {
+        await pgPool.query(`UPDATE push_subscriptions SET platform = 'android-fcm' WHERE endpoint LIKE 'fcm:%' AND platform IS NULL`);
+        await pgPool.query(`
+          DELETE FROM push_subscriptions ps
+          WHERE ps.endpoint NOT LIKE 'fcm:%'
+            AND (ps.platform IS NULL OR ps.platform = 'android-web')
+            AND EXISTS (
+              SELECT 1 FROM push_subscriptions f
+              WHERE f.user_id = ps.user_id AND f.endpoint LIKE 'fcm:%'
+            )
+        `);
+        await pgPool.query(`
+          DELETE FROM push_subscriptions
+          WHERE id IN (
+            SELECT id FROM (
+              SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC, id DESC) AS rn
+              FROM push_subscriptions
+              WHERE endpoint LIKE 'fcm:%'
+            ) ranked
+            WHERE ranked.rn > 2
+          )
+        `);
+      })
+      .catch((e) => {
+        console.warn('[-] Could not ensure platform hygiene on push_subscriptions:', e.message);
+      });
   } catch (err) {
     console.warn('[-] Could not initialize PostgreSQL pool, falling back to SQLite:', err.message);
     pgPool = null;
@@ -803,39 +830,109 @@ async function markResetRequestUsed(requestId) {
 }
 
 // Push Subscriptions Helpers
-async function saveSubscription({ userId, endpoint, p256dh, auth }) {
-  return await run(
-    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(endpoint) DO UPDATE SET
-      user_id = excluded.user_id,
-      p256dh = excluded.p256dh,
-      auth = excluded.auth,
-      created_at = CURRENT_TIMESTAMP`,
-    [userId, endpoint, p256dh, auth]
-  );
+async function saveSubscription({ userId, endpoint, p256dh, auth, platform = null }) {
+  const resolvedPlatform = platform || (String(endpoint || '').startsWith('fcm:') ? 'android-fcm' : null);
+  try {
+    return await run(
+      `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, platform)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET
+        user_id = excluded.user_id,
+        p256dh = excluded.p256dh,
+        auth = excluded.auth,
+        platform = COALESCE(excluded.platform, push_subscriptions.platform),
+        created_at = CURRENT_TIMESTAMP`,
+      [userId, endpoint, p256dh, auth, resolvedPlatform]
+    );
+  } catch (colErr) {
+    try { await run(`ALTER TABLE push_subscriptions ADD COLUMN platform TEXT DEFAULT NULL`); } catch (e2) { }
+    return await run(
+      `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET
+        user_id = excluded.user_id,
+        p256dh = excluded.p256dh,
+        auth = excluded.auth,
+        created_at = CURRENT_TIMESTAMP`,
+      [userId, endpoint, p256dh, auth]
+    );
+  }
+}
+
+async function deduplicateUserPushSubscriptions(userId) {
+  if (!userId) return;
+  try {
+    const rows = await all(
+      `SELECT id, endpoint, platform, created_at FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
+      [userId]
+    );
+    if (!rows || rows.length <= 1) return;
+
+    const fcmRows = rows.filter(r => String(r.endpoint || '').startsWith('fcm:'));
+    const hasNativeFcm = fcmRows.length > 0;
+    const idsToDelete = [];
+
+    // Keep at most 2 newest native Android FCM tokens per user (handles multi-phone while purging reinstall ghosts)
+    if (fcmRows.length > 2) {
+      fcmRows.slice(2).forEach(r => idsToDelete.push(r.id));
+    }
+
+    // If user has native Android FCM, purge duplicate Android Chrome/TWA Web Push subscriptions on the same phone
+    if (hasNativeFcm) {
+      rows.forEach(r => {
+        if (!String(r.endpoint || '').startsWith('fcm:') && (!r.platform || r.platform === 'android-web')) {
+          idsToDelete.push(r.id);
+        }
+      });
+    }
+
+    // Also cap desktop-web / ios-web / android-web to 2 newest per platform
+    const byPlatform = {};
+    rows.forEach(r => {
+      if (String(r.endpoint || '').startsWith('fcm:') || idsToDelete.includes(r.id)) return;
+      const p = r.platform || 'web';
+      byPlatform[p] = byPlatform[p] || [];
+      byPlatform[p].push(r);
+    });
+    Object.values(byPlatform).forEach(list => {
+      if (list.length > 2) {
+        list.slice(2).forEach(r => idsToDelete.push(r.id));
+      }
+    });
+
+    for (const delId of idsToDelete) {
+      await run(`DELETE FROM push_subscriptions WHERE id = ?`, [delId]);
+    }
+  } catch (e) {
+    console.warn('[-] deduplicateUserPushSubscriptions warning:', e.message);
+  }
 }
 
 async function getSubscriptionsByUserId(userId) {
   if (!userId) return [];
-  return await all(`SELECT DISTINCT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id = ?`, [userId]);
+  return await all(
+    `SELECT endpoint, p256dh, auth, user_id, platform FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC`,
+    [userId]
+  );
 }
 
 async function getAdminSubscriptions() {
   return await all(`
-    SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
+    SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id, ps.platform
     FROM push_subscriptions ps
     INNER JOIN users u ON ps.user_id = u.id
     WHERE u.role = 'admin'
+    ORDER BY ps.created_at DESC
   `);
 }
 
 async function getAllPushSubscriptions() {
   return await all(`
-    SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
+    SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id, ps.platform
     FROM push_subscriptions ps
     INNER JOIN users u ON ps.user_id = u.id
     WHERE COALESCE(u.is_banned, 0) = 0
+    ORDER BY ps.created_at DESC
   `);
 }
 
@@ -989,11 +1086,14 @@ async function toggleMessageReaction(messageId, userId, userName, emoji) {
   }
 
   // If user already reacted with the exact same emoji, remove it (toggle off)
+  let action = 'added';
   if (reactionsObj[userId] && reactionsObj[userId].emoji === emoji) {
     delete reactionsObj[userId];
+    action = 'removed';
   } else {
     // Add/Update user's reaction
     reactionsObj[userId] = { emoji, userName, timestamp: new Date().toISOString() };
+    action = 'added';
   }
 
   const updatedReactionsJson = Object.keys(reactionsObj).length > 0 ? JSON.stringify(reactionsObj) : null;
@@ -1001,6 +1101,7 @@ async function toggleMessageReaction(messageId, userId, userName, emoji) {
 
   return {
     messageId,
+    action,
     reactions: reactionsObj,
     reactionsJson: updatedReactionsJson,
     msg
@@ -2270,6 +2371,7 @@ module.exports = {
   getUnreadCountsForUser,
   markMessagesAsRead,
   saveSubscription,
+  deduplicateUserPushSubscriptions,
   getSubscriptionsByUserId,
   getAdminSubscriptions,
   getAllPushSubscriptions,

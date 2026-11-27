@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT UNIQUE NOT NULL,
     p256dh TEXT NOT NULL,
     auth TEXT NOT NULL,
+    platform TEXT DEFAULT NULL,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_push_user_id ON push_subscriptions(user_id);

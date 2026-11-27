@@ -4343,12 +4343,32 @@ app.post('/api/subscribe', authenticateToken, async (req, res) => {
     }
 
     const subUserId = req.user.id;
+    const ua = String(req.headers['user-agent'] || '');
+
+    // Never register browser Web Push inside Native Android WebView wrapper (Native FCM handles all pushes)
+    if (/DigiComNativeAndroid|;\s*wv\)/i.test(ua)) {
+      return res.json({ success: true, skipped: 'native_fcm_preferred' });
+    }
+
+    let platform = 'desktop-web';
+    if (/android/i.test(ua)) {
+      platform = 'android-web';
+      const existing = await db.getSubscriptionsByUserId(subUserId);
+      if (Array.isArray(existing) && existing.some(s => s && String(s.endpoint || '').startsWith('fcm:'))) {
+        return res.json({ success: true, skipped: 'native_fcm_already_active' });
+      }
+    } else if (/iphone|ipad|ipod/i.test(ua)) {
+      platform = 'ios-web';
+    }
+
     await db.saveSubscription({
       userId: subUserId,
       endpoint: subscription.endpoint,
       p256dh: subscription.keys.p256dh,
-      auth: subscription.keys.auth
+      auth: subscription.keys.auth,
+      platform
     });
+    await db.deduplicateUserPushSubscriptions(subUserId);
     pushService.invalidateUserCache(subUserId);
 
     res.json({ success: true });
@@ -4394,8 +4414,10 @@ app.post('/api/fcm/subscribe', authenticateToken, async (req, res) => {
       userId: subUserId,
       endpoint: `fcm:${cleanToken}`,
       p256dh: supportsSilentDismiss ? 'fcm-native-v2' : 'fcm-native',
-      auth: (deviceId && String(deviceId).slice(0, 64)) || 'android-native'
+      auth: (deviceId && String(deviceId).slice(0, 64)) || 'android-native',
+      platform: 'android-fcm'
     });
+    await db.deduplicateUserPushSubscriptions(subUserId);
     pushService.invalidateUserCache(subUserId);
 
     res.json({ success: true });
@@ -6846,17 +6868,45 @@ io.on('connection', (socket) => {
         }
       }
 
-      // ---------------- PUSH NOTIFICATION DISPATCH ----------------
-      let snippet = 'message';
+      // ---------------- PUSH NOTIFICATION DISPATCH (ONLY WHEN REACTION ADDED, NEVER ON UN-REACT) ----------------
+      if (result.action !== 'added') {
+        return;
+      }
+
+      let snippet = 'un message';
       if (typeof msg.content === 'string') {
-        try {
-          const parsed = JSON.parse(msg.content);
-          snippet = parsed.text || msg.content;
-        } catch (e) {
-          snippet = msg.content;
+        const trimmedContent = msg.content.trim();
+        if (trimmedContent.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(trimmedContent);
+            const cType = String(parsed.type || '').toLowerCase();
+            if (parsed.text && String(parsed.text).trim()) {
+              snippet = String(parsed.text).trim();
+            } else if (cType === 'image') {
+              snippet = '📷 Photo';
+            } else if (cType === 'video') {
+              snippet = '🎬 Vidéo';
+            } else if (cType === 'voice' || cType === 'audio') {
+              snippet = '🎤 Message vocal';
+            } else if (cType === 'file' || cType === 'pdf' || cType === 'document') {
+              snippet = `📎 ${parsed.fileName || parsed.name || 'Document'}`;
+            } else if (cType === 'sticker') {
+              snippet = parsed.name ? `Sticker (${parsed.name})` : 'Sticker';
+            } else if (cType === 'poll') {
+              snippet = `📊 ${parsed.question || 'Sondage'}`;
+            } else if (cType === 'meeting' || cType === 'scheduled_meeting') {
+              snippet = '📹 Réunion de salon';
+            }
+          } catch (e) {
+            snippet = trimmedContent;
+          }
+        } else {
+          snippet = trimmedContent;
         }
       }
-      snippet = snippet.substring(0, 40);
+      if (snippet.length > 45) {
+        snippet = snippet.substring(0, 42) + '...';
+      }
 
       if (msg.channel_type === 'salon') {
         // In Salon: Notify the author of the message if the reactor is not the author

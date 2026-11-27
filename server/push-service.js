@@ -511,6 +511,44 @@ function isUserActiveInChat(userId, senderOrSalonId) {
   return false;
 }
 
+function filterDuplicateUserEndpoints(subscriptions) {
+  if (!Array.isArray(subscriptions) || subscriptions.length <= 1) return subscriptions || [];
+
+  const hasFcmByUser = new Set();
+  for (const s of subscriptions) {
+    if (s && s.endpoint && String(s.endpoint).startsWith('fcm:') && (s.user_id || s.userId)) {
+      hasFcmByUser.add(String(s.user_id || s.userId));
+    }
+  }
+
+  const seenEndpoints = new Set();
+  const fcmCountByUser = new Map();
+  const filtered = [];
+
+  for (const s of subscriptions) {
+    if (!s || !s.endpoint) continue;
+    const ep = String(s.endpoint);
+    if (seenEndpoints.has(ep)) continue;
+    seenEndpoints.add(ep);
+
+    const uid = String(s.user_id || s.userId || '');
+    if (ep.startsWith('fcm:')) {
+      const c = fcmCountByUser.get(uid) || 0;
+      if (uid && c >= 2) continue;
+      fcmCountByUser.set(uid, c + 1);
+      filtered.push(s);
+    } else {
+      // Never send duplicate Android Chrome/TWA Web Push if user already has Native Android FCM
+      if (uid && hasFcmByUser.has(uid) && s.platform !== 'desktop-web' && s.platform !== 'ios-web') {
+        continue;
+      }
+      filtered.push(s);
+    }
+  }
+
+  return filtered;
+}
+
 async function sendNotificationToUser(userId, payload, options = {}) {
   const isCall = payload && payload.data && (payload.data.type === 'call_incoming' || payload.data.callerId);
   const isAnnouncement = payload && payload.data && payload.data.type === 'admin_announcement';
@@ -540,7 +578,7 @@ async function sendNotificationToUser(userId, payload, options = {}) {
     }
   }
 
-  let subscriptions = await getCachedSubscriptions(userId);
+  let subscriptions = filterDuplicateUserEndpoints(await getCachedSubscriptions(userId));
   if (!subscriptions || subscriptions.length === 0) {
     logger.info('PUSH', `No subscriptions found for user: ${userId}`);
     return { success: false, sentCount: 0, reason: 'No subscriptions found' };
@@ -593,7 +631,7 @@ async function sendNotificationToUser(userId, payload, options = {}) {
 }
 
 async function sendNotificationToAdmin(payload) {
-  const adminSubscriptions = await db.getAdminSubscriptions();
+  const adminSubscriptions = filterDuplicateUserEndpoints(await db.getAdminSubscriptions());
   if (!adminSubscriptions || adminSubscriptions.length === 0) {
     return { success: false, sentCount: 0, reason: 'No admin subscriptions found' };
   }
@@ -603,7 +641,7 @@ async function sendNotificationToAdmin(payload) {
 }
 
 async function sendNotificationToAll(payload) {
-  const allSubscriptions = await db.getAllPushSubscriptions();
+  const allSubscriptions = filterDuplicateUserEndpoints(await db.getAllPushSubscriptions());
   if (!allSubscriptions || allSubscriptions.length === 0) {
     logger.info('PUSH', 'No push subscriptions found in database for broadcast push');
     return { success: false, sentCount: 0, reason: 'No subscriptions found' };
@@ -664,26 +702,13 @@ async function dismissNotificationsForUser(userId, { contactId = null, salonId =
     subscriptions.map(async (sub) => {
       if (!sub || !sub.endpoint) return;
       try {
-        if (sub.endpoint.startsWith('fcm:')) {
-          // Only dispatch silent dismiss FCM data messages to v2+ APKs that support type=dismiss_notification
-          if (sub.p256dh === 'fcm-native-v2') {
-            const ok = await sendFcmDismissNotification(sub, { salonId: sStr, contactId: cStr, tag, all: Boolean(all) });
-            if (ok) sentCount++;
-          }
-          return;
+        // IMPORTANT: Silent background dismissal push is ONLY sent to Native Android FCM v2 endpoints.
+        // Browser Web Push enforces userVisibleOnly=true: sending silent push payloads without title/body
+        // causes Chrome/Android Web Push to generate phantom generic "DigiCom - Nouveau message reçu." alerts!
+        if (sub.endpoint.startsWith('fcm:') && sub.p256dh === 'fcm-native-v2') {
+          const ok = await sendFcmDismissNotification(sub, { salonId: sStr, contactId: cStr, tag, all: Boolean(all) });
+          if (ok) sentCount++;
         }
-        // Apple WebKit requires visible alert on Web Push; skip silent dismiss on apple.com endpoints
-        if (sub.endpoint.includes('apple.com')) return;
-
-        await webpush.sendNotification(
-          {
-            endpoint: sub.endpoint,
-            keys: { p256dh: sub.p256dh, auth: sub.auth }
-          },
-          webDismissPayload,
-          { TTL: 300, urgency: 'high' }
-        );
-        sentCount++;
       } catch (err) {
         if (err && (err.statusCode === 410 || err.statusCode === 404 || err.statusCode === 400)) {
           await db.deleteSubscriptionByEndpoint(sub.endpoint).catch(() => {});
