@@ -58,8 +58,8 @@ android {
         applicationId "com.digiroys.digicom"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 35
-        versionName "1.0.3.5"
+        versionCode 36
+        versionName "1.0.3.6"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name

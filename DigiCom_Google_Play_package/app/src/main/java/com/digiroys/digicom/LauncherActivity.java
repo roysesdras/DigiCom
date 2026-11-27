@@ -4,6 +4,9 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -31,6 +34,7 @@ import android.media.MediaRecorder;
 import android.media.MediaScannerConnection;
 import android.media.PlaybackParams;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -61,6 +65,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -148,8 +153,12 @@ public class LauncherActivity extends Activity {
     private String mPendingUploadBearerToken = null;
     private File mPendingCameraPhotoFile = null;
 
-    // Étape 5: Active Salon Meeting Only (Zero 1-to-1 calls)
+    // Étape 5: Active Salon Meeting Only (Zero 1-to-1 calls) - Play Store Policy-Safe Wake/Wifi Guard
+    private static final String SALON_MEETING_CHANNEL_ID = "digicom_salon_meeting_guard_v1";
+    private static final int SALON_MEETING_NOTIF_ID = 49021;
     private boolean mIsSalonMeetingActive = false;
+    private PowerManager.WakeLock mSalonMeetingWakeLock = null;
+    private WifiManager.WifiLock mSalonMeetingWifiLock = null;
 
     private static class StagedFile {
         final File tempFile;
@@ -3007,7 +3016,7 @@ public class LauncherActivity extends Activity {
     }
 
     // =========================================================================
-    // ÉTAPE 5: SALON MEETING FOREGROUND SERVICE GUARD (SALON MEETINGS ONLY)
+    // ÉTAPE 5: SALON MEETING HARDWARE GUARD (SALON MEETINGS ONLY, ZERO FGS PERMS)
     // =========================================================================
 
     private void setSalonMeetingForegroundInternal(boolean active, String salonName) {
@@ -3015,21 +3024,86 @@ public class LauncherActivity extends Activity {
             if (active) {
                 mIsSalonMeetingActive = true;
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                Intent svc = new Intent(this, SalonMeetingForegroundService.class);
-                svc.setAction(SalonMeetingForegroundService.ACTION_START);
-                svc.putExtra(SalonMeetingForegroundService.EXTRA_SALON_NAME, salonName != null ? salonName : "Salon");
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(svc);
-                } else {
-                    startService(svc);
+
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    if (mSalonMeetingWakeLock == null) {
+                        mSalonMeetingWakeLock = pm.newWakeLock(
+                                PowerManager.PARTIAL_WAKE_LOCK,
+                                "DigiCom::SalonMeetingCpuLock");
+                        mSalonMeetingWakeLock.setReferenceCounted(false);
+                    }
+                    if (!mSalonMeetingWakeLock.isHeld()) {
+                        mSalonMeetingWakeLock.acquire(4L * 60L * 60L * 1000L);
+                    }
+                }
+
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    if (mSalonMeetingWifiLock == null) {
+                        int wifiMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                                ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                                : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                        mSalonMeetingWifiLock = wm.createWifiLock(wifiMode, "DigiCom::SalonMeetingWifiLock");
+                        mSalonMeetingWifiLock.setReferenceCounted(false);
+                    }
+                    if (!mSalonMeetingWifiLock.isHeld()) {
+                        mSalonMeetingWifiLock.acquire();
+                    }
+                }
+
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        NotificationChannel ch = new NotificationChannel(
+                                SALON_MEETING_CHANNEL_ID,
+                                "Réunions de Salon en cours",
+                                NotificationManager.IMPORTANCE_LOW);
+                        ch.setDescription("Retour rapide vers une réunion de Salon active");
+                        ch.setShowBadge(false);
+                        nm.createNotificationChannel(ch);
+                    }
+                    String cleanSalon = (salonName != null && !salonName.trim().isEmpty())
+                            ? salonName.trim().replaceFirst("^#+", "")
+                            : "Salon";
+                    Intent openIntent = new Intent(this, LauncherActivity.class);
+                    openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        piFlags |= PendingIntent.FLAG_IMMUTABLE;
+                    }
+                    PendingIntent pi = PendingIntent.getActivity(this, 49022, openIntent, piFlags);
+                    NotificationCompat.Builder nb = new NotificationCompat.Builder(this, SALON_MEETING_CHANNEL_ID)
+                            .setSmallIcon(R.drawable.ic_notification_icon)
+                            .setContentTitle("Réunion en cours • #" + cleanSalon)
+                            .setContentText("Appuyez pour revenir à la réunion du Salon")
+                            .setOngoing(true)
+                            .setOnlyAlertOnce(true)
+                            .setSilent(true)
+                            .setPriority(NotificationCompat.PRIORITY_LOW)
+                            .setCategory(NotificationCompat.CATEGORY_CALL)
+                            .setContentIntent(pi);
+                    nm.notify(SALON_MEETING_NOTIF_ID, nb.build());
                 }
             } else {
                 if (!mIsSalonMeetingActive) return;
                 mIsSalonMeetingActive = false;
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                Intent svc = new Intent(this, SalonMeetingForegroundService.class);
-                svc.setAction(SalonMeetingForegroundService.ACTION_STOP);
-                stopService(svc);
+
+                if (mSalonMeetingWakeLock != null && mSalonMeetingWakeLock.isHeld()) {
+                    try {
+                        mSalonMeetingWakeLock.release();
+                    } catch (Exception ignored) {}
+                }
+                if (mSalonMeetingWifiLock != null && mSalonMeetingWifiLock.isHeld()) {
+                    try {
+                        mSalonMeetingWifiLock.release();
+                    } catch (Exception ignored) {}
+                }
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.cancel(SALON_MEETING_NOTIF_ID);
+                }
             }
         } catch (Exception ignored) {}
     }
