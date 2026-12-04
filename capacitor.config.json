@@ -4,7 +4,7 @@
   "webDir": "public",
   "bundledWebRuntime": false,
   "server": {
-    "url": "https://chat.digiroys.com",
+    "url": "https://chat.digiroys.app",
     "cleartext": false,
     "androidScheme": "https"
   },
