@@ -168,8 +168,8 @@ function getPrivacyPayload(payload) {
   const type = data.type || '';
   const titleLower = (payloadObj.title || '').toLowerCase();
 
-  if (type === 'call_incoming' || data.callerId || titleLower.includes('appel')) {
-    return payloadObj; // Do not hide call notifications
+  if (type === 'call_incoming' || type === 'meeting' || data.callerId || titleLower.includes('appel') || titleLower.includes('réunion')) {
+    return payloadObj; // Do not hide call or live salon meeting notifications
   }
 
   let body = 'Nouveau message confidentiel reçu';
@@ -269,17 +269,23 @@ async function sendFcmNativeNotification(subscription, payloadObj, isCall) {
   const fcmToken = subscription.endpoint.slice(4).trim();
   const dataPayload = payloadObj.data || {};
   const salonId = String(payloadObj.salonId || dataPayload.salonId || '');
+  const salonName = String(payloadObj.salonName || dataPayload.salonName || '');
+  const roomName = String(payloadObj.roomName || dataPayload.roomName || '');
   const contactId = String(payloadObj.contactId || dataPayload.contactId || payloadObj.senderId || dataPayload.senderId || '');
   const messageId = String(payloadObj.messageId || dataPayload.messageId || '');
   const targetUrl = String(payloadObj.url || dataPayload.url || '/');
-  const msgType = String(dataPayload.type || payloadObj.type || 'message');
+  const rawMsgType = String(dataPayload.type || payloadObj.type || 'message');
+  const isMeeting = rawMsgType === 'meeting';
+  // Use 'call_incoming' for Android FCM on live salon meetings so existing installed APKs
+  // immediately route them to CHANNEL_CALLS (TYPE_RINGTONE + vibration + PRIORITY_MAX)
+  const fcmType = (isCall || isMeeting) ? 'call_incoming' : rawMsgType;
   const tag = String(
     payloadObj.tag
     || dataPayload.tag
-    || (salonId ? `salon_${salonId}` : (contactId ? `dm_${contactId}` : 'digicom_general'))
+    || (isMeeting && salonId ? `meeting_${salonId}` : (salonId ? `salon_${salonId}` : (contactId ? `dm_${contactId}` : 'digicom_general')))
   );
   const subUserId = subscription.user_id || subscription.userId || '';
-  const actionToken = (subUserId && (salonId || contactId))
+  const actionToken = (!isCall && !isMeeting && subUserId && (salonId || contactId))
     ? signFcmActionToken({ userId: subUserId, salonId, contactId })
     : '';
   const imageUrl = String(payloadObj.image || dataPayload.image || '');
@@ -291,17 +297,20 @@ async function sendFcmNativeNotification(subscription, payloadObj, isCall) {
         title: String(payloadObj.title || 'DigiCom'),
         body: String(payloadObj.body || ''),
         salonId,
+        salonName,
+        roomName,
         contactId,
         messageId,
         url: targetUrl,
-        type: msgType,
+        type: fcmType,
+        originalType: rawMsgType,
         tag,
         actionToken,
         image: imageUrl
       },
       android: {
         priority: 'high',
-        ttl: isCall ? '45s' : '86400s'
+        ttl: isCall ? '45s' : (isMeeting ? '600s' : '86400s')
       }
     }
   };
@@ -429,6 +438,7 @@ async function sendNotificationToSubscription(subscription, payload) {
     }
 
     const isCall = payloadObj && payloadObj.data && (payloadObj.data.type === 'call_incoming' || payloadObj.data.callerId);
+    const isMeeting = payloadObj && payloadObj.data && payloadObj.data.type === 'meeting';
 
     // Native Android FCM dispatch (100% Chrome-free, works even without browser installed)
     if (subscription && subscription.endpoint && subscription.endpoint.startsWith('fcm:')) {
@@ -451,6 +461,9 @@ async function sendNotificationToSubscription(subscription, payload) {
     let pushTopic = undefined;
     if (isCall) {
       pushTopic = 'call';
+    } else if (isMeeting) {
+      const cleanSalon = String((payloadObj.data && payloadObj.data.salonId) || payloadObj.salonId || 'live').replace(/[^A-Za-z0-9\-_]/g, '').slice(0, 24);
+      pushTopic = `meet_${cleanSalon}`;
     } else {
       const rawMsgId = (payloadObj && payloadObj.data && payloadObj.data.messageId) || (payloadObj && payloadObj.messageId);
       if (rawMsgId) {
@@ -461,7 +474,7 @@ async function sendNotificationToSubscription(subscription, payload) {
       }
     }
 
-    // Call notifications need short TTL (45s), while chat messages use 24h (86400s) TTL for immediate high-priority FCM delivery
+    // Call notifications need short TTL (45s), live meetings 10 min (600s), chat messages 24h (86400s)
     const extraHeaders = {};
     if (isAppleEndpoint) {
       extraHeaders['apns-priority'] = '10';
@@ -469,7 +482,7 @@ async function sendNotificationToSubscription(subscription, payload) {
     }
 
     const pushOptions = {
-      TTL: isCall ? 45 : 86400,
+      TTL: isCall ? 45 : (isMeeting ? 600 : 86400),
       urgency: 'high',
       topic: pushTopic,
       headers: extraHeaders
@@ -550,7 +563,7 @@ function filterDuplicateUserEndpoints(subscriptions) {
 }
 
 async function sendNotificationToUser(userId, payload, options = {}) {
-  const isCall = payload && payload.data && (payload.data.type === 'call_incoming' || payload.data.callerId);
+  const isCall = payload && payload.data && (payload.data.type === 'call_incoming' || payload.data.type === 'meeting' || payload.data.callerId);
   const isAnnouncement = payload && payload.data && payload.data.type === 'admin_announcement';
 
   const payloadData = payload && payload.data ? payload.data : {};

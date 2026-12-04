@@ -35,7 +35,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1564';
+const DIGICOM_ASSET_VERSION = '1565';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -1545,6 +1545,9 @@ async function navigateToTarget(targetData) {
   }
 
   if (targetData.type === 'meeting' || (rawUrl && rawUrl.includes('openSalonMeeting=true'))) {
+    if (typeof window.stopMeetingRingtone === 'function') {
+      window.stopMeetingRingtone();
+    }
     if (salonId) {
       await switchTab('salons');
       let found = Array.isArray(state.salons) ? state.salons.find(s => String(s.id) === String(salonId)) : null;
@@ -2513,7 +2516,14 @@ function initSocket() {
       }
       appendMessageToFeed(msg, false, true);
       if (!isOwnSalonMsg) {
-        playNotificationSound();
+        let isActiveMeetingMsg = false;
+        try {
+          const rawCheck = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content || {});
+          if (rawCheck.includes('"type":"meeting"')) isActiveMeetingMsg = true;
+        } catch (e) { }
+        if (!isActiveMeetingMsg) {
+          playNotificationSound();
+        }
       }
       scrollToBottom(false);
       requestAnimationFrame(() => scrollToBottom(false));
@@ -3047,25 +3057,40 @@ function initSocket() {
       return; // Déjà initié par ce client
     }
 
-    // 1. Retour haptique et sonore (vibration 2 fois + son de notification)
-    if (navigator.vibrate) {
-      try { navigator.vibrate([200, 100, 200]); } catch (e) { }
+    // Ne pas sonner si l'utilisateur est déjà connecté à cette même réunion
+    if (window.salonMeetingState && window.salonMeetingState.api && window.salonMeetingState.roomName === data.roomName) {
+      return;
     }
-    if (typeof playNotificationSound === 'function') {
+
+    // 1. Vraie sonnerie d'appel / réunion répétée (+ vibration rythmée sur mobile)
+    if (typeof window.startMeetingRingtone === 'function') {
+      window.startMeetingRingtone(data.roomName, data.salonId);
+    } else if (typeof playNotificationSound === 'function') {
       playNotificationSound();
     }
 
-    const isCurrentActiveSalon = state.activeSalon && String(state.activeSalon.id) === String(data.salonId);
-    if (isCurrentActiveSalon) {
-      // Dans le salon actif : toast informatif haut d'écran
-      if (typeof showToast === 'function') {
-        showToast(`${data.startedBy || 'Un membre'} a démarré la réunion du salon.`);
-      }
-    } else {
-      // Dans une autre discussion / ailleurs dans l'application : bannière d'invitation avec bouton Rejoindre
-      if (typeof window.showMeetingInviteToast === 'function') {
-        window.showMeetingInviteToast(data.salonId, data.salonName, data.roomName, data.startedBy);
-      }
+    // 2. Notification système OS sur Desktop (.deb/.exe Electron) ou Web sans WebPush
+    const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
+    const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+    const hasWebPushSub = Boolean(state.pushClient && state.pushClient.isSubscribed);
+    const cleanSalonName = formatSalonName(data.salonName || 'Salon');
+    const meetingNotifTitle = `📞 Réunion en direct • ${cleanSalonName}`;
+    const meetingNotifBody = `${data.startedBy || 'Un membre'} a démarré une réunion. Cliquez pour rejoindre.`;
+
+    if ((isElectronApp && isWindowAway) || (!isElectronApp && isWindowAway && !hasWebPushSub)) {
+      showLocalNotification(meetingNotifTitle, meetingNotifBody, {
+        type: 'meeting',
+        channel: 'salon',
+        salonId: String(data.salonId || ''),
+        salonName: data.salonName || 'Salon',
+        roomName: data.roomName,
+        messageId: `meeting:${data.roomName}`
+      });
+    }
+
+    // 3. Bannière interactive in-app (Rejoindre en 1 clic ou Ignorer pour couper la sonnerie)
+    if (typeof window.showMeetingInviteToast === 'function') {
+      window.showMeetingInviteToast(data.salonId, data.salonName, data.roomName, data.startedBy);
     }
   });
 
@@ -3074,6 +3099,14 @@ function initSocket() {
       if (typeof window.applyMessageEditLocally === 'function') {
         window.applyMessageEditLocally(data.messageId, data.meetingData);
       }
+    }
+    if (typeof window.stopMeetingRingtone === 'function') {
+      window.stopMeetingRingtone(data && data.salonId);
+    }
+    if (data && data.salonId) {
+      try {
+        document.querySelectorAll(`.toast-card.meeting[data-meeting-salon="${CSS.escape(String(data.salonId))}"]`).forEach(el => el.remove());
+      } catch (e) { }
     }
     if (salonMeetingState.activeSalonId && String(salonMeetingState.activeSalonId) === String(data.salonId)) {
       window.closeSalonMeeting(false);
@@ -3252,6 +3285,115 @@ function playNotificationSound() {
   } catch (e) { }
 }
 
+// Dedicated repeating ringtone for live Salon Meetings (Desktop .deb/.exe, Web/PWA, Mobile WebView)
+let _meetingRingInterval = null;
+let _meetingRingTimeout = null;
+let _meetingRingTargetSalonId = null;
+
+function _playSingleMeetingRingBurst(ctx) {
+  try {
+    const base = ctx.currentTime + 0.02;
+    // Two clear melodic rising bursts (F5 -> A5 -> C6) reminiscent of a conference call ringtone
+    const burstOffsets = [0, 0.56];
+    const notes = [
+      { freq: 698.46, start: 0.00, dur: 0.14 },  // F5
+      { freq: 880.00, start: 0.12, dur: 0.14 },  // A5
+      { freq: 1046.50, start: 0.24, dur: 0.24 }  // C6
+    ];
+
+    for (const offset of burstOffsets) {
+      for (const n of notes) {
+        const t0 = base + offset + n.start;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const overtoneGain = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(n.freq, t0);
+        overtone.type = 'triangle';
+        overtone.frequency.setValueAtTime(n.freq * 2, t0);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.26, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + n.dur);
+
+        overtoneGain.gain.setValueAtTime(0.0001, t0);
+        overtoneGain.gain.linearRampToValueAtTime(0.06, t0 + 0.015);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.001, t0 + n.dur);
+
+        osc.connect(gain);
+        overtone.connect(overtoneGain);
+        overtoneGain.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(t0);
+        osc.stop(t0 + n.dur + 0.02);
+        overtone.start(t0);
+        overtone.stop(t0 + n.dur + 0.02);
+      }
+    }
+  } catch (e) { }
+}
+
+function stopMeetingRingtone(onlyForSalonId = null) {
+  if (onlyForSalonId && _meetingRingTargetSalonId && String(_meetingRingTargetSalonId) !== String(onlyForSalonId)) {
+    return;
+  }
+  if (_meetingRingInterval) {
+    clearInterval(_meetingRingInterval);
+    _meetingRingInterval = null;
+  }
+  if (_meetingRingTimeout) {
+    clearTimeout(_meetingRingTimeout);
+    _meetingRingTimeout = null;
+  }
+  _meetingRingTargetSalonId = null;
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate(0);
+    }
+  } catch (e) { }
+}
+window.stopMeetingRingtone = stopMeetingRingtone;
+
+function startMeetingRingtone(roomName, salonId = null) {
+  stopMeetingRingtone();
+  _meetingRingTargetSalonId = salonId ? String(salonId) : null;
+
+  const triggerCycle = () => {
+    // Auto-stop if user has already joined this meeting
+    if (window.salonMeetingState && window.salonMeetingState.api && (!roomName || window.salonMeetingState.roomName === roomName)) {
+      stopMeetingRingtone();
+      return;
+    }
+    try {
+      const ctx = _ensureNotifAudioCtx();
+      if (ctx) {
+        if (ctx.state === 'suspended') {
+          ctx.resume().then(() => _playSingleMeetingRingBurst(ctx)).catch(() => { });
+        } else {
+          _playSingleMeetingRingBurst(ctx);
+        }
+      }
+    } catch (e) { }
+
+    try {
+      if (navigator.vibrate) {
+        navigator.vibrate([400, 180, 400]);
+      }
+    } catch (e) { }
+  };
+
+  triggerCycle();
+  _meetingRingInterval = setInterval(triggerCycle, 2100);
+  // Automatically stop ringing after 19 seconds (approx. 9 ring cycles)
+  _meetingRingTimeout = setTimeout(() => {
+    stopMeetingRingtone();
+  }, 19000);
+}
+window.startMeetingRingtone = startMeetingRingtone;
+
 function showLocalNotification(title, body, meta = null) {
   const cleanTitle = String(title || 'DigiCom');
   const cleanBody = String(body || 'Nouveau message');
@@ -3260,19 +3402,30 @@ function showLocalNotification(title, body, meta = null) {
     return;
   }
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    const isMeetingNotif = Boolean(meta && (meta.type === 'meeting' || meta.roomName));
+    const notifData = meta ? { ...meta } : {};
+    if (isMeetingNotif && !notifData.url && notifData.roomName) {
+      notifData.url = `/?openSalonMeeting=true&salonId=${encodeURIComponent(notifData.salonId || '')}&roomName=${encodeURIComponent(notifData.roomName)}`;
+    }
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.ready.then(reg => {
         reg.showNotification(cleanTitle, {
           body: cleanBody,
           icon: '/img/logos_notif.png',
           badge: '/img/badge-72.png',
-          vibrate: [200, 100, 200],
-          data: meta || {}
+          vibrate: isMeetingNotif ? [400, 200, 400, 200, 400] : [200, 100, 200],
+          requireInteraction: isMeetingNotif,
+          ...(isMeetingNotif && notifData.salonId ? { tag: `meeting-${notifData.salonId}`, renotify: true } : {}),
+          data: notifData
         });
       }).catch(() => { });
     } else {
       try {
-        const n = new Notification(cleanTitle, { body: cleanBody, icon: '/img/logos_notif.png' });
+        const n = new Notification(cleanTitle, {
+          body: cleanBody,
+          icon: '/img/logos_notif.png',
+          requireInteraction: isMeetingNotif
+        });
         n.onclick = () => {
           try { window.focus(); } catch (e) { }
           if (meta && typeof window.handleDesktopNotificationNavigation === 'function') {
@@ -3287,6 +3440,33 @@ function showLocalNotification(title, body, meta = null) {
 window.handleDesktopNotificationNavigation = function (meta) {
   if (!meta) return;
   try {
+    if (typeof window.stopMeetingRingtone === 'function') {
+      window.stopMeetingRingtone();
+    }
+    const isMeetingClick = Boolean(
+      meta.type === 'meeting'
+      || meta.roomName
+      || (typeof meta.messageId === 'string' && meta.messageId.startsWith('meeting:'))
+    );
+    if (isMeetingClick) {
+      const roomName = meta.roomName
+        || (typeof meta.messageId === 'string' && meta.messageId.startsWith('meeting:') ? meta.messageId.slice('meeting:'.length) : null);
+      if (meta.salonId) {
+        if (typeof switchTab === 'function') switchTab('salons');
+        const targetSalon = Array.isArray(state.salons)
+          ? state.salons.find(s => String(s.id) === String(meta.salonId))
+          : null;
+        if (typeof selectSalon === 'function') {
+          selectSalon(targetSalon || { id: meta.salonId, name: meta.salonName || 'Salon' });
+        }
+      }
+      if (roomName && typeof window.joinSalonMeeting === 'function') {
+        setTimeout(() => {
+          window.joinSalonMeeting(roomName, meta.salonId || null);
+        }, 250);
+      }
+      return;
+    }
     if (meta.channel === 'salon' && meta.salonId && Array.isArray(state.salons)) {
       const targetSalon = state.salons.find(s => String(s.id) === String(meta.salonId));
       if (targetSalon && typeof selectSalon === 'function') {
@@ -3783,6 +3963,7 @@ function showMeetingInviteToast(salonId, salonName, roomName, startedBy) {
   const card = document.createElement('div');
   card.className = 'toast-card meeting';
   card.setAttribute('data-meeting-room', roomName);
+  if (salonId) card.setAttribute('data-meeting-salon', String(salonId));
 
   const cleanSalon = escapeHtml(salonName || 'Salon');
   const cleanStarted = escapeHtml(startedBy || 'Un membre');
@@ -3808,12 +3989,22 @@ function showMeetingInviteToast(salonId, salonName, roomName, startedBy) {
         </svg>
         Rejoindre
       </button>
+      <button type="button" class="toast-close-btn" title="Ignorer" aria-label="Ignorer">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
   `;
 
   const btnJoin = card.querySelector('.toast-join-btn');
+  const btnClose = card.querySelector('.toast-close-btn');
 
   function dismiss(direction = 1) {
+    if (typeof window.stopMeetingRingtone === 'function') {
+      window.stopMeetingRingtone(salonId);
+    }
     card.style.transition = 'transform 0.22s ease, opacity 0.22s ease';
     card.style.opacity = '0';
     card.style.transform = direction > 0 ? 'translateX(100%)' : 'translateX(-100%)';
@@ -3864,8 +4055,15 @@ function showMeetingInviteToast(salonId, salonName, roomName, startedBy) {
     });
   }
 
+  if (btnClose) {
+    btnClose.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismiss();
+    });
+  }
+
   card.addEventListener('click', (e) => {
-    if (e.target !== btnClose && !btnClose.contains(e.target)) {
+    if (!btnClose || (e.target !== btnClose && !btnClose.contains(e.target))) {
       if (btnJoin) btnJoin.click();
     }
   });
@@ -3874,7 +4072,7 @@ function showMeetingInviteToast(salonId, salonName, roomName, startedBy) {
 
   setTimeout(() => {
     if (card.parentNode) dismiss();
-  }, 14000);
+  }, 20000);
 }
 window.showMeetingInviteToast = showMeetingInviteToast;
 
@@ -22473,6 +22671,9 @@ function createMessageRowElement(msg, isSos = false) {
 
   async function joinSalonMeeting(roomName, salonId) {
     if (!roomName) return;
+    if (typeof window.stopMeetingRingtone === 'function') {
+      window.stopMeetingRingtone();
+    }
 
     // Si on n'est pas dans ce salon, changer de vue pour ouvrir le salon
     if (salonId && (!state.activeSalon || String(state.activeSalon.id) !== String(salonId))) {
@@ -22512,6 +22713,9 @@ function createMessageRowElement(msg, isSos = false) {
   }
 
   async function openSalonMeetingWindow(roomName, salonTitle, salonId) {
+    if (typeof window.stopMeetingRingtone === 'function') {
+      window.stopMeetingRingtone();
+    }
     try {
       // Si déjà dans cette salle et ouvert, simplement restaurer
       if (salonMeetingState.api && salonMeetingState.roomName === roomName) {
@@ -22658,7 +22862,7 @@ function createMessageRowElement(msg, isSos = false) {
       // Étape 5: Activate Native Android Foreground Service strictly for Salon Meetings (keeps mic/Wi-Fi/Bluetooth alive when switching apps)
       if (window.DigiComAndroid && typeof window.DigiComAndroid.setSalonMeetingActive === 'function') {
         try {
-          window.DigiComAndroid.setSalonMeetingActive(true, salonName || (state.activeSalon && state.activeSalon.name) || 'Salon');
+          window.DigiComAndroid.setSalonMeetingActive(true, salonTitle || (state.activeSalon && state.activeSalon.name) || 'Salon');
         } catch (e) { }
       }
 
@@ -22951,6 +23155,16 @@ function createMessageRowElement(msg, isSos = false) {
         const roomName = urlParams.get('roomName');
         if (roomName) {
           setTimeout(() => {
+            if (window.history && window.history.replaceState) {
+              try {
+                const cleanUrl = new URL(window.location.href);
+                cleanUrl.searchParams.delete('openSalonMeeting');
+                cleanUrl.searchParams.delete('salonId');
+                cleanUrl.searchParams.delete('roomName');
+                const qs = cleanUrl.searchParams.toString();
+                window.history.replaceState({}, document.title, cleanUrl.pathname + (qs ? '?' + qs : '') + cleanUrl.hash);
+              } catch (e) { }
+            }
             joinSalonMeeting(roomName, salonId);
           }, 800);
         }

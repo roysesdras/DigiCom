@@ -3619,10 +3619,12 @@ app.post('/api/salons/:id/meeting/start', authenticateToken, requireSalonMember,
           });
 
           pushService.sendNotificationToUser(m.id, {
-            title: `Réunion: ${salon.name}`,
+            title: `📞 Réunion en direct : ${salon.name}`,
             body: `${senderName} a démarré une réunion. Cliquez pour rejoindre.`,
             icon: '/img/icon-192.png',
             badge: '/img/icon-192.png',
+            tag: `meeting-${id}`,
+            requireInteraction: true,
             data: {
               type: 'meeting',
               salonId: id,
@@ -3832,10 +3834,12 @@ app.post('/api/salons/:id/meeting/start-scheduled', authenticateToken, requireSa
           });
 
           pushService.sendNotificationToUser(m.id, {
-            title: `🔴 Réunion EN DIRECT : ${salonName}`,
+            title: `📞 Réunion EN DIRECT : ${salonName}`,
             body: `${updatedData.startedBy} a démarré la réunion "${updatedData.title || 'Réunion'}". Cliquez pour rejoindre !`,
             icon: '/img/icon-192.png',
             badge: '/img/icon-192.png',
+            tag: `meeting-${id}`,
+            requireInteraction: true,
             data: {
               type: 'meeting',
               salonId: id,

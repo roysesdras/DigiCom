@@ -106,7 +106,7 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
             body = "Nouveau message reçu";
         }
 
-        boolean isCall = "call_incoming".equalsIgnoreCase(type);
+        boolean isCall = "call_incoming".equalsIgnoreCase(type) || "meeting".equalsIgnoreCase(type);
         boolean isAnnouncement = "admin_announcement".equalsIgnoreCase(type);
         ensureNotificationChannels(this);
 
@@ -166,13 +166,20 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
         }
 
         if (nm.getNotificationChannel(CHANNEL_CALLS) == null) {
+            AudioAttributes ringtoneAttrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
             NotificationChannel callChannel = new NotificationChannel(
                     CHANNEL_CALLS,
-                    "Appels DigiCom",
+                    "Appels & Réunions DigiCom",
                     NotificationManager.IMPORTANCE_HIGH);
-            callChannel.setDescription("Alertes d'appels entrants DigiCom");
+            callChannel.setDescription("Sonneries d'appels et réunions de salon DigiCom");
             callChannel.enableVibration(true);
-            callChannel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), audioAttrs);
+            callChannel.setVibrationPattern(new long[]{0, 500, 250, 500, 250, 500});
+            callChannel.enableLights(true);
+            callChannel.setLightColor(EMERALD_COLOR);
+            callChannel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), ringtoneAttrs);
             nm.createNotificationChannel(callChannel);
         }
     }
@@ -236,6 +243,8 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
             String sStr = salonId.trim();
             candidateTags.add("salon-" + sStr);
             candidateTags.add("salon_" + sStr);
+            candidateTags.add("meeting-" + sStr);
+            candidateTags.add("meeting_" + sStr);
         }
 
         for (String t : candidateTags) {
@@ -346,6 +355,11 @@ public class DigiComFirebaseMessagingService extends FirebaseMessagingService {
                 .setPriority(isCall ? NotificationCompat.PRIORITY_MAX : NotificationCompat.PRIORITY_HIGH)
                 .setCategory(isCall ? NotificationCompat.CATEGORY_CALL : NotificationCompat.CATEGORY_MESSAGE)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
+
+        if (isCall) {
+            builder.setVibrate(new long[]{0, 500, 250, 500, 250, 500});
+            builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+        }
 
         if (bannerBitmap != null) {
             builder.setStyle(new NotificationCompat.BigPictureStyle()

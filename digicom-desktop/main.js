@@ -307,12 +307,17 @@ ipcMain.on('set-badge-count', (_event, count) => {
 
 ipcMain.on('show-notification', (_event, payload) => {
   if (!payload || !Notification.isSupported()) return;
+  const isMeeting = Boolean(
+    payload.type === 'meeting'
+    || payload.roomName
+    || (typeof payload.messageId === 'string' && payload.messageId.startsWith('meeting:'))
+  );
   const n = new Notification({
     title: String(payload.title || 'DigiCom'),
     body: String(payload.body || ''),
     icon: path.join(__dirname, 'assets', 'icon.png'),
-    silent: true,
-    urgency: 'normal'
+    silent: payload.silent !== undefined ? Boolean(payload.silent) : true,
+    urgency: isMeeting ? 'critical' : 'normal'
   });
   n.on('click', () => {
     if (mainWindow) {
@@ -321,9 +326,12 @@ ipcMain.on('show-notification', (_event, payload) => {
       mainWindow.focus();
       try {
         mainWindow.webContents.send('notification-clicked', {
+          type: payload.type || (isMeeting ? 'meeting' : null),
           channel: payload.channel || null,
           contactId: payload.contactId || null,
           salonId: payload.salonId || null,
+          salonName: payload.salonName || null,
+          roomName: payload.roomName || null,
           messageId: payload.messageId || null
         });
       } catch (e) { }

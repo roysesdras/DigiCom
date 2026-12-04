@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1564';
+const CACHE_NAME = 'digicom-pwa-v1565';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -480,12 +480,16 @@ self.addEventListener('push', (event) => {
   const payloadData = data.data || {};
   let notifTag = 'digicom-general';
   const isAnnouncement = payloadData.type === 'admin_announcement';
+  const isMeeting = payloadData.type === 'meeting';
   const isCall = payloadData.type === 'incoming_call' || payloadData.type === 'call_request' || payloadData.type === 'call_incoming';
+  const isUrgentAlert = isCall || isMeeting;
 
   if (data.tag) {
     notifTag = data.tag;
   } else if (isAnnouncement) {
     notifTag = 'digicom-announcement-' + (payloadData.announcementId || Date.now());
+  } else if (isMeeting && (payloadData.salonId || data.salonId)) {
+    notifTag = 'meeting-' + (payloadData.salonId || data.salonId);
   } else if (payloadData.salonId || data.salonId) {
     notifTag = 'salon-' + (payloadData.salonId || data.salonId);
   } else if (payloadData.contactId || payloadData.senderId || data.contactId) {
@@ -606,7 +610,7 @@ self.addEventListener('push', (event) => {
     let messageHistory = [finalBody];
     let messageCount = 1;
 
-    if (!isCall && !isAnnouncement && notifTag) {
+    if (!isUrgentAlert && !isAnnouncement && notifTag) {
       try {
         const existingNotifs = await self.registration.getNotifications({ tag: notifTag });
         const stackMem = self.notifStackState.get(notifTag);
@@ -663,7 +667,7 @@ self.addEventListener('push', (event) => {
       icon: iconUrl,
       badge: badgeUrl,
       ...(imageUrl ? { image: imageUrl } : {}),
-      vibrate: isAnnouncement ? [300, 150, 300] : [200, 100, 200],
+      vibrate: isUrgentAlert ? [400, 200, 400, 200, 400] : (isAnnouncement ? [300, 150, 300] : [200, 100, 200]),
       data: {
         url: payloadData.url || data.url || '/',
         salonId: payloadData.salonId || data.salonId || null,
@@ -676,15 +680,17 @@ self.addEventListener('push', (event) => {
       },
       tag: notifTag,
       renotify: true,
-      requireInteraction: isCall ? true : false,
+      requireInteraction: isUrgentAlert ? true : false,
       silent: false,
       timestamp: now,
       actions: isAnnouncement
         ? [{ action: 'open', title: "Voir l'annonce" }]
-        : [
-            { action: 'reply', title: 'Répondre' },
-            { action: 'mark_read', title: 'Marquer lu' }
-          ]
+        : (isMeeting
+          ? [{ action: 'join_meeting', title: 'Rejoindre la réunion' }]
+          : [
+              { action: 'reply', title: 'Répondre' },
+              { action: 'mark_read', title: 'Marquer lu' }
+            ])
     };
 
     // App Badging API for PWA app icon on mobile / desktop
