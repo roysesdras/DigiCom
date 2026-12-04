@@ -339,7 +339,7 @@ app.use((req, res, next) => {
   // 7. Content Security Policy (Hardened against script injection and exfiltration)
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https://meet.digiroys.app; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.app https://chat.digiroys.app wss://meet.digiroys.app https://meet.digiroys.app https://cloudflareinsights.com stun: turn: turns: chat.digiroys.app:* meet.digiroys.app:* 2.24.61.10:* 72.61.166.122:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.app; object-src 'none';"
+    "default-src 'self' https://meet.digiroys.app; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; script-src-elem 'self' 'unsafe-inline' 'unsafe-eval' https://meet.digiroys.app https://static.cloudflareinsights.com blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' wss://chat.digiroys.app https://chat.digiroys.app wss://meet.digiroys.app https://meet.digiroys.app https://cloudflareinsights.com stun: turn: turns: chat.digiroys.app:* meet.digiroys.app:* 162.35.55.134:* *.google.com:* blob:; frame-src 'self' https://meet.digiroys.app; object-src 'none';"
   );
   next();
 });
@@ -6021,12 +6021,13 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
     }
   }
   if (typeof parsedContent === 'object' && parsedContent !== null) {
+    const cap = typeof parsedContent.caption === 'string' ? parsedContent.caption.trim() : '';
     if (parsedContent.text) pushBody = parsedContent.text;
     else if (parsedContent.type === 'sticker') pushBody = parsedContent.name ? `Sticker · ${parsedContent.name}` : 'Sticker';
-    else if (parsedContent.type === 'image') pushBody = 'Photo';
-    else if (parsedContent.type === 'video') pushBody = 'Vidéo';
-    else if (parsedContent.type === 'audio') pushBody = 'Message vocal';
-    else if (parsedContent.type === 'file') pushBody = parsedContent.fileName ? `Fichier: ${parsedContent.fileName}` : 'Fichier';
+    else if (parsedContent.type === 'image') pushBody = cap ? `Photo · ${cap}` : 'Photo';
+    else if (parsedContent.type === 'video') pushBody = cap ? `Vidéo · ${cap}` : 'Vidéo';
+    else if (parsedContent.type === 'audio') pushBody = cap ? `Audio · ${cap}` : 'Message vocal';
+    else if (parsedContent.type === 'file') pushBody = cap ? `Fichier · ${cap}` : (parsedContent.fileName ? `Fichier: ${parsedContent.fileName}` : 'Fichier');
   } else if (typeof contentToSave === 'string') {
     pushBody = contentToSave;
   }
@@ -6051,7 +6052,7 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
 }
 
 async function processAndDeliverSalonMessage(senderId, senderName, data) {
-  const salonId = data.salonId;
+  const salonId = data.salonId || data.receiverId || data.receiver_id;
   if (!salonId) return { error: 'salonId manquant', status: 400 };
 
   const msgId = data.id || 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
@@ -6151,12 +6152,13 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
     }
   }
   if (typeof parsedContent === 'object' && parsedContent !== null) {
+    const cap = typeof parsedContent.caption === 'string' ? parsedContent.caption.trim() : '';
     if (parsedContent.text) pushBody = parsedContent.text;
     else if (parsedContent.type === 'sticker') pushBody = parsedContent.name ? `Sticker · ${parsedContent.name}` : 'Sticker';
-    else if (parsedContent.type === 'audio') pushBody = 'Note vocale';
-    else if (parsedContent.type === 'image') pushBody = 'Photo';
-    else if (parsedContent.type === 'video') pushBody = 'Vidéo';
-    else if (parsedContent.type === 'file') pushBody = `Fichier: ${parsedContent.fileName || 'Document'}`;
+    else if (parsedContent.type === 'audio') pushBody = cap ? `Audio · ${cap}` : 'Note vocale';
+    else if (parsedContent.type === 'image') pushBody = cap ? `Photo · ${cap}` : 'Photo';
+    else if (parsedContent.type === 'video') pushBody = cap ? `Vidéo · ${cap}` : 'Vidéo';
+    else if (parsedContent.type === 'file') pushBody = cap ? `Fichier · ${cap}` : `Fichier: ${parsedContent.fileName || 'Document'}`;
   } else if (typeof data.content === 'string') {
     pushBody = data.content;
   }

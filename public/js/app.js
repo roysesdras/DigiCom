@@ -35,7 +35,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1560';
+const DIGICOM_ASSET_VERSION = '1564';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
@@ -547,6 +547,14 @@ window.handleNativeAndroidBack = function () {
 
   // 3. Image / Video Lightbox
   const lightbox = document.getElementById('image-lightbox');
+  // 2.9 Media Preview & Caption Composer Overlay
+  const mediaCaptionModal = document.getElementById('media-caption-modal');
+  if (mediaCaptionModal && mediaCaptionModal.style.display !== 'none') {
+    if (typeof window.closeMediaCaptionComposer === 'function') window.closeMediaCaptionComposer(true);
+    else mediaCaptionModal.style.display = 'none';
+    return true;
+  }
+
   if (lightbox && lightbox.style.display !== 'none') {
     if (typeof window.closeLightbox === 'function') window.closeLightbox();
     else lightbox.style.display = 'none';
@@ -1967,15 +1975,15 @@ function initSocket() {
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
 
-      let textSnippet = typeof msg.content === 'object' ? (msg.content.text || 'Nouveau fichier') : msg.content;
-      if (typeof textSnippet === 'string' && (textSnippet.startsWith('{') || textSnippet.startsWith('&quot;{'))) {
-        try {
-          const inner = JSON.parse(textSnippet.replace(/&quot;/g, '"'));
-          textSnippet = inner.text || 'Nouveau message';
-        } catch (e) { }
-      }
+      let textSnippet = typeof getCleanMessageDisplayText === 'function'
+        ? getCleanMessageDisplayText(msg.content)
+        : (typeof msg.content === 'object' ? (msg.content.text || msg.content.caption || 'Nouveau fichier') : msg.content);
+      if (!textSnippet) textSnippet = 'Nouveau message';
 
-      // If page is visible (user is in Digicom but in Salons/Support tab), show in-app toast
+      const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
+      const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+
+      // If page is visible (user is in Digicom but on another conversation/tab), show in-app toast
       if (!document.hidden) {
         showInAppToast({
           title: msg.senderName || 'Discussion',
@@ -1983,7 +1991,21 @@ function initSocket() {
           type: 'private',
           senderId: otherPartyId
         });
+      }
+
+      // Always play notification sound when visible OR in Electron desktop app (even minimized to tray)
+      if (!document.hidden || isElectronApp) {
         playNotificationSound();
+      }
+
+      // Native OS notification: always in Electron when window is hidden/unfocused, or Web fallback when WebPush is not active
+      const hasWebPushSub = Boolean(state.pushClient && state.pushClient.isSubscribed);
+      if ((isElectronApp && isWindowAway) || (!isElectronApp && isWindowAway && !hasWebPushSub)) {
+        showLocalNotification(msg.senderName || 'DigiCom', textSnippet, {
+          channel: 'direct',
+          contactId: String(otherPartyId),
+          messageId: msg.id
+        });
       }
 
       // If this contact was previously selected, append silently to feed without marking as read
@@ -2271,6 +2293,15 @@ function initSocket() {
         type: 'support',
         senderId: targetId
       });
+
+      const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
+      const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+      if (isElectronApp && isWindowAway) {
+        showLocalNotification(`SOS Support • ${msg.senderName || 'Formateur'}`, textSnippet, {
+          channel: 'support',
+          contactId: String(targetId)
+        });
+      }
     }
 
     if (state.user.role === 'admin') {
@@ -2481,6 +2512,9 @@ function initSocket() {
         dismissPushNotificationForChat({ salonId });
       }
       appendMessageToFeed(msg, false, true);
+      if (!isOwnSalonMsg) {
+        playNotificationSound();
+      }
       scrollToBottom(false);
       requestAnimationFrame(() => scrollToBottom(false));
       setTimeout(() => scrollToBottom(true), 80);
@@ -2497,14 +2531,16 @@ function initSocket() {
         updateAllTabsBadges();
 
         let isMeetingMsg = false;
-        let snippet = typeof msg.content === 'object' ? (msg.content.text || 'Nouveau fichier') : msg.content;
+        let snippet = typeof getCleanMessageDisplayText === 'function'
+          ? getCleanMessageDisplayText(msg.content)
+          : (typeof msg.content === 'object' ? (msg.content.text || msg.content.caption || 'Nouveau fichier') : msg.content);
         try {
-          if (typeof snippet === 'string' && (snippet.startsWith('{') || snippet.startsWith('&quot;{'))) {
-            const inner = JSON.parse(snippet.replace(/&quot;/g, '"'));
-            if (inner.type === 'meeting') isMeetingMsg = true;
-            snippet = inner.text || 'Nouveau message';
+          const rawCheck = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content || {});
+          if (rawCheck.includes('"type":"meeting"') || rawCheck.includes('"type":"scheduled_meeting"')) {
+            isMeetingMsg = true;
           }
         } catch (e) { }
+        if (!snippet) snippet = 'Nouveau message';
 
         if (typeof snippet === 'string' && snippet.includes('[Réunion]')) {
           isMeetingMsg = true;
@@ -2518,13 +2554,29 @@ function initSocket() {
           return;
         }
 
+        const notifTitle = `${salonName} • ${msg.senderName || msg.sender_name || 'Membre'}`;
+        const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
+        const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+
         if (!document.hidden) {
           showInAppToast({
-            title: `${salonName} • ${msg.senderName || msg.sender_name || 'Membre'}`,
+            title: notifTitle,
             body: snippet,
             type: 'private'
           });
+        }
+
+        if (!document.hidden || isElectronApp) {
           playNotificationSound();
+        }
+
+        const hasWebPushSub = Boolean(state.pushClient && state.pushClient.isSubscribed);
+        if ((isElectronApp && isWindowAway) || (!isElectronApp && isWindowAway && !hasWebPushSub)) {
+          showLocalNotification(notifTitle, snippet, {
+            channel: 'salon',
+            salonId: String(salonId),
+            messageId: msg.id
+          });
         }
       }
     }
@@ -3116,37 +3168,79 @@ function initSocket() {
   });
 }
 
-function playNotificationSound() {
-  // WebAudio synthesis of pleasant WhatsApp/Telegram style two-tone notification chime
+let _digiNotifAudioCtx = null;
+let _lastNotifSoundTs = 0;
+
+function _ensureNotifAudioCtx() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!_digiNotifAudioCtx || _digiNotifAudioCtx.state === 'closed') {
+    _digiNotifAudioCtx = new AudioCtx();
+  }
+  return _digiNotifAudioCtx;
+}
+
+function _unlockNotifAudio() {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (AudioCtx) {
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
+    const ctx = _ensureNotifAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => { });
+    }
+  } catch (e) { }
+}
 
-      // Note 1: 587.33 Hz (D5)
-      const osc1 = ctx.createOscillator();
-      const gain1 = ctx.createGain();
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(587.33, now);
-      gain1.gain.setValueAtTime(0.20, now);
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc1.connect(gain1);
-      gain1.connect(ctx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.12);
+if (typeof window !== 'undefined') {
+  ['pointerdown', 'keydown', 'click'].forEach((evName) => {
+    window.addEventListener(evName, _unlockNotifAudio, { passive: true, capture: true });
+  });
+}
 
-      // Note 2: 880.00 Hz (A5)
-      const osc2 = ctx.createOscillator();
-      const gain2 = ctx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(880.00, now + 0.08);
-      gain2.gain.setValueAtTime(0.25, now + 0.08);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-      osc2.connect(gain2);
-      gain2.connect(ctx.destination);
-      osc2.start(now + 0.08);
-      osc2.stop(now + 0.28);
+function _scheduleTwoToneChime(ctx) {
+  try {
+    const now = ctx.currentTime + 0.01;
+
+    // Note 1: 587.33 Hz (D5)
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(587.33, now);
+    gain1.gain.setValueAtTime(0.0001, now);
+    gain1.gain.linearRampToValueAtTime(0.22, now + 0.01);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.15);
+
+    // Note 2: 880.00 Hz (A5)
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(880.00, now + 0.09);
+    gain2.gain.setValueAtTime(0.0001, now + 0.09);
+    gain2.gain.linearRampToValueAtTime(0.26, now + 0.10);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(now + 0.09);
+    osc2.stop(now + 0.31);
+  } catch (e) { }
+}
+
+function playNotificationSound() {
+  const nowTs = Date.now();
+  if (nowTs - _lastNotifSoundTs < 180) return;
+  _lastNotifSoundTs = nowTs;
+
+  // WebAudio synthesis using a single reusable AudioContext (never hits Chromium's 6-context ceiling)
+  try {
+    const ctx = _ensureNotifAudioCtx();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(() => _scheduleTwoToneChime(ctx)).catch(() => { });
+      } else {
+        _scheduleTwoToneChime(ctx);
+      }
     }
   } catch (e) { }
 
@@ -3158,25 +3252,62 @@ function playNotificationSound() {
   } catch (e) { }
 }
 
-function showLocalNotification(title, body) {
+function showLocalNotification(title, body, meta = null) {
+  const cleanTitle = String(title || 'DigiCom');
+  const cleanBody = String(body || 'Nouveau message');
   if (window.digicomDesktop && window.digicomDesktop.isElectron && typeof window.digicomDesktop.notify === 'function') {
-    window.digicomDesktop.notify(title, body);
+    window.digicomDesktop.notify(cleanTitle, cleanBody, meta || undefined);
     return;
   }
-  if (Notification.permission === 'granted') {
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.ready.then(reg => {
-        reg.showNotification(title, {
-          body: body,
+        reg.showNotification(cleanTitle, {
+          body: cleanBody,
           icon: '/img/logos_notif.png',
           badge: '/img/badge-72.png',
-          vibrate: [200, 100, 200]
+          vibrate: [200, 100, 200],
+          data: meta || {}
         });
-      });
+      }).catch(() => { });
     } else {
-      new Notification(title, { body, icon: '/img/logos_notif.png' });
+      try {
+        const n = new Notification(cleanTitle, { body: cleanBody, icon: '/img/logos_notif.png' });
+        n.onclick = () => {
+          try { window.focus(); } catch (e) { }
+          if (meta && typeof window.handleDesktopNotificationNavigation === 'function') {
+            window.handleDesktopNotificationNavigation(meta);
+          }
+        };
+      } catch (e) { }
     }
   }
+}
+
+window.handleDesktopNotificationNavigation = function (meta) {
+  if (!meta) return;
+  try {
+    if (meta.channel === 'salon' && meta.salonId && Array.isArray(state.salons)) {
+      const targetSalon = state.salons.find(s => String(s.id) === String(meta.salonId));
+      if (targetSalon && typeof selectSalon === 'function') {
+        selectSalon(targetSalon);
+        return;
+      }
+    }
+    if (meta.channel === 'direct' && meta.contactId && Array.isArray(state.contacts)) {
+      const targetContact = state.contacts.find(c => String(c.id) === String(meta.contactId));
+      if (targetContact && typeof selectContact === 'function') {
+        selectContact(targetContact);
+        return;
+      }
+    }
+  } catch (e) { }
+};
+
+if (window.digicomDesktop && typeof window.digicomDesktop.onNotificationClick === 'function') {
+  window.digicomDesktop.onNotificationClick((meta) => {
+    window.handleDesktopNotificationNavigation(meta);
+  });
 }
 
 function getCookie(name) {
@@ -4087,10 +4218,25 @@ function setupEventListeners() {
             isRowMe
           );
           return;
-        } else if (!e.target.closest('#chat-selection-header') && !e.target.closest('#floating-reaction-bar')) {
+        } else if (
+          !e.target.closest('#chat-selection-header') &&
+          !e.target.closest('#selection-reaction-bar') &&
+          !e.target.closest('#floating-reaction-bar') &&
+          !e.target.closest('#desktop-reaction-popover')
+        ) {
           window.exitMessageSelection();
           return;
         }
+      }
+
+      const reactBtn = e.target.closest('.msg-btn-react');
+      if (reactBtn) {
+        e.stopPropagation();
+        const row = reactBtn.closest('.message-row');
+        if (row && typeof window.openDesktopReactionPopover === 'function') {
+          window.openDesktopReactionPopover(row.dataset.msgId || row.id, reactBtn);
+        }
+        return;
       }
 
       const replyBtn = e.target.closest('.msg-btn-reply');
@@ -4170,37 +4316,7 @@ function setupEventListeners() {
     let hasGestureVibrated = false;
     let gestureLongPressTimer = null;
     let gestureIndicatorEl = null;
-    let gestureStartTime = 0;
-    let gestureLastX = 0;
-    let gestureLastY = 0;
-    let gestureStartTarget = null;
-    let lastBubbleTapMsgId = null;
-    let lastBubbleTapTime = 0;
-    let lastBubbleTapX = 0;
-    let lastBubbleTapY = 0;
-    let lastDoubleReactTimestamp = 0;
-
-    const isInteractiveBubbleChild = (el) => {
-      if (!el || typeof el.closest !== 'function') return true;
-      return Boolean(
-        el.closest('a') ||
-        el.closest('button') ||
-        el.closest('input') ||
-        el.closest('textarea') ||
-        el.closest('audio') ||
-        el.closest('video:not(.chat-video-player)') ||
-        el.closest('.msg-reaction-badge') ||
-        el.closest('.voice-progress-container') ||
-        el.closest('.voice-play-btn') ||
-        el.closest('.voice-speed-badge') ||
-        el.closest('.msg-actions') ||
-        el.closest('.media-download-overlay') ||
-        el.closest('.btn-join-salon-meeting-card') ||
-        el.closest('.btn-contract-btn') ||
-        el.closest('.btn-task-card-action') ||
-        el.closest('.poll-option-btn')
-      );
-    };
+    let lastTouchGestureTs = 0;
 
     const onGlobalGestureStart = (target, clientX, clientY) => {
       if (!target) return;
@@ -4221,28 +4337,12 @@ function setupEventListeners() {
       const row = target.closest('.message-row');
       if (!row) return;
 
-      const rowMsgId = row.dataset.msgId || row.id || '';
-      if (target.closest('.chat-image-card, .chat-video-card, .chat-file-card')) {
-        window._lastChatMediaRowTap = { msgId: rowMsgId, ts: Date.now() };
-      }
-      if (
-        window._pendingChatMediaTap &&
-        window._pendingChatMediaTap.msgId === rowMsgId &&
-        (Date.now() - window._pendingChatMediaTap.ts) < 360
-      ) {
-        window.cancelPendingChatMediaTap(550);
-      }
-
       const bubble = row.querySelector('.msg-bubble') || row;
 
       activeGestureRow = row;
       activeGestureBubble = bubble;
       gestureStartX = clientX;
       gestureStartY = clientY;
-      gestureLastX = clientX;
-      gestureLastY = clientY;
-      gestureStartTime = Date.now();
-      gestureStartTarget = target;
       isGestureSwiping = false;
       gestureDirLocked = null;
       hasGestureVibrated = false;
@@ -4265,7 +4365,6 @@ function setupEventListeners() {
       gestureLongPressTimer = setTimeout(() => {
         if (activeGestureRow && !isGestureSwiping) {
           window.preventSyntheticClickUntil = Date.now() + 800;
-          if (typeof window.cancelPendingChatMediaTap === 'function') window.cancelPendingChatMediaTap(800);
           if (navigator.vibrate) {
             try { navigator.vibrate(25); } catch (err) { }
           }
@@ -4289,8 +4388,6 @@ function setupEventListeners() {
 
     const onGlobalGestureMove = (clientX, clientY, e) => {
       if (!activeGestureRow || !activeGestureBubble) return;
-      gestureLastX = clientX;
-      gestureLastY = clientY;
       const deltaX = clientX - gestureStartX;
       const deltaY = clientY - gestureStartY;
       const absX = Math.abs(deltaX);
@@ -4407,71 +4504,15 @@ function setupEventListeners() {
             currentIndicator.remove();
           }
         }, 300);
-      } else {
-        // Option A: Discreet Double-Tap reaction on message bubble (mobile touch)
-        const now = Date.now();
-        const tapDuration = now - gestureStartTime;
-        const moveDist = Math.hypot(gestureLastX - gestureStartX, gestureLastY - gestureStartY);
-        const inSelectionMode = Boolean(window.selectedMessagesMap && window.selectedMessagesMap.size > 0);
-        const tappedBubble = gestureStartTarget && typeof gestureStartTarget.closest === 'function'
-          ? gestureStartTarget.closest('.msg-bubble')
-          : null;
-
-        if (!inSelectionMode && tappedBubble && !isInteractiveBubbleChild(gestureStartTarget) && tapDuration < 260 && moveDist < 14 && msgId) {
-          const prevDist = Math.hypot(gestureStartX - lastBubbleTapX, gestureStartY - lastBubbleTapY);
-          if (lastBubbleTapMsgId === msgId && (now - lastBubbleTapTime) < 340 && prevDist < 36) {
-            lastBubbleTapMsgId = null;
-            lastBubbleTapTime = 0;
-            lastDoubleReactTimestamp = now;
-            if (typeof window.cancelPendingChatMediaTap === 'function') {
-              window.cancelPendingChatMediaTap(550);
-            }
-            if (typeof window.triggerQuickBubbleReaction === 'function') {
-              window.triggerQuickBubbleReaction(msgId);
-            }
-          } else {
-            lastBubbleTapMsgId = msgId;
-            lastBubbleTapTime = now;
-            lastBubbleTapX = gestureStartX;
-            lastBubbleTapY = gestureStartY;
-          }
-        }
       }
 
       activeGestureRow = null;
       activeGestureBubble = null;
-      gestureStartTarget = null;
       isGestureSwiping = false;
       gestureDirLocked = null;
       hasGestureVibrated = false;
       gestureIndicatorEl = null;
     };
-
-    // Option A: Discreet Double-Click reaction on message bubble (desktop mouse)
-    feed.addEventListener('dblclick', (e) => {
-      if (Date.now() - lastDoubleReactTimestamp < 500) return;
-      if (window.selectedMessagesMap && window.selectedMessagesMap.size > 0) return;
-      if (isInteractiveBubbleChild(e.target)) return;
-      const bubble = e.target.closest('.msg-bubble');
-      if (!bubble) return;
-      const row = bubble.closest('.message-row');
-      if (!row) return;
-      const msgId = row.dataset.msgId || row.id;
-      if (!msgId) return;
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        const sel = window.getSelection && window.getSelection();
-        if (sel && sel.removeAllRanges) sel.removeAllRanges();
-      } catch (err) { }
-      lastDoubleReactTimestamp = Date.now();
-      if (typeof window.cancelPendingChatMediaTap === 'function') {
-        window.cancelPendingChatMediaTap(550);
-      }
-      if (typeof window.triggerQuickBubbleReaction === 'function') {
-        window.triggerQuickBubbleReaction(msgId);
-      }
-    });
 
     feed.addEventListener('dragstart', (e) => {
       if (e.target.closest('.message-row')) {
@@ -4479,31 +4520,49 @@ function setupEventListeners() {
       }
     });
 
+    feed.addEventListener('scroll', () => {
+      if (typeof window.closeDesktopReactionPopover === 'function') {
+        window.closeDesktopReactionPopover();
+      }
+    }, { passive: true });
+
     feed.addEventListener('touchstart', (e) => {
+      lastTouchGestureTs = Date.now();
       if (e.touches && e.touches[0]) {
         onGlobalGestureStart(e.target, e.touches[0].clientX, e.touches[0].clientY);
       }
     }, { passive: true });
 
     feed.addEventListener('touchmove', (e) => {
+      lastTouchGestureTs = Date.now();
       if (e.touches && e.touches[0]) {
         onGlobalGestureMove(e.touches[0].clientX, e.touches[0].clientY, e);
       }
     }, { passive: false });
 
-    feed.addEventListener('touchend', onGlobalGestureEnd, { passive: true });
-    feed.addEventListener('touchcancel', onGlobalGestureEnd, { passive: true });
+    feed.addEventListener('touchend', () => {
+      lastTouchGestureTs = Date.now();
+      onGlobalGestureEnd();
+    }, { passive: true });
+
+    feed.addEventListener('touchcancel', () => {
+      lastTouchGestureTs = Date.now();
+      onGlobalGestureEnd();
+    }, { passive: true });
 
     feed.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
+      if (Date.now() - lastTouchGestureTs < 650) return;
       onGlobalGestureStart(e.target, e.clientX, e.clientY);
     });
 
     window.addEventListener('mousemove', (e) => {
+      if (Date.now() - lastTouchGestureTs < 650) return;
       onGlobalGestureMove(e.clientX, e.clientY, e);
     });
 
     window.addEventListener('mouseup', () => {
+      if (Date.now() - lastTouchGestureTs < 650) return;
       onGlobalGestureEnd();
     });
   }
@@ -5309,107 +5368,341 @@ function setupEventListeners() {
   let pendingNativeAttachTarget = null;
   const nativeAttachmentJobs = new Map();
 
-  function captureActiveAttachTarget() {
-    if (!state.activeContact && !state.activeSalon) {
-      if (typeof showToast === 'function') showToast('Veuillez sélectionner une discussion pour envoyer un fichier.', 'info');
-      return false;
-    }
-    const isSalon = Boolean(state.activeSalon);
-    pendingNativeAttachTarget = {
-      isSalon,
-      targetId: isSalon ? state.activeSalon.id : state.activeContact.id,
-      replyData: state.replyingTo ? { ...state.replyingTo } : null
-    };
-    return true;
+  // --- WhatsApp-style Media Preview & Caption Composer (Unified Web + Android APK) ---
+  let mediaCaptionItems = [];
+  let mediaCaptionActiveIdx = 0;
+  let mediaCaptionBorrowedDraft = false;
+
+  const mediaCaptionModal = document.getElementById('media-caption-modal');
+  const mediaCaptionStage = document.getElementById('media-caption-stage');
+  const mediaCaptionThumbs = document.getElementById('media-caption-thumbs');
+  const mediaCaptionInput = document.getElementById('media-caption-input');
+  const mediaCaptionRecipient = document.getElementById('media-caption-recipient');
+  const mediaCaptionUploadStatus = document.getElementById('media-caption-upload-status');
+  const btnCloseMediaCaption = document.getElementById('btn-close-media-caption');
+  const btnSendMediaCaption = document.getElementById('btn-send-media-caption');
+  const btnMediaCaptionAddMore = document.getElementById('btn-media-caption-add-more');
+  const mediaCaptionSendCount = document.getElementById('media-caption-send-count');
+
+  function getActiveChatDisplayName() {
+    if (state.activeSalon) return state.activeSalon.name || 'Salon';
+    if (state.activeContact) return state.activeContact.displayName || state.activeContact.username || 'Contact';
+    return 'Aperçu avant envoi';
   }
 
-  window.onNativeAttachmentStarted = function (jobId, fileType, fileName, fileSize, mimeType, thumbDataUrl) {
-    if (!state.user) return;
-    const ctx = pendingNativeAttachTarget || (
-      (state.activeSalon || state.activeContact)
-        ? {
-          isSalon: Boolean(state.activeSalon),
-          targetId: state.activeSalon ? state.activeSalon.id : state.activeContact.id,
-          replyData: state.replyingTo ? { ...state.replyingTo } : null
-        }
-        : null
-    );
-    if (!ctx || !ctx.targetId) return;
+  function resizeMediaCaptionInput() {
+    if (!mediaCaptionInput) return;
+    mediaCaptionInput.style.height = 'auto';
+    mediaCaptionInput.style.height = Math.min(mediaCaptionInput.scrollHeight, 120) + 'px';
+  }
 
-    let replyData = ctx.replyData || null;
-    if (replyData) {
-      ctx.replyData = null; // Attach reply quote only to the first item when multi-selecting photos
-      if (state.replyingTo) cancelReply();
+  function updateMediaCaptionStatusUI() {
+    if (!mediaCaptionUploadStatus) return;
+    const item = mediaCaptionItems[mediaCaptionActiveIdx];
+    if (!item || item.source !== 'native') {
+      mediaCaptionUploadStatus.style.display = 'none';
+      mediaCaptionUploadStatus.textContent = '';
+      return;
+    }
+    const job = nativeAttachmentJobs.get(String(item.jobId));
+    if (!job) {
+      mediaCaptionUploadStatus.style.display = 'none';
+      return;
+    }
+    mediaCaptionUploadStatus.style.display = 'block';
+    if (job.failed) {
+      mediaCaptionUploadStatus.style.color = '#f87171';
+      mediaCaptionUploadStatus.textContent = job.errorMsg || 'Échec de préparation du fichier';
+    } else if (job.uploaded) {
+      mediaCaptionUploadStatus.style.color = '#34d399';
+      mediaCaptionUploadStatus.textContent = 'Prêt à envoyer ✓';
+    } else {
+      mediaCaptionUploadStatus.style.color = '#94a3b8';
+      mediaCaptionUploadStatus.textContent = `Préparation… ${Math.max(0, Math.min(100, Number(job.uploadPct) || 0))}%`;
+    }
+  }
+
+  function renderMediaCaptionComposerUI() {
+    if (!mediaCaptionModal || !mediaCaptionStage) return;
+    if (mediaCaptionItems.length === 0) {
+      window.closeMediaCaptionComposer(false);
+      return;
+    }
+    if (mediaCaptionActiveIdx >= mediaCaptionItems.length) {
+      mediaCaptionActiveIdx = mediaCaptionItems.length - 1;
+    }
+    if (mediaCaptionActiveIdx < 0) mediaCaptionActiveIdx = 0;
+
+    const item = mediaCaptionItems[mediaCaptionActiveIdx];
+    if (mediaCaptionRecipient) {
+      mediaCaptionRecipient.textContent = `Envoyer à ${getActiveChatDisplayName()}`;
     }
 
-    const tempMsgId = 'temp_' + String(jobId);
-    const ts = new Date().toISOString();
-    const optimisticContent = {
-      type: fileType || 'file',
-      url: thumbDataUrl || '',
-      fileName: fileName || 'Fichier',
-      fileSize: Number(fileSize) || 0,
-      mimeType: mimeType || 'application/octet-stream',
-      isOptimistic: true
-    };
-    if (replyData) optimisticContent.replyTo = replyData;
+    // Show "+ Add more" only for web files
+    if (btnMediaCaptionAddMore) {
+      btnMediaCaptionAddMore.style.display = (item.source === 'web') ? 'inline-flex' : 'none';
+    }
 
-    nativeAttachmentJobs.set(String(jobId), {
-      tempMsgId,
-      fileType: fileType || 'file',
-      fileName: fileName || 'Fichier',
-      fileSize: Number(fileSize) || 0,
-      mimeType: mimeType || 'application/octet-stream',
-      isSalon: ctx.isSalon,
-      targetId: ctx.targetId,
-      replyData,
-      timestamp: ts
+    // Send count badge when multiple items
+    if (mediaCaptionSendCount) {
+      if (mediaCaptionItems.length > 1) {
+        mediaCaptionSendCount.textContent = String(mediaCaptionItems.length);
+        mediaCaptionSendCount.style.display = 'inline-flex';
+      } else {
+        mediaCaptionSendCount.style.display = 'none';
+      }
+    }
+
+    // Render active item preview stage
+    mediaCaptionStage.innerHTML = '';
+    const safeName = escapeHtml(item.fileName || 'Fichier');
+    const sizeText = item.fileSize ? formatBytes(item.fileSize) : '';
+
+    if (item.fileType === 'image' && item.previewUrl) {
+      mediaCaptionStage.innerHTML = `<img class="media-caption-preview-img" src="${escapeHtml(item.previewUrl)}" alt="${safeName}">`;
+    } else if (item.fileType === 'video') {
+      if (item.source === 'web' && item.previewUrl) {
+        mediaCaptionStage.innerHTML = `<video class="media-caption-preview-video" src="${escapeHtml(item.previewUrl)}" controls playsinline webkit-playsinline muted></video>`;
+      } else if (item.previewUrl && item.previewUrl.startsWith('data:image/')) {
+        mediaCaptionStage.innerHTML = `
+          <div style="position:relative;display:flex;align-items:center;justify-content:center;max-width:100%;max-height:100%;">
+            <img class="media-caption-preview-img" src="${escapeHtml(item.previewUrl)}" alt="${safeName}">
+            <div class="native-video-play-overlay" style="pointer-events:none;">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>
+            </div>
+          </div>`;
+      } else {
+        mediaCaptionStage.innerHTML = `
+          <div class="media-caption-preview-doc">
+            <div class="media-caption-doc-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+            </div>
+            <div class="media-caption-doc-name">${safeName}</div>
+            <div class="media-caption-doc-meta">Vidéo${sizeText ? ' • ' + escapeHtml(sizeText) : ''}</div>
+          </div>`;
+      }
+    } else if (item.fileType === 'audio') {
+      mediaCaptionStage.innerHTML = `
+        <div class="media-caption-preview-doc">
+          <div class="media-caption-doc-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+          </div>
+          <div class="media-caption-doc-name">${safeName}</div>
+          <div class="media-caption-doc-meta">Audio${sizeText ? ' • ' + escapeHtml(sizeText) : ''}</div>
+          ${item.previewUrl ? `<audio class="media-caption-preview-audio" src="${escapeHtml(item.previewUrl)}" controls playsinline></audio>` : ''}
+        </div>`;
+    } else {
+      mediaCaptionStage.innerHTML = `
+        <div class="media-caption-preview-doc">
+          <div class="media-caption-doc-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+          </div>
+          <div class="media-caption-doc-name">${safeName}</div>
+          <div class="media-caption-doc-meta">Document${sizeText ? ' • ' + escapeHtml(sizeText) : ''}</div>
+        </div>`;
+    }
+
+    // Render thumbnail strip when 2+ items
+    if (mediaCaptionThumbs) {
+      if (mediaCaptionItems.length > 1) {
+        mediaCaptionThumbs.style.display = 'flex';
+        mediaCaptionThumbs.innerHTML = '';
+        mediaCaptionItems.forEach((it, idx) => {
+          const thumb = document.createElement('div');
+          thumb.className = 'media-caption-thumb-item' + (idx === mediaCaptionActiveIdx ? ' active' : '');
+          if ((it.fileType === 'image' || (it.fileType === 'video' && it.previewUrl && it.previewUrl.startsWith('data:image/'))) && it.previewUrl) {
+            thumb.innerHTML = `<img src="${escapeHtml(it.previewUrl)}" alt="">`;
+          } else {
+            thumb.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+          }
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'media-caption-thumb-remove';
+          rmBtn.textContent = '×';
+          rmBtn.title = 'Retirer ce fichier';
+          rmBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (it.source === 'web' && it.previewUrl && it.previewUrl.startsWith('blob:')) {
+              try { URL.revokeObjectURL(it.previewUrl); } catch (_) { }
+            } else if (it.source === 'native') {
+              const job = nativeAttachmentJobs.get(String(it.jobId));
+              if (job) {
+                job.cancelled = true;
+                nativeAttachmentJobs.delete(String(it.jobId));
+              }
+            }
+            mediaCaptionItems.splice(idx, 1);
+            if (mediaCaptionActiveIdx >= mediaCaptionItems.length) {
+              mediaCaptionActiveIdx = Math.max(0, mediaCaptionItems.length - 1);
+            }
+            renderMediaCaptionComposerUI();
+          });
+          thumb.appendChild(rmBtn);
+          thumb.addEventListener('click', () => {
+            if (mediaCaptionInput && mediaCaptionItems[mediaCaptionActiveIdx]) {
+              mediaCaptionItems[mediaCaptionActiveIdx].caption = mediaCaptionInput.value;
+            }
+            mediaCaptionActiveIdx = idx;
+            renderMediaCaptionComposerUI();
+          });
+          mediaCaptionThumbs.appendChild(thumb);
+        });
+      } else {
+        mediaCaptionThumbs.style.display = 'none';
+        mediaCaptionThumbs.innerHTML = '';
+      }
+    }
+
+    if (mediaCaptionInput) {
+      mediaCaptionInput.value = item.caption || '';
+      resizeMediaCaptionInput();
+    }
+
+    updateMediaCaptionStatusUI();
+  }
+
+  function openMediaCaptionComposerWithFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return;
+
+    if (!state.activeContact && !state.activeSalon) {
+      if (typeof showToast === 'function') showToast('Veuillez sélectionner une discussion pour envoyer un fichier.', 'info');
+      return;
+    }
+
+    const wasClosed = !mediaCaptionModal || mediaCaptionModal.style.display === 'none';
+    if (wasClosed) {
+      mediaCaptionItems = [];
+      mediaCaptionActiveIdx = 0;
+      mediaCaptionBorrowedDraft = false;
+    } else if (mediaCaptionInput && mediaCaptionItems[mediaCaptionActiveIdx]) {
+      mediaCaptionItems[mediaCaptionActiveIdx].caption = mediaCaptionInput.value;
+    }
+
+    const mainInput = document.getElementById('message-input');
+    let initialDraft = '';
+    if (wasClosed && mainInput && mainInput.value && mainInput.value.trim()) {
+      initialDraft = mainInput.value.trim();
+      mediaCaptionBorrowedDraft = true;
+    }
+
+    files.forEach((file, idx) => {
+      let fileType = 'file';
+      let previewUrl = '';
+      if (file.type && file.type.startsWith('image/')) {
+        fileType = 'image';
+        try { previewUrl = URL.createObjectURL(file); } catch (_) { }
+      } else if (file.type && file.type.startsWith('video/')) {
+        fileType = 'video';
+        try { previewUrl = URL.createObjectURL(file); } catch (_) { }
+      } else if (file.type && file.type.startsWith('audio/')) {
+        fileType = 'audio';
+        try { previewUrl = URL.createObjectURL(file); } catch (_) { }
+      }
+      mediaCaptionItems.push({
+        id: 'web_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+        source: 'web',
+        file,
+        fileType,
+        fileName: file.name || 'Fichier',
+        fileSize: file.size || 0,
+        mimeType: file.type || 'application/octet-stream',
+        previewUrl,
+        caption: (wasClosed && idx === 0 && initialDraft) ? initialDraft : ''
+      });
     });
 
-    const isSameVisibleChat = (ctx.isSalon && state.activeSalon && String(state.activeSalon.id) === String(ctx.targetId)) ||
-      (!ctx.isSalon && state.activeContact && String(state.activeContact.id) === String(ctx.targetId));
+    if (mediaCaptionModal) {
+      mediaCaptionModal.style.display = 'flex';
+      if (wasClosed && typeof pushAndroidBackState === 'function') {
+        pushAndroidBackState('media-caption');
+      }
+    }
+    renderMediaCaptionComposerUI();
+
+    // Auto-focus caption input on desktop (avoid jarring virtual keyboard jump on phones before seeing the image)
+    if (mediaCaptionInput && window.innerWidth > 768) {
+      setTimeout(() => {
+        try { mediaCaptionInput.focus(); } catch (_) { }
+      }, 60);
+    }
+  }
+  window.openMediaCaptionComposerWithFiles = openMediaCaptionComposerWithFiles;
+
+  window.closeMediaCaptionComposer = function (cancelPending = true) {
+    if (cancelPending) {
+      mediaCaptionItems.forEach((it) => {
+        if (it.source === 'web' && it.previewUrl && it.previewUrl.startsWith('blob:')) {
+          try { URL.revokeObjectURL(it.previewUrl); } catch (_) { }
+        } else if (it.source === 'native') {
+          const job = nativeAttachmentJobs.get(String(it.jobId));
+          if (job && job.stage === 'composing') {
+            job.cancelled = true;
+            nativeAttachmentJobs.delete(String(it.jobId));
+          }
+        }
+      });
+    }
+    mediaCaptionItems = [];
+    mediaCaptionActiveIdx = 0;
+    mediaCaptionBorrowedDraft = false;
+    if (mediaCaptionStage) mediaCaptionStage.innerHTML = '';
+    if (mediaCaptionThumbs) {
+      mediaCaptionThumbs.innerHTML = '';
+      mediaCaptionThumbs.style.display = 'none';
+    }
+    if (mediaCaptionInput) {
+      mediaCaptionInput.value = '';
+      mediaCaptionInput.style.height = 'auto';
+    }
+    if (mediaCaptionModal) mediaCaptionModal.style.display = 'none';
+  };
+
+  function appendOptimisticNativeBubble(job) {
+    if (!job || !state.user || job.optimisticAppended) return;
+    job.optimisticAppended = true;
+
+    let replyData = job.replyData || null;
+    const optimisticContent = {
+      type: job.fileType || 'file',
+      url: job.thumbDataUrl || '',
+      fileName: job.fileName || 'Fichier',
+      fileSize: Number(job.fileSize) || 0,
+      mimeType: job.mimeType || 'application/octet-stream',
+      isOptimistic: true
+    };
+    if (job.caption) optimisticContent.caption = job.caption;
+    if (replyData) optimisticContent.replyTo = replyData;
+
+    const isSameVisibleChat = (job.isSalon && state.activeSalon && String(state.activeSalon.id) === String(job.targetId)) ||
+      (!job.isSalon && state.activeContact && String(state.activeContact.id) === String(job.targetId));
 
     if (isSameVisibleChat) {
       appendMessageToFeed({
-        id: tempMsgId,
+        id: job.tempMsgId,
         senderId: state.user.id,
         sender_id: state.user.id,
         senderName: state.user.displayName || state.user.username,
         sender_name: state.user.displayName || state.user.username,
-        receiverId: ctx.targetId,
-        receiver_id: ctx.targetId,
-        channelType: ctx.isSalon ? 'salon' : 'direct',
-        channel_type: ctx.isSalon ? 'salon' : 'direct',
+        receiverId: job.targetId,
+        receiver_id: job.targetId,
+        channelType: job.isSalon ? 'salon' : 'direct',
+        channel_type: job.isSalon ? 'salon' : 'direct',
         content: optimisticContent,
         replyTo: replyData,
         status: 'uploading',
-        timestamp: ts
+        timestamp: job.timestamp
       }, false, true);
     }
-  };
+  }
 
-  window.onNativeAttachmentProgress = function (jobId, pct) {
+  async function finalizeNativeAttachmentJob(jobId) {
     const job = nativeAttachmentJobs.get(String(jobId));
-    if (!job) return;
-    const rowProgress = document.getElementById(job.tempMsgId) || document.querySelector(`[data-msg-id="${job.tempMsgId}"]`);
-    if (!rowProgress) return;
-    const sp = rowProgress.querySelector('.optimistic-upload-spinner');
-    if (sp) {
-      let pctBadge = sp.querySelector('.upload-pct-label');
-      if (!pctBadge) {
-        pctBadge = document.createElement('span');
-        pctBadge.className = 'upload-pct-label';
-        pctBadge.style.cssText = 'display:block;margin-top:4px;font-size:11px;font-weight:700;color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,0.85);';
-        sp.appendChild(pctBadge);
-      }
-      pctBadge.textContent = `${pct}%`;
-    }
-  };
-
-  window.onNativeAttachmentCompleted = async function (jobId, success, url, fileName, fileSize, mimeType, errorMsg) {
-    const job = nativeAttachmentJobs.get(String(jobId));
+    if (!job || !job.completedResult) return;
     nativeAttachmentJobs.delete(String(jobId));
-    const tempMsgId = job ? job.tempMsgId : ('temp_' + String(jobId));
+
+    const { success, url, fileName, fileSize, mimeType, errorMsg } = job.completedResult;
+    const tempMsgId = job.tempMsgId || ('temp_' + String(jobId));
     const rowEl = document.getElementById(tempMsgId) || document.querySelector(`[data-msg-id="${tempMsgId}"]`);
 
     if (!success || !url) {
@@ -5420,10 +5713,11 @@ function setupEventListeners() {
       return;
     }
 
-    if (!job || !state.user) return;
+    if (!state.user) return;
 
     const realMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
     const finalName = fileName || job.fileName;
+    const cleanCaption = (job.caption || '').trim();
     const finalContent = {
       type: job.fileType,
       url: url,
@@ -5431,6 +5725,7 @@ function setupEventListeners() {
       fileSize: Number(fileSize) || job.fileSize,
       mimeType: mimeType || job.mimeType
     };
+    if (cleanCaption) finalContent.caption = cleanCaption;
     if (job.replyData) finalContent.replyTo = job.replyData;
 
     const isConnected = Boolean(state.socket && state.socket.connected);
@@ -5442,12 +5737,13 @@ function setupEventListeners() {
       sender_name: state.user.displayName || state.user.username,
       receiverId: job.targetId,
       receiver_id: job.targetId,
+      ...(job.isSalon ? { salonId: job.targetId } : {}),
       channelType: job.isSalon ? 'salon' : 'direct',
       channel_type: job.isSalon ? 'salon' : 'direct',
       content: finalContent,
       replyTo: job.replyData,
       status: isConnected ? 'sent' : 'pending',
-      timestamp: job.timestamp
+      timestamp: new Date().toISOString()
     };
 
     if (rowEl) {
@@ -5497,6 +5793,12 @@ function setupEventListeners() {
           `;
         }
       }
+    } else {
+      const isSameVisibleChat = (job.isSalon && state.activeSalon && String(state.activeSalon.id) === String(job.targetId)) ||
+        (!job.isSalon && state.activeContact && String(state.activeContact.id) === String(job.targetId));
+      if (isSameVisibleChat) {
+        appendMessageToFeed(realMsgPayload, false, true);
+      }
     }
 
     if (window.digiStore) {
@@ -5517,6 +5819,10 @@ function setupEventListeners() {
         }).catch(() => { });
       }
     } else {
+      if (!state.salonMessages[job.targetId]) state.salonMessages[job.targetId] = [];
+      if (!state.salonMessages[job.targetId].some(m => m.id === realMsgId)) {
+        state.salonMessages[job.targetId].push(realMsgPayload);
+      }
       if (isConnected) {
         state.socket.emit('salon_message', realMsgPayload);
       } else {
@@ -5528,6 +5834,257 @@ function setupEventListeners() {
         }).catch(() => { });
       }
     }
+  }
+
+  async function sendMediaCaptionQueue() {
+    if (mediaCaptionItems.length === 0) return;
+
+    if (mediaCaptionInput && mediaCaptionItems[mediaCaptionActiveIdx]) {
+      mediaCaptionItems[mediaCaptionActiveIdx].caption = mediaCaptionInput.value;
+    }
+
+    const itemsToSend = mediaCaptionItems.slice();
+    const shouldClearMainDraft = mediaCaptionBorrowedDraft;
+
+    // Close modal without cancelling queued jobs
+    window.closeMediaCaptionComposer(false);
+
+    if (shouldClearMainDraft) {
+      const mainInput = document.getElementById('message-input');
+      if (mainInput) {
+        mainInput.value = '';
+        mainInput.style.height = 'auto';
+        mainInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (typeof saveActiveDraft === 'function') saveActiveDraft('');
+    }
+
+    for (const item of itemsToSend) {
+      const caption = (item.caption || '').trim();
+      if (item.source === 'web') {
+        if (item.previewUrl && item.previewUrl.startsWith('blob:')) {
+          try { URL.revokeObjectURL(item.previewUrl); } catch (_) { }
+        }
+        handleOptimisticFileUpload(item.file, caption);
+      } else if (item.source === 'native') {
+        const job = nativeAttachmentJobs.get(String(item.jobId));
+        if (!job) continue;
+        job.caption = caption;
+        job.stage = 'sending';
+        if (job.completedResult) {
+          await finalizeNativeAttachmentJob(item.jobId);
+        } else {
+          appendOptimisticNativeBubble(job);
+        }
+      }
+    }
+  }
+
+  if (btnCloseMediaCaption) {
+    btnCloseMediaCaption.addEventListener('click', () => {
+      window.closeMediaCaptionComposer(true);
+    });
+  }
+  if (btnSendMediaCaption) {
+    btnSendMediaCaption.addEventListener('click', () => {
+      sendMediaCaptionQueue();
+    });
+  }
+  if (btnMediaCaptionAddMore) {
+    btnMediaCaptionAddMore.addEventListener('click', () => {
+      const activeItem = mediaCaptionItems[mediaCaptionActiveIdx];
+      const targetInput = (activeItem && (activeItem.fileType === 'image' || activeItem.fileType === 'video'))
+        ? (fileInputMedia || fileInputDoc)
+        : (fileInputDoc || fileInputMedia);
+      if (targetInput) {
+        try { targetInput.value = ''; } catch (_) { }
+        targetInput.click();
+      }
+    });
+  }
+  if (mediaCaptionInput) {
+    mediaCaptionInput.addEventListener('input', () => {
+      if (mediaCaptionItems[mediaCaptionActiveIdx]) {
+        mediaCaptionItems[mediaCaptionActiveIdx].caption = mediaCaptionInput.value;
+      }
+      resizeMediaCaptionInput();
+    });
+    mediaCaptionInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        window.closeMediaCaptionComposer(true);
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 768) {
+        e.preventDefault();
+        sendMediaCaptionQueue();
+      }
+    });
+  }
+
+  // Desktop clipboard image/file paste directly into WhatsApp-style Caption Composer
+  document.addEventListener('paste', (e) => {
+    if (!state.user || (!state.activeContact && !state.activeSalon)) return;
+    if (mediaCaptionModal && mediaCaptionModal.style.display !== 'none') return;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.id && activeEl.id !== 'message-input' && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+      return;
+    }
+    const items = e.clipboardData && e.clipboardData.files ? Array.from(e.clipboardData.files) : [];
+    if (items.length > 0) {
+      e.preventDefault();
+      openMediaCaptionComposerWithFiles(items);
+    }
+  });
+
+  function captureActiveAttachTarget() {
+    if (!state.activeContact && !state.activeSalon) {
+      if (typeof showToast === 'function') showToast('Veuillez sélectionner une discussion pour envoyer un fichier.', 'info');
+      return false;
+    }
+    const isSalon = Boolean(state.activeSalon);
+    pendingNativeAttachTarget = {
+      isSalon,
+      targetId: isSalon ? state.activeSalon.id : state.activeContact.id,
+      replyData: state.replyingTo ? { ...state.replyingTo } : null
+    };
+    return true;
+  }
+
+  window.onNativeAttachmentStarted = function (jobId, fileType, fileName, fileSize, mimeType, thumbDataUrl) {
+    if (!state.user) return;
+    const ctx = pendingNativeAttachTarget || (
+      (state.activeSalon || state.activeContact)
+        ? {
+          isSalon: Boolean(state.activeSalon),
+          targetId: state.activeSalon ? state.activeSalon.id : state.activeContact.id,
+          replyData: state.replyingTo ? { ...state.replyingTo } : null
+        }
+        : null
+    );
+    if (!ctx || !ctx.targetId) return;
+
+    let replyData = ctx.replyData || null;
+    if (replyData) {
+      ctx.replyData = null; // Attach reply quote only to the first item when multi-selecting photos
+      if (state.replyingTo) cancelReply();
+    }
+
+    const tempMsgId = 'temp_' + String(jobId);
+    const ts = new Date().toISOString();
+    const resolvedType = fileType || 'file';
+
+    const jobRecord = {
+      jobId: String(jobId),
+      tempMsgId,
+      fileType: resolvedType,
+      fileName: fileName || 'Fichier',
+      fileSize: Number(fileSize) || 0,
+      mimeType: mimeType || 'application/octet-stream',
+      thumbDataUrl: thumbDataUrl || '',
+      isSalon: ctx.isSalon,
+      targetId: ctx.targetId,
+      replyData,
+      timestamp: ts,
+      caption: '',
+      stage: 'composing',
+      uploadPct: 0,
+      uploaded: false,
+      failed: false,
+      errorMsg: '',
+      cancelled: false,
+      optimisticAppended: false,
+      completedResult: null
+    };
+    nativeAttachmentJobs.set(String(jobId), jobRecord);
+
+    const wasClosed = !mediaCaptionModal || mediaCaptionModal.style.display === 'none';
+    if (wasClosed) {
+      mediaCaptionItems = [];
+      mediaCaptionActiveIdx = 0;
+      mediaCaptionBorrowedDraft = false;
+    } else if (mediaCaptionInput && mediaCaptionItems[mediaCaptionActiveIdx]) {
+      mediaCaptionItems[mediaCaptionActiveIdx].caption = mediaCaptionInput.value;
+    }
+
+    let initialDraft = '';
+    const mainInput = document.getElementById('message-input');
+    if (wasClosed && mainInput && mainInput.value && mainInput.value.trim()) {
+      initialDraft = mainInput.value.trim();
+      mediaCaptionBorrowedDraft = true;
+    }
+
+    mediaCaptionItems.push({
+      id: 'native_' + String(jobId),
+      source: 'native',
+      jobId: String(jobId),
+      fileType: resolvedType,
+      fileName: fileName || 'Fichier',
+      fileSize: Number(fileSize) || 0,
+      mimeType: mimeType || 'application/octet-stream',
+      previewUrl: thumbDataUrl || '',
+      caption: (wasClosed && initialDraft) ? initialDraft : ''
+    });
+
+    if (mediaCaptionModal) {
+      mediaCaptionModal.style.display = 'flex';
+      if (wasClosed && typeof pushAndroidBackState === 'function') {
+        pushAndroidBackState('media-caption');
+      }
+    }
+    renderMediaCaptionComposerUI();
+  };
+
+  window.onNativeAttachmentProgress = function (jobId, pct) {
+    const job = nativeAttachmentJobs.get(String(jobId));
+    if (!job || job.cancelled) return;
+    job.uploadPct = pct;
+    if (job.stage === 'composing') {
+      updateMediaCaptionStatusUI();
+      return;
+    }
+    const rowProgress = document.getElementById(job.tempMsgId) || document.querySelector(`[data-msg-id="${job.tempMsgId}"]`);
+    if (!rowProgress) return;
+    const sp = rowProgress.querySelector('.optimistic-upload-spinner');
+    if (sp) {
+      let pctBadge = sp.querySelector('.upload-pct-label');
+      if (!pctBadge) {
+        pctBadge = document.createElement('span');
+        pctBadge.className = 'upload-pct-label';
+        pctBadge.style.cssText = 'display:block;margin-top:4px;font-size:11px;font-weight:700;color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,0.85);';
+        sp.appendChild(pctBadge);
+      }
+      pctBadge.textContent = `${pct}%`;
+    }
+  };
+
+  window.onNativeAttachmentCompleted = async function (jobId, success, url, fileName, fileSize, mimeType, errorMsg) {
+    const job = nativeAttachmentJobs.get(String(jobId));
+    if (!job || job.cancelled) {
+      nativeAttachmentJobs.delete(String(jobId));
+      return;
+    }
+
+    job.completedResult = { success, url, fileName, fileSize, mimeType, errorMsg };
+    job.uploaded = Boolean(success && url);
+    job.failed = !job.uploaded;
+    job.errorMsg = errorMsg || '';
+
+    if (job.stage === 'composing') {
+      const uiItem = mediaCaptionItems.find((it) => it.source === 'native' && String(it.jobId) === String(jobId));
+      if (uiItem) {
+        if (fileName) uiItem.fileName = fileName;
+        if (fileSize) uiItem.fileSize = Number(fileSize) || uiItem.fileSize;
+        if (job.uploaded && job.fileType === 'image' && url && !uiItem.previewUrl) {
+          uiItem.previewUrl = url;
+          renderMediaCaptionComposerUI();
+        }
+      }
+      updateMediaCaptionStatusUI();
+      return;
+    }
+
+    await finalizeNativeAttachmentJob(jobId);
   };
 
   function toggleAttachmentMenu(show) {
@@ -5633,7 +6190,7 @@ function setupEventListeners() {
     }
   });
 
-  async function handleOptimisticFileUpload(file) {
+  async function handleOptimisticFileUpload(file, caption = '') {
     if (!file) return;
 
     if (!state.activeContact && !state.activeSalon) {
@@ -5641,6 +6198,7 @@ function setupEventListeners() {
       return;
     }
 
+    const cleanCaption = typeof caption === 'string' ? caption.trim() : '';
     const tempMsgId = 'temp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
     let localPreviewUrl = '';
     let fileType = 'file';
@@ -5666,6 +6224,7 @@ function setupEventListeners() {
       mimeType: file.type,
       isOptimistic: true
     };
+    if (cleanCaption) optimisticContent.caption = cleanCaption;
 
     let replyData = null;
     if (state.replyingTo) {
@@ -5738,6 +6297,7 @@ function setupEventListeners() {
         fileSize: uploaded.fileSize || file.size,
         mimeType: uploaded.mimeType || file.type
       };
+      if (cleanCaption) finalContent.caption = cleanCaption;
       if (replyData) finalContent.replyTo = replyData;
 
       const realMsgPayload = {
@@ -5748,6 +6308,7 @@ function setupEventListeners() {
         sender_name: state.user.displayName || state.user.username,
         receiverId: targetId,
         receiver_id: targetId,
+        ...(isSalon ? { salonId: targetId } : {}),
         channelType: isSalon ? 'salon' : 'direct',
         channel_type: isSalon ? 'salon' : 'direct',
         content: finalContent,
@@ -5826,7 +6387,11 @@ function setupEventListeners() {
             body: JSON.stringify(realMsgPayload)
           }).catch(() => { });
         }
-      } else if (isSalon && state.activeSalon) {
+      } else if (isSalon) {
+        if (!state.salonMessages[targetId]) state.salonMessages[targetId] = [];
+        if (!state.salonMessages[targetId].some(m => m.id === realMsgId)) {
+          state.salonMessages[targetId].push(realMsgPayload);
+        }
         if (isConnected) {
           state.socket.emit('salon_message', realMsgPayload);
         } else {
@@ -5850,7 +6415,7 @@ function setupEventListeners() {
           spinner.onclick = (ev) => {
             ev.stopPropagation();
             rowEl.remove();
-            handleOptimisticFileUpload(file);
+            handleOptimisticFileUpload(file, cleanCaption);
           };
           spinner.innerHTML = `
             <div class="upload-error-badge" style="display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(15,23,42,0.88);padding:8px 12px;border-radius:10px;border:1px solid rgba(239,68,68,0.6);" title="Échec de l'envoi : ${escapeHtml(err.message)} — Appuyez pour réessayer">
@@ -5868,13 +6433,13 @@ function setupEventListeners() {
   }
   window.handleOptimisticFileUpload = handleOptimisticFileUpload;
 
-  // Bind change listener to dedicated and legacy file inputs
+  // Bind change listener to dedicated and legacy file inputs -> Open WhatsApp-style Preview & Caption Composer
   [fileInputCamera, fileInputMedia, fileInputDoc, fileInputAudio, fileInputLegacy].forEach(inp => {
     if (!inp) return;
     inp.addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      handleOptimisticFileUpload(file);
+      const files = e.target.files ? Array.from(e.target.files) : [];
+      if (files.length === 0) return;
+      openMediaCaptionComposerWithFiles(files);
       inp.value = '';
     });
   });
@@ -9476,7 +10041,8 @@ function formatConversationPreviewInfo(content) {
         const s = Math.floor(durSec % 60);
         durText = ` (${m}:${s < 10 ? '0' : ''}${s})`;
       }
-      const label = `Note vocale${durText}`;
+      const caption = (parsed.caption || '').trim();
+      const label = caption ? `Audio · ${caption}` : `Note vocale${durText}`;
       const micSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg mic-svg"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
       return {
         snippet: label,
@@ -9511,8 +10077,11 @@ function formatConversationPreviewInfo(content) {
     // 5. Document / PDF / Fichier
     if (parsed.type === 'file') {
       const fileName = (parsed.fileName || '').trim();
+      const caption = (parsed.caption || '').trim();
       const isPdf = fileName.toLowerCase().endsWith('.pdf') || (parsed.mimeType && parsed.mimeType.includes('pdf'));
-      const label = fileName ? (isPdf ? `PDF · ${fileName}` : `Document · ${fileName}`) : (isPdf ? 'PDF' : 'Document');
+      const label = caption
+        ? (isPdf ? `PDF · ${caption}` : `Document · ${caption}`)
+        : (fileName ? (isPdf ? `PDF · ${fileName}` : `Document · ${fileName}`) : (isPdf ? 'PDF' : 'Document'));
       const docSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="preview-media-svg doc-svg"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
       const truncated = label.length > 30 ? label.substring(0, 30) + '...' : label;
       return {
@@ -10775,14 +11344,14 @@ window.startReply = function (msgId, senderName, content) {
     fileName = parsed.fileName || '';
 
     if (parsed.type === 'image') {
-      previewText = parsed.text || 'Photo';
+      previewText = parsed.caption || parsed.text || 'Photo';
     } else if (parsed.type === 'video') {
-      previewText = parsed.text || 'Vidéo';
+      previewText = parsed.caption || parsed.text || 'Vidéo';
     } else if (parsed.type === 'audio') {
       const dur = parseFloat(parsed.duration || 0);
-      previewText = dur > 0 ? `Note vocale (${formatDuration(dur)})` : 'Note vocale';
+      previewText = parsed.caption || (dur > 0 ? `Note vocale (${formatDuration(dur)})` : 'Note vocale');
     } else if (parsed.type === 'file') {
-      previewText = parsed.fileName || 'Document';
+      previewText = parsed.caption || parsed.fileName || 'Document';
     } else if (parsed.type === 'sticker') {
       previewText = parsed.name ? `Sticker · ${parsed.name}` : 'Sticker';
     } else {
@@ -11343,8 +11912,12 @@ window.addMessageToSelection = function (msgId, senderName, content, canDelete, 
     btnEdit.style.display = canEdit ? 'inline-flex' : 'none';
   }
 
-  // Quick emoji reactions removed per user request
-  // window.renderFloatingReactionContainer(row);
+  if (typeof window.closeDesktopReactionPopover === 'function') {
+    window.closeDesktopReactionPopover();
+  }
+  if (typeof window.renderSelectionReactionBar === 'function') {
+    window.renderSelectionReactionBar();
+  }
 
   if (navigator.vibrate) {
     try { navigator.vibrate(25); } catch (e) { }
@@ -11382,9 +11955,9 @@ window.toggleMessageSelection = function (msgId, senderName, content, canDelete,
       btnEdit.style.display = canEdit ? 'inline-flex' : 'none';
     }
 
-    // Quick emoji reactions removed per user request
-    const lastKey = Array.from(window.selectedMessagesMap.keys()).pop();
-    const lastRow = document.getElementById(lastKey);
+    if (typeof window.renderSelectionReactionBar === 'function') {
+      window.renderSelectionReactionBar();
+    }
 
     if (navigator.vibrate) {
       try { navigator.vibrate(25); } catch (e) { }
@@ -11417,6 +11990,13 @@ window.exitMessageSelection = function () {
   const oldBar = document.getElementById('floating-reaction-bar');
   if (oldBar) oldBar.remove();
 
+  if (typeof window.renderSelectionReactionBar === 'function') {
+    window.renderSelectionReactionBar();
+  }
+  if (typeof window.closeDesktopReactionPopover === 'function') {
+    window.closeDesktopReactionPopover();
+  }
+
   const selectionHeader = document.getElementById('chat-selection-header');
   const normalHeaderUser = document.getElementById('active-contact-info');
   const normalHeaderActions = document.getElementById('chat-header-actions');
@@ -11426,14 +12006,29 @@ window.exitMessageSelection = function () {
   if (normalHeaderActions) normalHeaderActions.style.display = 'flex';
 };
 
-// Global Listeners for Deselection on outside click or Escape
+// Global Listeners for Deselection & Desktop Reaction Popover on outside click or Escape
 document.addEventListener('click', (e) => {
+  if (
+    !e.target.closest('#desktop-reaction-popover') &&
+    !e.target.closest('.msg-btn-react') &&
+    typeof window.closeDesktopReactionPopover === 'function'
+  ) {
+    window.closeDesktopReactionPopover();
+  }
+
   if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
     window.preventSyntheticClickUntil = 0;
     return;
   }
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
-  if (e.target.closest('#chat-selection-header') || e.target.closest('.message-row') || e.target.closest('.modal-backdrop') || e.target.closest('#floating-reaction-bar')) {
+  if (
+    e.target.closest('#chat-selection-header') ||
+    e.target.closest('#selection-reaction-bar') ||
+    e.target.closest('.message-row') ||
+    e.target.closest('.modal-backdrop') ||
+    e.target.closest('#floating-reaction-bar') ||
+    e.target.closest('#desktop-reaction-popover')
+  ) {
     return;
   }
   window.exitMessageSelection();
@@ -11441,6 +12036,12 @@ document.addEventListener('click', (e) => {
 
 // Raccourcis clavier Desktop
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('desktop-reaction-popover')) {
+    if (typeof window.closeDesktopReactionPopover === 'function') {
+      window.closeDesktopReactionPopover();
+    }
+  }
+
   if (!window.selectedMessagesMap || window.selectedMessagesMap.size === 0) return;
 
   if (e.key === 'Escape') {
@@ -11495,10 +12096,10 @@ window.handleHeaderCopy = function () {
     if (typeof content === 'string') {
       try {
         const parsed = JSON.parse(content);
-        t = parsed.text || parsed.url || content;
+        t = parsed.text || parsed.caption || parsed.url || content;
       } catch (e) { t = content; }
     } else if (typeof content === 'object' && content !== null) {
-      t = content.text || content.url || '';
+      t = content.text || content.caption || content.url || '';
     }
     if (t) texts.push(t);
   });
@@ -11584,7 +12185,8 @@ window.openForwardMessageModal = function (msgId, content) {
             media_type: parsed.type || 'file',
             media_url: parsed.url || parsed.file_url,
             file_name: parsed.fileName || parsed.text || 'Fichier',
-            file_size: parsed.fileSize || null
+            file_size: parsed.fileSize || null,
+            caption: typeof parsed.caption === 'string' ? parsed.caption.trim() : ''
           };
         } else {
           textData = parsed.text || content;
@@ -11599,7 +12201,8 @@ window.openForwardMessageModal = function (msgId, content) {
           media_type: content.type || 'file',
           media_url: content.url || content.file_url,
           file_name: content.fileName || content.text || 'Fichier',
-          file_size: content.fileSize || null
+          file_size: content.fileSize || null,
+          caption: typeof content.caption === 'string' ? content.caption.trim() : ''
         };
       } else {
         textData = content.text || 'Message';
@@ -11835,65 +12438,149 @@ window.triggerQuickBubbleReaction = function (msgId, explicitEmoji = null) {
   });
 };
 
-window.cancelPendingChatMediaTap = function (suppressMs = 0) {
-  if (window._pendingChatMediaTap && window._pendingChatMediaTap.timer) {
-    clearTimeout(window._pendingChatMediaTap.timer);
+window.QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '🔥'];
+
+window.getQuickReactionChoicesForRow = function (row) {
+  const existingMine = row ? row.querySelector('.msg-reaction-badge .reaction-item.is-mine') : null;
+  const myActiveEmoji = (existingMine && existingMine.dataset && existingMine.dataset.emoji) ? existingMine.dataset.emoji : null;
+  const suggestedEmoji = (!myActiveEmoji && typeof window.inferSmartReactionEmoji === 'function')
+    ? window.inferSmartReactionEmoji(row)
+    : null;
+
+  const emojis = window.QUICK_REACTION_EMOJIS.slice();
+  if (suggestedEmoji && !emojis.includes(suggestedEmoji)) {
+    emojis.push(suggestedEmoji);
   }
-  window._pendingChatMediaTap = null;
-  if (suppressMs > 0) {
-    window._suppressMediaOpenUntil = Date.now() + suppressMs;
+  if (myActiveEmoji && !emojis.includes(myActiveEmoji)) {
+    emojis.unshift(myActiveEmoji);
   }
+  return { emojis, myActiveEmoji, suggestedEmoji };
 };
 
-window.scheduleChatMediaOpen = function (eventOrEl, openFn) {
-  let srcEl = null;
-  if (eventOrEl && eventOrEl.nodeType === 1) {
-    srcEl = eventOrEl;
-  } else if (eventOrEl && eventOrEl.target && eventOrEl.target.nodeType === 1) {
-    srcEl = eventOrEl.target;
-  } else if (typeof window !== 'undefined' && window.event && window.event.target && window.event.target.nodeType === 1) {
-    srcEl = window.event.target;
-  }
+window.renderSelectionReactionBar = function () {
+  const bar = document.getElementById('selection-reaction-bar');
+  const list = document.getElementById('selection-reaction-list');
+  if (!bar || !list) return;
 
-  if (srcEl && typeof srcEl.closest === 'function' && srcEl.closest('.msg-reaction-badge')) {
+  const count = window.selectedMessagesMap ? window.selectedMessagesMap.size : 0;
+  if (count !== 1) {
+    bar.style.display = 'none';
+    list.innerHTML = '';
     return;
   }
 
-  let msgId = null;
-  const row = srcEl && typeof srcEl.closest === 'function' ? srcEl.closest('#messages-feed .message-row') : null;
-  if (row) {
-    msgId = row.dataset.msgId || row.id || null;
-  } else if (window._lastChatMediaRowTap && (Date.now() - window._lastChatMediaRowTap.ts) < 120) {
-    msgId = window._lastChatMediaRowTap.msgId;
-  }
-
-  // Outside chat message bubbles (avatars, announcements, shared gallery): open immediately with 0ms delay
-  if (!msgId) {
-    openFn();
+  const singleItem = Array.from(window.selectedMessagesMap.values())[0];
+  const msgId = singleItem ? singleItem.id : null;
+  if (!msgId || String(msgId).startsWith('temp_')) {
+    bar.style.display = 'none';
+    list.innerHTML = '';
     return;
   }
 
-  const now = Date.now();
-  if (window._suppressMediaOpenUntil && now < window._suppressMediaOpenUntil) {
-    return;
-  }
+  const row = document.getElementById(msgId);
+  const { emojis, myActiveEmoji, suggestedEmoji } = window.getQuickReactionChoicesForRow(row);
 
-  // If a pending single-tap already exists for this exact bubble within double-tap window, treat as double-tap reaction
-  if (window._pendingChatMediaTap && window._pendingChatMediaTap.msgId === msgId && (now - window._pendingChatMediaTap.ts) < 340) {
-    window.cancelPendingChatMediaTap(550);
-    return;
-  }
-
-  window.cancelPendingChatMediaTap(0);
-  const timer = setTimeout(() => {
-    window._pendingChatMediaTap = null;
-    if (window._suppressMediaOpenUntil && Date.now() < window._suppressMediaOpenUntil) {
-      return;
+  list.innerHTML = '';
+  emojis.forEach((emoji) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'selection-reaction-btn';
+    if (myActiveEmoji === emoji) {
+      btn.classList.add('is-active');
+      btn.setAttribute('aria-pressed', 'true');
+      btn.title = `Retirer ${emoji}`;
+    } else if (!myActiveEmoji && suggestedEmoji === emoji) {
+      btn.classList.add('is-suggested');
+      btn.title = `Réaction suggérée : ${emoji}`;
+    } else {
+      btn.title = `Réagir avec ${emoji}`;
     }
-    openFn();
-  }, 235);
+    btn.textContent = emoji;
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.triggerQuickBubbleReaction(msgId, emoji);
+      window.exitMessageSelection();
+    });
+    list.appendChild(btn);
+  });
 
-  window._pendingChatMediaTap = { msgId, ts: now, timer };
+  bar.style.display = 'flex';
+};
+
+window.closeDesktopReactionPopover = function () {
+  const pop = document.getElementById('desktop-reaction-popover');
+  if (pop) pop.remove();
+};
+
+window.openDesktopReactionPopover = function (msgId, anchorBtn) {
+  if (!msgId || String(msgId).startsWith('temp_') || !anchorBtn) return;
+
+  const existing = document.getElementById('desktop-reaction-popover');
+  if (existing && existing.dataset.msgId === String(msgId)) {
+    existing.remove();
+    return;
+  }
+  if (existing) existing.remove();
+
+  const row = document.getElementById(msgId);
+  const { emojis, myActiveEmoji, suggestedEmoji } = window.getQuickReactionChoicesForRow(row);
+
+  const pop = document.createElement('div');
+  pop.id = 'desktop-reaction-popover';
+  pop.className = 'desktop-reaction-popover';
+  pop.dataset.msgId = String(msgId);
+  pop.setAttribute('role', 'toolbar');
+  pop.setAttribute('aria-label', 'Réactions rapides');
+
+  emojis.forEach((emoji) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'desktop-reaction-btn';
+    if (myActiveEmoji === emoji) {
+      btn.classList.add('is-active');
+      btn.title = `Retirer ${emoji}`;
+    } else if (!myActiveEmoji && suggestedEmoji === emoji) {
+      btn.classList.add('is-suggested');
+      btn.title = `Réaction suggérée : ${emoji}`;
+    } else {
+      btn.title = `Réagir avec ${emoji}`;
+    }
+    btn.textContent = emoji;
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.triggerQuickBubbleReaction(msgId, emoji);
+      window.closeDesktopReactionPopover();
+    });
+    pop.appendChild(btn);
+  });
+
+  pop.style.visibility = 'hidden';
+  document.body.appendChild(pop);
+
+  const anchorRect = anchorBtn.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const margin = 10;
+
+  let left = anchorRect.left + (anchorRect.width / 2) - (popRect.width / 2);
+  left = Math.max(margin, Math.min(left, window.innerWidth - popRect.width - margin));
+
+  let top = anchorRect.top - popRect.height - 8;
+  if (top < 58) {
+    top = anchorRect.bottom + 8;
+  }
+  top = Math.max(margin, Math.min(top, window.innerHeight - popRect.height - margin));
+
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.visibility = 'visible';
+};
+
+window.cancelPendingChatMediaTap = function () {};
+
+window.scheduleChatMediaOpen = function (_eventOrEl, openFn) {
+  if (typeof openFn === 'function') openFn();
 };
 
 window.onReactionBadgeClick = function (event, msgId) {
@@ -11901,7 +12588,6 @@ window.onReactionBadgeClick = function (event, msgId) {
     event.preventDefault();
     event.stopPropagation();
   }
-  window.cancelPendingChatMediaTap(500);
   if (!msgId) return;
   const itemEl = event && event.target && typeof event.target.closest === 'function'
     ? event.target.closest('.reaction-item')
@@ -12412,6 +13098,8 @@ function createMessageRowElement(msg, isSos = false) {
 
   let bodyHtml = '';
   let textContent = '';
+  const mediaCaption = (parsedContent && typeof parsedContent.caption === 'string') ? parsedContent.caption.trim() : '';
+  const mediaCaptionHtml = mediaCaption ? `<div class="msg-media-caption">${linkifyText(mediaCaption)}</div>` : '';
 
   if (parsedContent && parsedContent.type === 'sticker') {
     const fn = escapeHtml(parsedContent.name || 'Sticker');
@@ -12443,6 +13131,7 @@ function createMessageRowElement(msg, isSos = false) {
           </svg>
         </a>` : ''}
       </div>
+      ${mediaCaptionHtml}
     `;
   } else if (parsedContent && parsedContent.type === 'video') {
     const fn = escapeHtml(parsedContent.fileName || 'Video');
@@ -12480,6 +13169,7 @@ function createMessageRowElement(msg, isSos = false) {
           </svg>
         </a>` : ''}
       </div>
+      ${mediaCaptionHtml}
     `;
   } else if (parsedContent && parsedContent.type === 'file') {
     const fn = escapeHtml(parsedContent.fileName || 'Document');
@@ -12518,6 +13208,7 @@ function createMessageRowElement(msg, isSos = false) {
           <span>Télécharger</span>
         </div>` : '')}
       </div>
+      ${mediaCaptionHtml}
     `;
   } else if (parsedContent && parsedContent.type === 'audio') {
     const audioId = 'audio_' + Math.random().toString(36).substr(2, 9);
@@ -12569,6 +13260,7 @@ function createMessageRowElement(msg, isSos = false) {
 
         <button type="button" class="voice-speed-badge" id="speed_${audioId}" onclick="cycleAudioSpeed('${audioId}')" title="Vitesse de lecture">1x</button>
       </div>
+      ${mediaCaptionHtml}
     `;
   } else if (parsedContent && (parsedContent.type === 'meeting' || parsedContent.type === 'scheduled_meeting')) {
     const fnCard = (typeof buildMeetingCardHtml === 'function') ? buildMeetingCardHtml : window.buildMeetingCardHtml;
@@ -12964,6 +13656,14 @@ function createMessageRowElement(msg, isSos = false) {
 
     const actionsHtml = `
     <div class="msg-actions">
+      <button type="button" class="msg-action-btn msg-btn-react" title="Réagir à ce message">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
+          <line x1="9" y1="9" x2="9.01" y2="9"></line>
+          <line x1="15" y1="9" x2="15.01" y2="9"></line>
+        </svg>
+      </button>
       <button type="button" class="msg-action-btn msg-btn-reply" title="Répondre à ce message">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="9 17 4 12 9 7"></polyline>
@@ -13094,7 +13794,11 @@ function createMessageRowElement(msg, isSos = false) {
       }
     }
 
-    const bubbleTypeClass = isStickerBubble ? 'sticker-bubble' : (isMediaBubble ? `${contentType}-bubble media-bubble` : emojiClass);
+    const bubbleTypeClass = isStickerBubble
+      ? 'sticker-bubble'
+      : (isMediaBubble
+        ? `${contentType}-bubble media-bubble${mediaCaption ? ' has-caption' : ''}`
+        : (contentType === 'audio' && mediaCaption ? 'audio-bubble has-caption' : emojiClass));
     const reactionsBadgeHtml = typeof window.renderReactionsBadgeHtml === 'function' ? window.renderReactionsBadgeHtml(msg.reactions, msg.id) : '';
 
     const isForwarded = Boolean(
@@ -13747,22 +14451,20 @@ function createMessageRowElement(msg, isSos = false) {
     const sizeStr = sizeEl ? sizeEl.textContent.replace(/\s*•\s*Hors-ligne\s*✓/g, '').trim() : '';
     if (!url) return;
 
-    window.scheduleChatMediaOpen(cardEl, () => {
-      // Étape 3: Direct 1-tap WhatsApp-style native document launch on Android APK (with 0s offline cache!)
-      if (
-        window.DigiComAndroid &&
-        typeof window.DigiComAndroid.hasNativeDocumentOpener === 'function' &&
-        window.DigiComAndroid.hasNativeDocumentOpener()
-      ) {
-        if (navigator.vibrate) {
-          try { navigator.vibrate(10); } catch (e) { }
-        }
-        window.triggerNativeAndroidDocOpen(url, fn, cardEl, null);
-        return;
+    // Étape 3: Direct 1-tap WhatsApp-style native document launch on Android APK (0ms delay, instant open!)
+    if (
+      window.DigiComAndroid &&
+      typeof window.DigiComAndroid.hasNativeDocumentOpener === 'function' &&
+      window.DigiComAndroid.hasNativeDocumentOpener()
+    ) {
+      if (navigator.vibrate) {
+        try { navigator.vibrate(10); } catch (e) { }
       }
+      window.triggerNativeAndroidDocOpen(url, fn, cardEl, null);
+      return;
+    }
 
-      window.openNativeDocumentSheet(url, fn, sizeStr, null);
-    });
+    window.openNativeDocumentSheet(url, fn, sizeStr, null);
   };
 
   window.handleMediaDownload = function (event, btnEl) {
@@ -14425,8 +15127,40 @@ function createMessageRowElement(msg, isSos = false) {
     }
     resetLightboxTransform();
     if (vidWrapper) vidWrapper.style.display = 'none';
+    const lbCap = document.getElementById('lightbox-caption');
+    if (lbCap) {
+      lbCap.textContent = '';
+      lbCap.style.display = 'none';
+    }
     if (lightbox) lightbox.style.display = 'none';
   };
+
+  function resolveLightboxCaptionFromEvent(event) {
+    try {
+      const target = event && event.target && typeof event.target.closest === 'function' ? event.target : null;
+      const row = target ? target.closest('.message-row') : null;
+      if (!row || !row._msgContent) return '';
+      let content = row._msgContent;
+      if (typeof content === 'string') {
+        try { content = JSON.parse(content); } catch (_) { return ''; }
+      }
+      return (content && typeof content.caption === 'string') ? content.caption.trim() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function updateLightboxCaptionUI(captionText) {
+    const lbCap = document.getElementById('lightbox-caption');
+    if (!lbCap) return;
+    if (captionText) {
+      lbCap.textContent = captionText;
+      lbCap.style.display = 'block';
+    } else {
+      lbCap.textContent = '';
+      lbCap.style.display = 'none';
+    }
+  }
 
   window.openLightbox = function (url, fileName = '', event = null) {
     if (event && event.stopPropagation) {
@@ -14435,34 +15169,33 @@ function createMessageRowElement(msg, isSos = false) {
     if (window.preventSyntheticClickUntil && Date.now() < window.preventSyntheticClickUntil) {
       return;
     }
-    window.scheduleChatMediaOpen(event, () => {
-      ensureLightboxNativeGestures();
-      resetLightboxTransform();
-      pushAndroidBackState('lightbox');
-      const lightbox = document.getElementById('image-lightbox');
-      const img = document.getElementById('lightbox-img');
-      const vidWrapper = document.getElementById('lightbox-video-wrapper');
-      const vid = document.getElementById('lightbox-video');
-      const downloadBtn = document.getElementById('btn-download-lightbox');
-      if (vid) {
-        try { vid.pause(); } catch (e) { }
-      }
-      if (vidWrapper) vidWrapper.style.display = 'none';
-      if (lightbox && img) {
-        img.style.display = 'block';
-        img.src = url;
-        if (downloadBtn) {
-          downloadBtn.href = url;
-          downloadBtn.download = fileName || 'image_' + Date.now();
-          const dlLabel = downloadBtn.querySelector('span');
-          if (dlLabel) {
-            const isNativeGallery = Boolean(window.DigiComAndroid && typeof window.DigiComAndroid.hasNativeGallerySaver === 'function' && window.DigiComAndroid.hasNativeGallerySaver());
-            dlLabel.textContent = isNativeGallery ? 'Enregistrer dans Galerie' : 'Télécharger';
-          }
+    ensureLightboxNativeGestures();
+    resetLightboxTransform();
+    pushAndroidBackState('lightbox');
+    const lightbox = document.getElementById('image-lightbox');
+    const img = document.getElementById('lightbox-img');
+    const vidWrapper = document.getElementById('lightbox-video-wrapper');
+    const vid = document.getElementById('lightbox-video');
+    const downloadBtn = document.getElementById('btn-download-lightbox');
+    if (vid) {
+      try { vid.pause(); } catch (e) { }
+    }
+    if (vidWrapper) vidWrapper.style.display = 'none';
+    if (lightbox && img) {
+      img.style.display = 'block';
+      img.src = url;
+      if (downloadBtn) {
+        downloadBtn.href = url;
+        downloadBtn.download = fileName || 'image_' + Date.now();
+        const dlLabel = downloadBtn.querySelector('span');
+        if (dlLabel) {
+          const isNativeGallery = Boolean(window.DigiComAndroid && typeof window.DigiComAndroid.hasNativeGallerySaver === 'function' && window.DigiComAndroid.hasNativeGallerySaver());
+          dlLabel.textContent = isNativeGallery ? 'Enregistrer dans Galerie' : 'Télécharger';
         }
-        lightbox.style.display = 'flex';
       }
-    });
+      updateLightboxCaptionUI(resolveLightboxCaptionFromEvent(event));
+      lightbox.style.display = 'flex';
+    }
   };
 
   window.openVideoLightbox = function (url, fileName = '', event = null) {
@@ -14475,9 +15208,8 @@ function createMessageRowElement(msg, isSos = false) {
     const cleanUrl = String(url || '').replace(/#t=[0-9.]+$/, '');
     if (!cleanUrl) return;
 
-    window.scheduleChatMediaOpen(event, () => {
-      window._openVideoLightboxImmediate(cleanUrl, fileName);
-    });
+    updateLightboxCaptionUI(resolveLightboxCaptionFromEvent(event));
+    window._openVideoLightboxImmediate(cleanUrl, fileName);
   };
 
   window._openVideoLightboxImmediate = function (cleanUrl, fileName = '') {
@@ -14891,6 +15623,9 @@ function createMessageRowElement(msg, isSos = false) {
 
         if (state.socket && state.socket.connected) {
           if (msg.channelType === 'salon' || msg.channel_type === 'salon') {
+            if (!msg.salonId && (msg.receiverId || msg.receiver_id)) {
+              msg.salonId = msg.receiverId || msg.receiver_id;
+            }
             state.socket.emit('salon_message', msg);
           } else {
             state.socket.emit('private_message', msg);
@@ -15200,6 +15935,27 @@ function createMessageRowElement(msg, isSos = false) {
       supportBadge.style.display = supportUnread > 0 ? 'inline-block' : 'none';
     }
 
+    // Window title unread counter (immediately visible in Linux Mint / Windows taskbar & browser tab)
+    try {
+      document.title = totalUnread > 0
+        ? `(${totalUnread > 99 ? '99+' : totalUnread}) DigiCom`
+        : 'DigiCom';
+    } catch (e) { }
+
+    // Dynamic Favicon red badge (Web & Electron)
+    try {
+      if (typeof window._updateFaviconBadge === 'function') {
+        window._updateFaviconBadge(totalUnread);
+      }
+    } catch (e) { }
+
+    // Electron Desktop Native Badge (Linux Dock / Tray red dot / Windows Taskbar Overlay)
+    if (window.digicomDesktop && window.digicomDesktop.isElectron && typeof window.digicomDesktop.setBadge === 'function') {
+      try {
+        window.digicomDesktop.setBadge(totalUnread);
+      } catch (e) { }
+    }
+
     // Native PWA App Badge API (Android / iOS / Chrome / Edge)
     if (typeof navigator !== 'undefined' && 'setAppBadge' in navigator) {
       if (totalUnread > 0) {
@@ -15209,6 +15965,59 @@ function createMessageRowElement(msg, isSos = false) {
       }
     }
   }
+
+  let _baseFaviconHref = null;
+  let _lastFaviconBadgeCount = -1;
+  window._updateFaviconBadge = function (count) {
+    const cleanCount = Math.max(0, Number(count) || 0);
+    if (cleanCount === _lastFaviconBadgeCount) return;
+    _lastFaviconBadgeCount = cleanCount;
+
+    const link = document.querySelector('link[rel="icon"]') || document.querySelector('link[rel="shortcut icon"]');
+    if (!link) return;
+    if (!_baseFaviconHref) _baseFaviconHref = link.getAttribute('href') || '/img/favicon.png';
+
+    if (cleanCount === 0) {
+      link.setAttribute('href', _baseFaviconHref);
+      return;
+    }
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const size = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, size, size);
+
+        // Red notification pill at bottom-right
+        const label = cleanCount > 99 ? '99+' : String(cleanCount);
+        const radius = label.length >= 3 ? 21 : 18;
+        const cx = size - radius - 1;
+        const cy = size - radius - 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0b1216';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold ${label.length >= 3 ? 17 : (label.length === 2 ? 21 : 24)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, cx, cy + 1);
+
+        link.setAttribute('href', canvas.toDataURL('image/png'));
+      } catch (e) { }
+    };
+    img.src = _baseFaviconHref;
+  };
 
   async function syncActiveChatToServiceWorker({ contactId = null, salonId = null, isVisible = true, clear = false } = {}) {
     try {
@@ -20220,6 +21029,7 @@ function createMessageRowElement(msg, isSos = false) {
         fileSize: file.file_size || null,
         is_forwarded: true
       };
+      if (file.caption) payload.caption = file.caption;
     }
 
     const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);

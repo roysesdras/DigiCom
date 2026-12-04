@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1560" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1560">
+    <link rel="preload" href="/css/style.min.css?v=1564" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1564">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -963,6 +963,13 @@
           </div>
         </div>
 
+        <!-- Quick Reaction Tray (Selection Mode: single message, anchored below top header, zero bubble overlap) -->
+        <div class="selection-reaction-bar" id="selection-reaction-bar" style="display: none;" role="toolbar"
+          aria-label="Réactions rapides">
+          <span class="selection-reaction-label">Réagir</span>
+          <div class="selection-reaction-list" id="selection-reaction-list"></div>
+        </div>
+
         <!-- In-Chat Search Bar (Expandable, zero border, ultra-discreet) -->
         <div class="in-chat-search-bar" id="in-chat-search-bar" style="display: none;">
           <div class="in-chat-search-inner">
@@ -1122,8 +1129,8 @@
         <div class="composer-container" id="chat-input-area" style="display: none;">
           <!-- Clean, lightweight file inputs (prevents Samsung Galaxy OOM Intent crashes) -->
           <input type="file" id="file-input-camera" style="display: none;" accept="image/*" capture="environment">
-          <input type="file" id="file-input-media" style="display: none;" accept="image/*,video/*">
-          <input type="file" id="file-input-doc" style="display: none;"
+          <input type="file" id="file-input-media" style="display: none;" accept="image/*,video/*" multiple>
+          <input type="file" id="file-input-doc" style="display: none;" multiple
             accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,application/zip">
           <input type="file" id="file-input-audio" style="display: none;" accept="audio/*">
           <input type="file" id="file-input" style="display: none;"
@@ -1511,6 +1518,54 @@
             </button>
           </div>
         </div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: WhatsApp-style Media Preview & Caption Composer (Image, Video, Document, Audio + Text) -->
+    <div class="media-caption-modal" id="media-caption-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-label="Aperçu et légende du fichier">
+      <div class="media-caption-header">
+        <button type="button" class="media-caption-close-btn" id="btn-close-media-caption" title="Annuler (Échap)"
+          aria-label="Annuler">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+        <div class="media-caption-header-meta">
+          <span class="media-caption-title" id="media-caption-recipient">Aperçu avant envoi</span>
+          <span class="media-caption-status" id="media-caption-upload-status" style="display: none;"></span>
+        </div>
+        <button type="button" class="media-caption-add-btn" id="btn-media-caption-add-more"
+          title="Ajouter un autre fichier" aria-label="Ajouter un fichier" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="media-caption-stage" id="media-caption-stage"></div>
+
+      <div class="media-caption-thumbs" id="media-caption-thumbs" style="display: none;"></div>
+
+      <div class="media-caption-footer">
+        <div class="media-caption-input-wrap">
+          <textarea id="media-caption-input" rows="1" placeholder="Ajouter une légende ou un message..."
+            autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="send"></textarea>
+        </div>
+        <button type="button" class="media-caption-send-btn" id="btn-send-media-caption" title="Envoyer"
+          aria-label="Envoyer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          <span class="media-caption-send-count" id="media-caption-send-count" style="display: none;">1</span>
+        </button>
       </div>
     </div>
 
@@ -2338,6 +2393,54 @@
             </div>
           </div>
         </div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: WhatsApp-style Media Preview & Caption Composer (Image, Video, Document, Audio + Text) -->
+    <div class="media-caption-modal" id="media-caption-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-label="Aperçu et légende du fichier">
+      <div class="media-caption-header">
+        <button type="button" class="media-caption-close-btn" id="btn-close-media-caption" title="Annuler (Échap)"
+          aria-label="Annuler">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+        <div class="media-caption-header-meta">
+          <span class="media-caption-title" id="media-caption-recipient">Aperçu avant envoi</span>
+          <span class="media-caption-status" id="media-caption-upload-status" style="display: none;"></span>
+        </div>
+        <button type="button" class="media-caption-add-btn" id="btn-media-caption-add-more"
+          title="Ajouter un autre fichier" aria-label="Ajouter un fichier" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="media-caption-stage" id="media-caption-stage"></div>
+
+      <div class="media-caption-thumbs" id="media-caption-thumbs" style="display: none;"></div>
+
+      <div class="media-caption-footer">
+        <div class="media-caption-input-wrap">
+          <textarea id="media-caption-input" rows="1" placeholder="Ajouter une légende ou un message..."
+            autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="send"></textarea>
+        </div>
+        <button type="button" class="media-caption-send-btn" id="btn-send-media-caption" title="Envoyer"
+          aria-label="Envoyer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          <span class="media-caption-send-count" id="media-caption-send-count" style="display: none;">1</span>
+        </button>
       </div>
     </div>
 
@@ -2670,6 +2773,54 @@
             </button>
           </div>
         </div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: WhatsApp-style Media Preview & Caption Composer (Image, Video, Document, Audio + Text) -->
+    <div class="media-caption-modal" id="media-caption-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-label="Aperçu et légende du fichier">
+      <div class="media-caption-header">
+        <button type="button" class="media-caption-close-btn" id="btn-close-media-caption" title="Annuler (Échap)"
+          aria-label="Annuler">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+        <div class="media-caption-header-meta">
+          <span class="media-caption-title" id="media-caption-recipient">Aperçu avant envoi</span>
+          <span class="media-caption-status" id="media-caption-upload-status" style="display: none;"></span>
+        </div>
+        <button type="button" class="media-caption-add-btn" id="btn-media-caption-add-more"
+          title="Ajouter un autre fichier" aria-label="Ajouter un fichier" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="media-caption-stage" id="media-caption-stage"></div>
+
+      <div class="media-caption-thumbs" id="media-caption-thumbs" style="display: none;"></div>
+
+      <div class="media-caption-footer">
+        <div class="media-caption-input-wrap">
+          <textarea id="media-caption-input" rows="1" placeholder="Ajouter une légende ou un message..."
+            autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="send"></textarea>
+        </div>
+        <button type="button" class="media-caption-send-btn" id="btn-send-media-caption" title="Envoyer"
+          aria-label="Envoyer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          <span class="media-caption-send-count" id="media-caption-send-count" style="display: none;">1</span>
+        </button>
       </div>
     </div>
 
@@ -3004,6 +3155,54 @@
             </div>
           </div>
         </div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: WhatsApp-style Media Preview & Caption Composer (Image, Video, Document, Audio + Text) -->
+    <div class="media-caption-modal" id="media-caption-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-label="Aperçu et légende du fichier">
+      <div class="media-caption-header">
+        <button type="button" class="media-caption-close-btn" id="btn-close-media-caption" title="Annuler (Échap)"
+          aria-label="Annuler">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+        <div class="media-caption-header-meta">
+          <span class="media-caption-title" id="media-caption-recipient">Aperçu avant envoi</span>
+          <span class="media-caption-status" id="media-caption-upload-status" style="display: none;"></span>
+        </div>
+        <button type="button" class="media-caption-add-btn" id="btn-media-caption-add-more"
+          title="Ajouter un autre fichier" aria-label="Ajouter un fichier" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="media-caption-stage" id="media-caption-stage"></div>
+
+      <div class="media-caption-thumbs" id="media-caption-thumbs" style="display: none;"></div>
+
+      <div class="media-caption-footer">
+        <div class="media-caption-input-wrap">
+          <textarea id="media-caption-input" rows="1" placeholder="Ajouter une légende ou un message..."
+            autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="send"></textarea>
+        </div>
+        <button type="button" class="media-caption-send-btn" id="btn-send-media-caption" title="Envoyer"
+          aria-label="Envoyer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          <span class="media-caption-send-count" id="media-caption-send-count" style="display: none;">1</span>
+        </button>
       </div>
     </div>
 
@@ -3273,6 +3472,54 @@
             <!-- Rendered list of pinned messages -->
           </div>
         </div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: WhatsApp-style Media Preview & Caption Composer (Image, Video, Document, Audio + Text) -->
+    <div class="media-caption-modal" id="media-caption-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-label="Aperçu et légende du fichier">
+      <div class="media-caption-header">
+        <button type="button" class="media-caption-close-btn" id="btn-close-media-caption" title="Annuler (Échap)"
+          aria-label="Annuler">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+        <div class="media-caption-header-meta">
+          <span class="media-caption-title" id="media-caption-recipient">Aperçu avant envoi</span>
+          <span class="media-caption-status" id="media-caption-upload-status" style="display: none;"></span>
+        </div>
+        <button type="button" class="media-caption-add-btn" id="btn-media-caption-add-more"
+          title="Ajouter un autre fichier" aria-label="Ajouter un fichier" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="media-caption-stage" id="media-caption-stage"></div>
+
+      <div class="media-caption-thumbs" id="media-caption-thumbs" style="display: none;"></div>
+
+      <div class="media-caption-footer">
+        <div class="media-caption-input-wrap">
+          <textarea id="media-caption-input" rows="1" placeholder="Ajouter une légende ou un message..."
+            autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="send"></textarea>
+        </div>
+        <button type="button" class="media-caption-send-btn" id="btn-send-media-caption" title="Envoyer"
+          aria-label="Envoyer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          <span class="media-caption-send-count" id="media-caption-send-count" style="display: none;">1</span>
+        </button>
       </div>
     </div>
 
@@ -3823,6 +4070,54 @@
             </button>
           </div>
         </div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: WhatsApp-style Media Preview & Caption Composer (Image, Video, Document, Audio + Text) -->
+    <div class="media-caption-modal" id="media-caption-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-label="Aperçu et légende du fichier">
+      <div class="media-caption-header">
+        <button type="button" class="media-caption-close-btn" id="btn-close-media-caption" title="Annuler (Échap)"
+          aria-label="Annuler">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+        <div class="media-caption-header-meta">
+          <span class="media-caption-title" id="media-caption-recipient">Aperçu avant envoi</span>
+          <span class="media-caption-status" id="media-caption-upload-status" style="display: none;"></span>
+        </div>
+        <button type="button" class="media-caption-add-btn" id="btn-media-caption-add-more"
+          title="Ajouter un autre fichier" aria-label="Ajouter un fichier" style="display: none;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="media-caption-stage" id="media-caption-stage"></div>
+
+      <div class="media-caption-thumbs" id="media-caption-thumbs" style="display: none;"></div>
+
+      <div class="media-caption-footer">
+        <div class="media-caption-input-wrap">
+          <textarea id="media-caption-input" rows="1" placeholder="Ajouter une légende ou un message..."
+            autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="send"></textarea>
+        </div>
+        <button type="button" class="media-caption-send-btn" id="btn-send-media-caption" title="Envoyer"
+          aria-label="Envoyer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          <span class="media-caption-send-count" id="media-caption-send-count" style="display: none;">1</span>
+        </button>
       </div>
     </div>
 
@@ -4161,10 +4456,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1560" defer></script>
-    <script src="/js/idb-store.min.js?v=1560" defer></script>
-    <script src="/js/push-client.min.js?v=1560" defer></script>
-    <script src="/js/app.min.js?v=1560" defer></script>
+    <script src="/socket.io/socket.io.js?v=1564" defer></script>
+    <script src="/js/idb-store.min.js?v=1564" defer></script>
+    <script src="/js/push-client.min.js?v=1564" defer></script>
+    <script src="/js/app.min.js?v=1564" defer></script>
   </body>
 
 </html>
