@@ -1151,15 +1151,17 @@ async function getUnreadCountsForUser(userId) {
   const rows = await all(
     `SELECT sender_id, COUNT(*) as unread_count
      FROM messages
-     WHERE (receiver_id = ? OR receiver_id = ? OR receiver_id = ?) 
+     WHERE channel_type = 'private'
+       AND (receiver_id = ? OR receiver_id = ? OR receiver_id = ?) 
+       AND sender_id != ? AND sender_id != ? AND sender_id != ?
        AND is_read = 0 
        AND (deleted_scope IS NULL OR deleted_scope != 'all')
      GROUP BY sender_id`,
-    [uStr, uClean, `admin_${uClean}`]
+    [uStr, uClean, `admin_${uClean}`, uStr, uClean, `admin_${uClean}`]
   );
   const counts = {};
   rows.forEach(r => {
-    counts[r.sender_id] = r.unread_count;
+    counts[r.sender_id] = Number(r.unread_count) || 0;
   });
   return counts;
 }
@@ -1589,11 +1591,16 @@ async function getSalonsForUser(userId) {
      FROM (
        SELECT s.*, sm.role as my_role, sm.last_read_at,
           (SELECT COUNT(*) FROM salon_members WHERE salon_id = s.id) as member_count,
-          (SELECT timestamp FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_activity,
-          (SELECT content FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_message,
-          (SELECT sender_id FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_sender_id,
-          (SELECT sender_name FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_sender_name,
-          (SELECT is_read FROM messages WHERE channel_type = 'salon' AND receiver_id = s.id ORDER BY timestamp DESC LIMIT 1) as last_is_read,
+          m.timestamp as last_activity,
+          m.content as last_message,
+          m.sender_id as last_sender_id,
+          m.sender_name as last_sender_name,
+          CASE
+            WHEN m.id IS NOT NULL AND EXISTS (
+              SELECT 1 FROM salon_message_reads smr WHERE smr.message_id = m.id
+            ) THEN 1
+            ELSE COALESCE(m.is_read, 0)
+          END as last_is_read,
           (SELECT COUNT(*) FROM messages 
             WHERE channel_type = 'salon' 
               AND receiver_id = s.id 
@@ -1603,6 +1610,14 @@ async function getSalonsForUser(userId) {
            ) as unread_count
         FROM salons s
         JOIN salon_members sm ON s.id = sm.salon_id
+        LEFT JOIN messages m ON m.id = (
+          SELECT id FROM messages
+          WHERE channel_type = 'salon'
+            AND receiver_id = s.id
+            AND (deleted_scope IS NULL OR deleted_scope != 'all')
+          ORDER BY timestamp DESC
+          LIMIT 1
+        )
         WHERE sm.user_id = ?
      ) sub
      ORDER BY COALESCE(sub.last_activity, sub.created_at) DESC`,
@@ -1703,7 +1718,22 @@ async function deleteSalon(salonId) {
 }
 
 async function markSalonMessagesAsRead(salonId, userId) {
-  const now = new Date().toISOString();
+  let readMs = Date.now();
+  try {
+    const latest = await get(
+      `SELECT timestamp FROM messages
+       WHERE channel_type = 'salon' AND receiver_id = ? AND (deleted_scope IS NULL OR deleted_scope != 'all')
+       ORDER BY timestamp DESC LIMIT 1`,
+      [salonId]
+    );
+    if (latest && latest.timestamp) {
+      const latestMs = new Date(latest.timestamp).getTime();
+      if (!Number.isNaN(latestMs) && latestMs > readMs) {
+        readMs = latestMs + 1;
+      }
+    }
+  } catch (e) { }
+  const now = new Date(readMs).toISOString();
   await run(
     `UPDATE salon_members SET last_read_at = ? WHERE salon_id = ? AND user_id = ?`,
     [now, salonId, userId]

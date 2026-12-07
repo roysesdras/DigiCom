@@ -35,8 +35,132 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1565';
+const DIGICOM_ASSET_VERSION = '1567';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
+
+// Centralized Left-Sidebar Preview, Unread & Multi-Device Read Sync Helpers
+let _sidebarCacheSaveTimer = null;
+function persistSidebarCache() {
+  if (typeof localStorage === 'undefined' || !state.user || !state.user.id) return;
+  if (_sidebarCacheSaveTimer) return;
+  _sidebarCacheSaveTimer = setTimeout(() => {
+    _sidebarCacheSaveTimer = null;
+    try {
+      const uId = state.user && state.user.id;
+      if (!uId) return;
+      if (Array.isArray(state.contacts)) {
+        localStorage.setItem(`digicom_cached_contacts_${uId}`, JSON.stringify(state.contacts));
+      }
+      if (Array.isArray(state.salons)) {
+        localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons));
+      }
+    } catch (e) { }
+  }, 250);
+}
+window.persistSidebarCache = persistSidebarCache;
+
+function updateCachedContactPreview(contactId, msg, options = {}) {
+  if (!contactId || !Array.isArray(state.contacts)) return;
+  const cStr = String(contactId);
+  const cClean = cStr.replace(/^admin_/, '');
+  const contact = state.contacts.find(c => {
+    const idStr = String(c.id);
+    return idStr === cStr || idStr.replace(/^admin_/, '') === cClean;
+  });
+  if (!contact) return;
+
+  if (msg) {
+    contact.last_message = msg.content;
+    contact.last_message_time = msg.timestamp || msg.created_at || new Date().toISOString();
+    contact.last_sender_id = msg.senderId || msg.sender_id || contact.last_sender_id;
+    contact.last_is_read = (msg.is_read === 1 || msg.is_read === true || msg.isRead === true) ? 1 : 0;
+  } else if (options.clearPreview) {
+    contact.last_message = null;
+    contact.last_message_time = null;
+    contact.last_sender_id = null;
+    contact.last_is_read = 0;
+  }
+  if (options.isRead !== undefined) {
+    contact.last_is_read = options.isRead ? 1 : 0;
+  }
+  if (options.unreadCount !== undefined) {
+    contact.unreadCount = Math.max(0, Number(options.unreadCount) || 0);
+  }
+  persistSidebarCache();
+}
+window.updateCachedContactPreview = updateCachedContactPreview;
+
+function updateCachedSalonPreview(salonId, msg, options = {}) {
+  if (!salonId || !Array.isArray(state.salons)) return;
+  const sStr = String(salonId);
+  const salon = state.salons.find(s => String(s.id) === sStr);
+  if (!salon) return;
+
+  if (msg) {
+    salon.last_message = msg.content;
+    salon.last_activity = msg.timestamp || msg.created_at || new Date().toISOString();
+    salon.last_sender_id = msg.senderId || msg.sender_id || salon.last_sender_id;
+    salon.last_sender_name = msg.senderName || msg.sender_name || salon.last_sender_name;
+    salon.last_is_read = (msg.is_read === 1 || msg.is_read === true || msg.isRead === true) ? 1 : 0;
+  } else if (options.clearPreview) {
+    salon.last_message = null;
+    salon.last_activity = null;
+    salon.last_sender_id = null;
+    salon.last_is_read = 0;
+  }
+  if (options.isRead !== undefined) {
+    salon.last_is_read = options.isRead ? 1 : 0;
+  }
+  if (options.unreadCount !== undefined) {
+    salon.unread_count = Math.max(0, Number(options.unreadCount) || 0);
+  }
+  persistSidebarCache();
+}
+window.updateCachedSalonPreview = updateCachedSalonPreview;
+
+function markConversationReadLocally({ contactId = null, salonId = null, emitToServer = true } = {}) {
+  if (contactId) {
+    const cStr = String(contactId);
+    const cClean = cStr.replace(/^admin_/, '');
+    state.unreadCounts[cStr] = 0;
+    state.unreadCounts[cClean] = 0;
+    updateCachedContactPreview(cStr, null, { unreadCount: 0 });
+    if (emitToServer) {
+      if (state.socket && state.socket.connected) {
+        state.socket.emit('mark_read', { senderId: contactId });
+      } else if (typeof authFetch === 'function') {
+        authFetch('/api/messages/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contactId })
+        }).catch(() => { });
+      }
+    }
+  }
+  if (salonId) {
+    const sStr = String(salonId);
+    state.unreadSalonCounts[sStr] = 0;
+    updateCachedSalonPreview(sStr, null, { unreadCount: 0 });
+    if (emitToServer) {
+      if (state.socket && state.socket.connected) {
+        state.socket.emit('salon_mark_read', { salonId });
+      } else if (typeof authFetch === 'function') {
+        authFetch('/api/messages/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ salonId })
+        }).catch(() => { });
+      }
+    }
+  }
+  if (typeof window.renderCurrentActiveTabFeed === 'function') {
+    window.renderCurrentActiveTabFeed();
+  }
+  if (typeof window.updateAllTabsBadges === 'function') {
+    window.updateAllTabsBadges();
+  }
+}
+window.markConversationReadLocally = markConversationReadLocally;
 
 // Native Android UI Shield: Eradicate "chat.digiroys.app indique" browser popups across the entire app
 window.alert = function (message) {
@@ -758,7 +882,7 @@ function emitVoiceRecordingSignal(isRecording) {
       isRecordingVoice,
       action
     });
-  } else if (state.activeTab === 'support' && state.activeSupportSession) {
+  } else if (state.activeSupportSession) {
     state.socket.emit('typing', {
       channel: 'support',
       senderId: state.user.id,
@@ -1743,7 +1867,10 @@ function initSocket() {
     });
   }
 
+  let _hasSocketConnectedOnce = false;
   state.socket.on('connect', () => {
+    const isReconnect = _hasSocketConnectedOnce;
+    _hasSocketConnectedOnce = true;
     console.log('[+] Socket connected:', state.socket.id);
     if (state.user) {
       state.socket.emit('authenticate', {
@@ -1751,17 +1878,19 @@ function initSocket() {
         token: state.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('digicom_token') : null)
       });
     }
-    if (state.activeContact && !document.hidden && document.visibilityState === 'visible') {
+    const isDocVisible = !document.hidden && document.visibilityState === 'visible' && (typeof document.hasFocus === 'function' ? document.hasFocus() : true);
+    if (state.activeContact && isDocVisible) {
       state.socket.emit('enter_active_chat', { partnerId: state.activeContact.id });
-      state.socket.emit('mark_read', { senderId: state.activeContact.id });
+      markConversationReadLocally({ contactId: state.activeContact.id, emitToServer: true });
       if (typeof dismissPushNotificationForChat === 'function') {
         dismissPushNotificationForChat({ contactId: state.activeContact.id });
       }
     }
     if (state.activeSalon) {
       state.socket.emit('join_salon', state.activeSalon.id);
-      if (!document.hidden && document.visibilityState === 'visible') {
+      if (isDocVisible) {
         state.socket.emit('enter_active_chat', { partnerId: state.activeSalon.id });
+        markConversationReadLocally({ salonId: state.activeSalon.id, emitToServer: true });
         if (typeof dismissPushNotificationForChat === 'function') {
           dismissPushNotificationForChat({ salonId: state.activeSalon.id });
         }
@@ -1769,6 +1898,9 @@ function initSocket() {
     }
     if (state.salons && state.salons.length > 0) {
       state.salons.forEach(s => state.socket.emit('join_salon', s.id));
+    }
+    if (isReconnect && state.user) {
+      Promise.all([loadContacts().catch(() => { }), loadSalons().catch(() => { })]).catch(() => { });
     }
     flushOutbox();
   });
@@ -1906,8 +2038,9 @@ function initSocket() {
       const feedEl = document.getElementById('messages-feed');
       if (feedEl) feedEl.innerHTML = '';
     }
-    if (typeof renderContactsList === 'function') renderContactsList();
-    if (typeof updateUnreadBadges === 'function') updateUnreadBadges();
+    updateCachedContactPreview(nukedId, null, { clearPreview: true, unreadCount: 0 });
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
   });
 
   state.socket.on('auth_error', (err) => {
@@ -1952,14 +2085,23 @@ function initSocket() {
       }
       if (!alreadyRendered) {
         state.directMessages[otherPartyId].push(msg);
-        renderCurrentActiveTabFeed();
-        updateAllTabsBadges();
         if (state.activeContact && String(state.activeContact.id) === String(otherPartyId)) {
           appendMessageToFeed(msg, false, true);
           scrollToBottom(false);
           requestAnimationFrame(() => scrollToBottom(false));
         }
+      } else {
+        const existingMsg = state.directMessages[otherPartyId].find(m => m && m.id && m.id === msg.id);
+        if (existingMsg) {
+          existingMsg.status = 'sent';
+          existingMsg.isPending = false;
+          existingMsg.pending = false;
+          if (msg.timestamp) existingMsg.timestamp = msg.timestamp;
+        }
       }
+      updateCachedContactPreview(otherPartyId, msg, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       return;
     }
 
@@ -1975,6 +2117,7 @@ function initSocket() {
 
     if (!isChatVisibleToUser) {
       state.unreadCounts[otherPartyId] = (state.unreadCounts[otherPartyId] || 0) + 1;
+      updateCachedContactPreview(otherPartyId, msg, { unreadCount: state.unreadCounts[otherPartyId] });
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
 
@@ -2017,12 +2160,16 @@ function initSocket() {
       }
     } else {
       // User is actively staring at this conversation right now!
+      state.unreadCounts[otherPartyId] = 0;
       if (state.socket) {
         state.socket.emit('mark_read', { senderId: otherPartyId });
       }
       if (typeof dismissPushNotificationForChat === 'function') {
         dismissPushNotificationForChat({ contactId: otherPartyId });
       }
+      updateCachedContactPreview(otherPartyId, msg, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
 
       // Append incoming message in active conversation and auto-scroll to bottom
       appendMessageToFeed(msg, false, true);
@@ -2040,6 +2187,9 @@ function initSocket() {
     if (all) {
       state.unreadCounts = {};
       state.unreadSalonCounts = {};
+      (state.contacts || []).forEach(c => { c.unreadCount = 0; });
+      (state.salons || []).forEach(s => { s.unread_count = 0; });
+      persistSidebarCache();
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
       if (typeof dismissPushNotificationForChat === 'function') {
@@ -2052,6 +2202,7 @@ function initSocket() {
       const cClean = cStr.replace(/^admin_/, '');
       state.unreadCounts[cStr] = 0;
       state.unreadCounts[cClean] = 0;
+      updateCachedContactPreview(cStr, null, { unreadCount: 0 });
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
       if (typeof dismissPushNotificationForChat === 'function') {
@@ -2061,6 +2212,7 @@ function initSocket() {
     if (salonId) {
       const sStr = String(salonId);
       state.unreadSalonCounts[sStr] = 0;
+      updateCachedSalonPreview(sStr, null, { unreadCount: 0 });
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
       if (typeof dismissPushNotificationForChat === 'function') {
@@ -2072,18 +2224,23 @@ function initSocket() {
   // Real-time Read Receipts (Messenger-Style Micro-Avatar & Double Check)
   state.socket.on('messages_read_by_recipient', (data) => {
     const readerClean = String(data && data.readerId || '').replace(/^admin_/, '');
+    if (!readerClean) return;
     const activeClean = state.activeContact ? String(state.activeContact.id).replace(/^admin_/, '') : '';
-    if (state.activeContact && (String(state.activeContact.id) === String(data.readerId) || (readerClean && readerClean === activeClean))) {
-      const contact = state.activeContact;
-      const avatarUrl = contact ? (contact.avatar_url || contact.avatarUrl || contact.avatar) : null;
-      const displayName = contact ? (contact.display_name || contact.displayName || contact.username || 'Destinataire') : 'Destinataire';
-      const initial = (displayName.charAt(0) || 'D').toUpperCase();
-      const safeName = typeof escapeHtml === 'function' ? escapeHtml(displayName) : displayName;
 
-      const avatarMarkup = avatarUrl
-        ? `<img src="${typeof escapeHtml === 'function' ? escapeHtml(avatarUrl) : avatarUrl}" class="msg-read-avatar-img" alt="${safeName}" onerror="this.onerror=null; this.replaceWith('${initial}');">`
-        : `<span class="msg-read-avatar-initial">${initial}</span>`;
+    // Always update in-memory messages & cached contact preview (even when viewing another chat)
+    for (const k in state.directMessages) {
+      if (String(k).replace(/^admin_/, '') === readerClean) {
+        state.directMessages[k].forEach(m => {
+          if (state.user && (m.senderId === state.user.id || m.sender_id === state.user.id)) {
+            m.is_read = 1;
+            m.isRead = true;
+          }
+        });
+      }
+    }
+    updateCachedContactPreview(data.readerId, null, { isRead: true });
 
+    if (state.activeContact && (String(state.activeContact.id) === String(data.readerId) || readerClean === activeClean)) {
       const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-read-receipt.delivered, .msg-read-receipt.sent, .msg-status-eye.unread');
       unreadReceipts.forEach(el => {
         el.className = 'msg-read-receipt msg-status-eye read';
@@ -2095,19 +2252,9 @@ function initSocket() {
           </svg>
         `;
       });
-
-      for (const k in state.directMessages) {
-        if (String(k).replace(/^admin_/, '') === readerClean) {
-          state.directMessages[k].forEach(m => {
-            if (m.senderId === state.user.id || m.sender_id === state.user.id) {
-              m.is_read = 1;
-              m.isRead = true;
-            }
-          });
-        }
-      }
-      renderCurrentActiveTabFeed();
     }
+
+    renderCurrentActiveTabFeed();
   });
 
   // Real-time Contact Removed Event
@@ -2183,8 +2330,25 @@ function initSocket() {
 
   // Real-time Salon Read Receipts (Modern Micro-Indicator in Salons with Reader Details)
   state.socket.on('salon_messages_read', (data) => {
-    if (state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
-      const salonId = String(data.salonId);
+    if (!data || !data.salonId) return;
+    const salonId = String(data.salonId);
+    const myId = state.user ? String(state.user.id) : '';
+    const isReadByOther = !data.readerId || String(data.readerId) !== myId;
+
+    if (isReadByOther) {
+      if (state.salonMessages[data.salonId]) {
+        state.salonMessages[data.salonId].forEach(m => {
+          if (String(m.senderId || m.sender_id || '') === myId) {
+            m.is_read = 1;
+            m.isRead = true;
+            m.read_count = (m.read_count || 0) + 1;
+          }
+        });
+      }
+      updateCachedSalonPreview(salonId, null, { isRead: true });
+    }
+
+    if (isReadByOther && state.activeSalon && String(state.activeSalon.id) === salonId) {
       const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
       unreadReceipts.forEach(el => {
         const row = el.closest('.message-row');
@@ -2209,23 +2373,14 @@ function initSocket() {
         `;
         el.replaceWith(btn);
       });
-
-      if (state.salonMessages[data.salonId]) {
-        const myId = state.user ? state.user.id : '';
-        state.salonMessages[data.salonId].forEach(m => {
-          if (m.senderId === myId || m.sender_id === myId) {
-            m.is_read = 1;
-            m.isRead = true;
-            m.read_count = (m.read_count || 0) + 1;
-          }
-        });
-      }
     }
+
+    renderCurrentActiveTabFeed();
   });
 
   // Real-time Support Read Receipts (Modern Micro-Indicator in Support Chat)
   state.socket.on('support_read_receipt', (data) => {
-    if (state.activeTab === 'support' && state.activeSupportSession && String(state.activeSupportSession) === String(data.senderId)) {
+    if (state.activeSupportSession && String(state.activeSupportSession) === String(data.senderId)) {
       const unreadReceipts = document.querySelectorAll('.msg-read-receipt.unread, .msg-status-eye.unread');
       unreadReceipts.forEach(el => {
         el.className = 'msg-read-receipt msg-status-eye read';
@@ -2266,7 +2421,13 @@ function initSocket() {
       playNotificationSound();
     }
 
-    const isCurrentActive = state.activeTab === 'support' && state.activeSupportSession === targetId;
+    const isCurrentActive = Boolean(
+      state.activeSupportSession &&
+      String(state.activeSupportSession) === String(targetId) &&
+      !document.hidden &&
+      document.visibilityState === 'visible' &&
+      (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
+    );
 
     if (isCurrentActive) {
       if (state.socket && isFromOther) {
@@ -2275,13 +2436,6 @@ function initSocket() {
       appendMessageToFeed(msg, true);
       scrollToBottom(true);
     } else if (isFromOther) {
-      const badge = document.getElementById('support-badge');
-      if (badge) {
-        const count = parseInt(badge.textContent || '0', 10) + 1;
-        badge.textContent = count > 99 ? '99+' : count;
-        badge.style.display = 'inline-block';
-      }
-
       let textSnippet = typeof msg.content === 'object' ? (msg.content.text || 'Alerte SOS') : msg.content;
       if (typeof textSnippet === 'string' && (textSnippet.startsWith('{') || textSnippet.startsWith('&quot;{'))) {
         try {
@@ -2318,14 +2472,10 @@ function initSocket() {
       const exists = state.salons.some(s => String(s.id) === String(data.salon.id));
       if (!exists) {
         state.salons.unshift(data.salon);
-        renderSalonsList();
+        persistSidebarCache();
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
         state.socket.emit('join_salon', data.salon.id);
-        const sBadge = document.getElementById('salons-badge');
-        if (sBadge && state.activeTab !== 'salons') {
-          const count = parseInt(sBadge.textContent || '0', 10) + 1;
-          sBadge.textContent = count > 99 ? '99+' : count;
-          sBadge.style.display = 'inline-block';
-        }
         showInAppToast({
           title: `Nouveau Salon : ${formatSalonName(data.salon.name)}`,
           body: `Vous avez été ajouté à ce Salon.`,
@@ -2416,7 +2566,10 @@ function initSocket() {
   state.socket.on('salon_deleted', (data) => {
     if (data && data.salonId) {
       state.salons = state.salons.filter(s => String(s.id) !== String(data.salonId));
-      renderSalonsList();
+      delete state.unreadSalonCounts[data.salonId];
+      persistSidebarCache();
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       if (state.activeSalon && String(state.activeSalon.id) === String(data.salonId)) {
         state.activeSalon = null;
         showEmptyFeed(true, 'Ce Salon a été supprimé par son administrateur.');
@@ -2495,25 +2648,41 @@ function initSocket() {
     }
 
     const exists = state.salonMessages[salonId].some(m => m.id === msg.id);
-    if (exists) return;
+    if (exists) {
+      const existingMsg = state.salonMessages[salonId].find(m => m.id === msg.id);
+      if (existingMsg) {
+        existingMsg.status = 'sent';
+        existingMsg.isPending = false;
+        existingMsg.pending = false;
+        if (msg.timestamp) existingMsg.timestamp = msg.timestamp;
+      }
+      updateCachedSalonPreview(salonId, msg, isOwnSalonMsg ? { unreadCount: 0 } : {});
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
+      return;
+    }
 
     state.salonMessages[salonId].push(msg);
 
     const isSalonActive = Boolean(
-      state.activeTab === 'salons' &&
       state.activeSalon &&
       String(state.activeSalon.id) === String(salonId) &&
       !document.hidden &&
-      document.visibilityState === 'visible'
+      document.visibilityState === 'visible' &&
+      (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
     );
 
     if (isSalonActive) {
+      state.unreadSalonCounts[salonId] = 0;
       if (state.socket && !isOwnSalonMsg) {
         state.socket.emit('salon_mark_read', { salonId });
       }
       if (typeof dismissPushNotificationForChat === 'function') {
         dismissPushNotificationForChat({ salonId });
       }
+      updateCachedSalonPreview(salonId, msg, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       appendMessageToFeed(msg, false, true);
       if (!isOwnSalonMsg) {
         let isActiveMeetingMsg = false;
@@ -2529,6 +2698,7 @@ function initSocket() {
       requestAnimationFrame(() => scrollToBottom(false));
       setTimeout(() => scrollToBottom(true), 80);
     } else if (isOwnSalonMsg) {
+      updateCachedSalonPreview(salonId, msg, { unreadCount: 0 });
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
       if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
@@ -2537,8 +2707,13 @@ function initSocket() {
     } else {
       if (msg.senderId !== state.user.id) {
         state.unreadSalonCounts[salonId] = (state.unreadSalonCounts[salonId] || 0) + 1;
+        updateCachedSalonPreview(salonId, msg, { unreadCount: state.unreadSalonCounts[salonId] });
         renderCurrentActiveTabFeed();
         updateAllTabsBadges();
+
+        if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
+          appendMessageToFeed(msg, false, false);
+        }
 
         let isMeetingMsg = false;
         let snippet = typeof getCleanMessageDisplayText === 'function'
@@ -2742,17 +2917,33 @@ function initSocket() {
       setTimeout(() => el.remove(), 250);
     }
 
-    // Filter out from memory cache
+    // Filter out from memory cache and refresh sidebar previews
+    let sidebarDirty = false;
     for (const cId in state.directMessages) {
+      const beforeLen = state.directMessages[cId].length;
       state.directMessages[cId] = state.directMessages[cId].filter(m => m.id !== msgId);
+      if (state.directMessages[cId].length !== beforeLen) {
+        sidebarDirty = true;
+        const lastRemaining = state.directMessages[cId][state.directMessages[cId].length - 1] || null;
+        updateCachedContactPreview(cId, lastRemaining, lastRemaining ? {} : { clearPreview: true });
+      }
     }
     for (const sId in state.salonMessages) {
+      const beforeLen = state.salonMessages[sId].length;
       state.salonMessages[sId] = state.salonMessages[sId].filter(m => m.id !== msgId);
+      if (state.salonMessages[sId].length !== beforeLen) {
+        sidebarDirty = true;
+        const lastRemaining = state.salonMessages[sId][state.salonMessages[sId].length - 1] || null;
+        updateCachedSalonPreview(sId, lastRemaining, lastRemaining ? {} : { clearPreview: true });
+      }
     }
 
     // Remove from IndexedDB cache
     if (window.digiStore) {
       window.digiStore.deleteMessage(msgId).catch(() => { });
+    }
+    if (sidebarDirty) {
+      renderCurrentActiveTabFeed();
     }
   });
 
@@ -2962,7 +3153,9 @@ function initSocket() {
           bubble.classList.add('emoji-only-bubble', `emoji-only-${emojiCount}`);
         }
 
-        const formattedHtml = typeof linkifyText === 'function' ? linkifyText(plainText) : escapeHtml(plainText);
+        const formattedHtml = typeof formatCollapsibleMessageHtml === 'function'
+          ? formatCollapsibleMessageHtml(plainText)
+          : (typeof linkifyText === 'function' ? linkifyText(plainText) : escapeHtml(plainText));
         let newInner = '';
         if (forwarded) newInner += forwarded.outerHTML;
         if (audit) newInner += audit.outerHTML;
@@ -2988,9 +3181,24 @@ function initSocket() {
       }
     }
 
-    // 3. Persist edit in IndexedDB
+    // 3. Persist edit in IndexedDB & refresh sidebar preview if this was the latest message
     if (window.digiStore && typeof window.digiStore.updateMessageContent === 'function') {
       window.digiStore.updateMessageContent(messageId, plainText, isEdited, editedAt).catch(() => { });
+    }
+    for (const cId in state.directMessages) {
+      const list = state.directMessages[cId];
+      if (Array.isArray(list) && list.length > 0 && list[list.length - 1].id === messageId) {
+        updateCachedContactPreview(cId, list[list.length - 1]);
+      }
+    }
+    for (const sId in state.salonMessages) {
+      const list = state.salonMessages[sId];
+      if (Array.isArray(list) && list.length > 0 && list[list.length - 1].id === messageId) {
+        updateCachedSalonPreview(sId, list[list.length - 1]);
+      }
+    }
+    if (typeof window.renderCurrentActiveTabFeed === 'function') {
+      window.renderCurrentActiveTabFeed();
     }
   };
 
@@ -4530,7 +4738,8 @@ function setupEventListeners() {
         target.closest('.media-download-overlay') ||
         target.closest('.btn-join-salon-meeting-card') ||
         target.closest('.btn-contract-btn') ||
-        target.closest('.btn-task-card-action')
+        target.closest('.btn-task-card-action') ||
+        target.closest('.msg-read-more-btn')
       ) return;
       const row = target.closest('.message-row');
       if (!row) return;
@@ -4956,8 +5165,11 @@ function setupEventListeners() {
     }
 
     // When becoming visible again:
-    // A. Immediate instant notification dismissal & SW sync on resuming visibility (zero delay, socket-independent)
+    // A. Immediate instant notification dismissal, read-state clear & SW sync on resuming visibility (zero delay, socket-independent)
     if (state.activeContact) {
+      if ((state.unreadCounts[state.activeContact.id] || 0) > 0) {
+        markConversationReadLocally({ contactId: state.activeContact.id, emitToServer: true });
+      }
       if (typeof dismissPushNotificationForChat === 'function') {
         dismissPushNotificationForChat({ contactId: state.activeContact.id });
       }
@@ -4965,6 +5177,9 @@ function setupEventListeners() {
         syncActiveChatToServiceWorker({ contactId: state.activeContact.id, isVisible: true });
       }
     } else if (state.activeSalon) {
+      if ((state.unreadSalonCounts[state.activeSalon.id] || 0) > 0) {
+        markConversationReadLocally({ salonId: state.activeSalon.id, emitToServer: true });
+      }
       if (typeof dismissPushNotificationForChat === 'function') {
         dismissPushNotificationForChat({ salonId: state.activeSalon.id });
       }
@@ -4978,12 +5193,14 @@ function setupEventListeners() {
     activeRoomSyncTimeout = setTimeout(() => {
       let targetRoomId = null;
       let targetSenderId = null;
+      let targetSalonId = null;
 
       if (state.activeContact) {
         targetRoomId = String(state.activeContact.id);
         targetSenderId = state.activeContact.id;
       } else if (state.activeSalon) {
         targetRoomId = String(state.activeSalon.id);
+        targetSalonId = state.activeSalon.id;
       } else if (state.activeSupportSession) {
         targetRoomId = 'admin_' + state.activeSupportSession;
       }
@@ -4995,7 +5212,9 @@ function setupEventListeners() {
         if (targetRoomId) {
           state.socket.emit('enter_active_chat', { partnerId: targetRoomId });
           if (targetSenderId) {
-            state.socket.emit('mark_read', { senderId: targetSenderId });
+            markConversationReadLocally({ contactId: targetSenderId, emitToServer: true });
+          } else if (targetSalonId) {
+            markConversationReadLocally({ salonId: targetSalonId, emitToServer: true });
           }
         }
       }
@@ -6006,6 +6225,9 @@ function setupEventListeners() {
     if (!job.isSalon) {
       if (!state.directMessages[job.targetId]) state.directMessages[job.targetId] = [];
       state.directMessages[job.targetId].push(realMsgPayload);
+      updateCachedContactPreview(job.targetId, realMsgPayload, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       if (isConnected) {
         state.socket.emit('private_message', realMsgPayload);
       } else {
@@ -6021,6 +6243,9 @@ function setupEventListeners() {
       if (!state.salonMessages[job.targetId].some(m => m.id === realMsgId)) {
         state.salonMessages[job.targetId].push(realMsgPayload);
       }
+      updateCachedSalonPreview(job.targetId, realMsgPayload, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       if (isConnected) {
         state.socket.emit('salon_message', realMsgPayload);
       } else {
@@ -6575,6 +6800,9 @@ function setupEventListeners() {
       if (!isSalon && state.activeContact) {
         if (!state.directMessages[targetId]) state.directMessages[targetId] = [];
         state.directMessages[targetId].push(realMsgPayload);
+        updateCachedContactPreview(targetId, realMsgPayload, { unreadCount: 0 });
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
         if (isConnected) {
           state.socket.emit('private_message', realMsgPayload);
         } else {
@@ -6590,6 +6818,9 @@ function setupEventListeners() {
         if (!state.salonMessages[targetId].some(m => m.id === realMsgId)) {
           state.salonMessages[targetId].push(realMsgPayload);
         }
+        updateCachedSalonPreview(targetId, realMsgPayload, { unreadCount: 0 });
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
         if (isConnected) {
           state.socket.emit('salon_message', realMsgPayload);
         } else {
@@ -9057,10 +9288,16 @@ async function loadContacts() {
   }
 
   const newUnreadCounts = {};
+  const isDocVisible = !document.hidden && document.visibilityState === 'visible' && (typeof document.hasFocus === 'function' ? document.hasFocus() : true);
   (state.contacts || []).forEach(c => {
     const count = Number(c.unreadCount) || 0;
-    if (state.activeContact && String(state.activeContact.id) === String(c.id)) {
+    const isActiveVisibleContact = Boolean(isDocVisible && state.activeContact && String(state.activeContact.id) === String(c.id));
+    if (isActiveVisibleContact) {
       newUnreadCounts[c.id] = 0;
+      c.unreadCount = 0;
+      if (count > 0) {
+        markConversationReadLocally({ contactId: c.id, emitToServer: true });
+      }
     } else {
       newUnreadCounts[c.id] = count;
     }
@@ -10367,14 +10604,17 @@ function getLastMessageInfo(type, id, item) {
 
   if (type === 'contact') {
     const history = state.directMessages[id];
-    if (history && history.length > 0) {
-      const lastMsg = history[history.length - 1];
-      content = lastMsg.content;
-      timestamp = lastMsg.timestamp || lastMsg.created_at;
-      senderId = lastMsg.senderId || lastMsg.sender_id;
-      isRead = Boolean(lastMsg.is_read === 1 || lastMsg.is_read === true || lastMsg.isRead === true);
-      isPending = Boolean(lastMsg.isPending || lastMsg.pending);
-    } else if (item && item.last_message) {
+    const lastHist = (history && history.length > 0) ? history[history.length - 1] : null;
+    const histTs = lastHist ? new Date(lastHist.timestamp || lastHist.created_at || 0).getTime() : 0;
+    const itemTs = (item && item.last_message_time) ? new Date(item.last_message_time).getTime() : 0;
+
+    if (lastHist && (histTs >= itemTs || !item || !item.last_message)) {
+      content = lastHist.content;
+      timestamp = lastHist.timestamp || lastHist.created_at;
+      senderId = lastHist.senderId || lastHist.sender_id;
+      isRead = Boolean(lastHist.is_read === 1 || lastHist.is_read === true || lastHist.isRead === true);
+      isPending = Boolean(lastHist.isPending || lastHist.pending || lastHist.status === 'pending');
+    } else if (item && item.last_message !== null && item.last_message !== undefined) {
       content = item.last_message;
       timestamp = item.last_message_time;
       senderId = item.last_sender_id;
@@ -10384,13 +10624,17 @@ function getLastMessageInfo(type, id, item) {
     }
   } else if (type === 'salon') {
     const history = state.salonMessages[id];
-    if (history && history.length > 0) {
-      const lastMsg = history[history.length - 1];
-      content = lastMsg.content;
-      timestamp = lastMsg.timestamp || lastMsg.created_at;
-      senderId = lastMsg.senderId || lastMsg.sender_id;
-      isRead = Boolean(lastMsg.is_read === 1 || lastMsg.is_read === true || lastMsg.isRead === true);
-    } else if (item && item.last_message) {
+    const lastHist = (history && history.length > 0) ? history[history.length - 1] : null;
+    const histTs = lastHist ? new Date(lastHist.timestamp || lastHist.created_at || 0).getTime() : 0;
+    const itemTs = (item && item.last_activity) ? new Date(item.last_activity).getTime() : 0;
+
+    if (lastHist && (histTs >= itemTs || !item || !item.last_message)) {
+      content = lastHist.content;
+      timestamp = lastHist.timestamp || lastHist.created_at;
+      senderId = lastHist.senderId || lastHist.sender_id;
+      isRead = Boolean(lastHist.is_read === 1 || lastHist.is_read === true || lastHist.isRead === true);
+      isPending = Boolean(lastHist.isPending || lastHist.pending || lastHist.status === 'pending');
+    } else if (item && item.last_message !== null && item.last_message !== undefined) {
       content = item.last_message;
       timestamp = item.last_activity || item.created_at;
       senderId = item.last_sender_id;
@@ -11189,7 +11433,6 @@ function selectContact(contact) {
       state.socket.emit('leave_active_chat', { partnerId: state.activeContact.id });
     }
     state.socket.emit('enter_active_chat', { partnerId: contact.id });
-    state.socket.emit('mark_read', { senderId: contact.id });
   }
 
   hideMentionsPopover();
@@ -11199,7 +11442,7 @@ function selectContact(contact) {
   state.activeSalon = null;
   state.activeSalonMembers = [];
   state.activeSupportSession = null;
-  state.unreadCounts[contact.id] = 0;
+  markConversationReadLocally({ contactId: contact.id, emitToServer: true });
   if (typeof syncActiveChatToServiceWorker === 'function') {
     syncActiveChatToServiceWorker({ contactId: contact.id, isVisible: true });
   }
@@ -11286,7 +11529,8 @@ function selectContact(contact) {
     if (el) el.style.display = 'flex';
   });
 
-  renderContactsList();
+  renderCurrentActiveTabFeed();
+  updateAllTabsBadges();
   const btnRefreshChat = document.getElementById('btn-refresh-chat');
   if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
   loadDirectHistory(contact.id);
@@ -11453,14 +11697,16 @@ async function loadDirectHistory(targetUserId, loadMore = false) {
       if (newMsgs.length > 0) {
         pag.oldestTimestamp = newMsgs[0].timestamp;
         if (newMsgs.length < 20) pag.hasMore = false;
+        updateCachedContactPreview(targetUserId, newMsgs[newMsgs.length - 1], { unreadCount: 0 });
       } else {
         pag.hasMore = false;
+        updateCachedContactPreview(targetUserId, null, { unreadCount: 0 });
       }
       if (window.digiStore) {
         window.digiStore.saveMessagesBatch(newMsgs).catch(() => { });
         window.digiStore.pruneOldMessages().catch(() => { });
       }
-      renderContactsList();
+      renderCurrentActiveTabFeed();
       updateAllTabsBadges();
       if (hasChanged && state.activeContact && String(state.activeContact.id) === String(targetUserId)) {
         renderDirectFeed(targetUserId);
@@ -12942,6 +13188,96 @@ function linkifyText(text) {
   return escaped.replace(/\n/g, '<br>');
 }
 
+function formatCollapsibleMessageHtml(text, options = {}) {
+  if (!text) return '';
+  const normalized = String(text)
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\n{3,}/g, '\n\n');
+
+  const isCaption = Boolean(options && options.isCaption);
+  const maxChars = Number(options && options.maxChars) || (isCaption ? 260 : 520);
+  const maxLines = Number(options && options.maxLines) || (isCaption ? 5 : 10);
+  const minHiddenChars = isCaption ? 30 : 45;
+
+  const lines = normalized.split('\n');
+  const exceedsLines = lines.length > maxLines;
+  const exceedsChars = normalized.length > maxChars;
+
+  if (!exceedsLines && !exceedsChars) {
+    return linkifyText(normalized);
+  }
+
+  let cutIdx = normalized.length;
+  if (exceedsLines) {
+    cutIdx = Math.min(cutIdx, lines.slice(0, maxLines).join('\n').length);
+  }
+  if (exceedsChars) {
+    cutIdx = Math.min(cutIdx, maxChars);
+  }
+
+  // Avoid cutting inside a URL (https://...) or @mention or mid-word
+  const urlOrMentionRegex = /(https?:\/\/[^\s]+|@[a-zA-Z0-9_\-]+)/g;
+  let tokenMatch;
+  while ((tokenMatch = urlOrMentionRegex.exec(normalized)) !== null) {
+    const start = tokenMatch.index;
+    const end = start + tokenMatch[0].length;
+    if (start < cutIdx && cutIdx < end) {
+      cutIdx = start > 24 ? start : end;
+      break;
+    }
+  }
+
+  if (cutIdx < normalized.length && !/\s/.test(normalized[cutIdx])) {
+    const windowStart = Math.max(0, cutIdx - 60);
+    const sliceWindow = normalized.slice(windowStart, cutIdx);
+    const lastSpaceRel = Math.max(sliceWindow.lastIndexOf(' '), sliceWindow.lastIndexOf('\n'));
+    if (lastSpaceRel > 12) {
+      cutIdx = windowStart + lastSpaceRel;
+    }
+  }
+
+  const shortText = normalized.slice(0, cutIdx).trimEnd();
+  const remainingText = normalized.slice(cutIdx).trim();
+
+  // Never show "Lire la suite" for a tiny tail of 1-2 words
+  if (!shortText || (remainingText.length < minHiddenChars && !exceedsLines)) {
+    return linkifyText(normalized);
+  }
+
+  return `<span class="msg-collapsible is-collapsed" data-collapsed="true"><span class="msg-text-short">${linkifyText(shortText)}<span class="msg-ellipsis">…</span></span><span class="msg-text-full">${linkifyText(normalized)}</span><button type="button" class="msg-read-more-btn" onclick="window.toggleMessageReadMore(event, this)" onpointerdown="event.stopPropagation()" ontouchstart="event.stopPropagation()">Lire la suite</button></span>`;
+}
+
+window.toggleMessageReadMore = function (event, btnEl) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (!btnEl) return;
+  const wrapper = btnEl.closest('.msg-collapsible');
+  if (!wrapper) return;
+  const isCollapsed = wrapper.classList.contains('is-collapsed');
+  if (isCollapsed) {
+    wrapper.classList.remove('is-collapsed');
+    wrapper.dataset.collapsed = 'false';
+    btnEl.textContent = 'Voir moins';
+  } else {
+    wrapper.classList.add('is-collapsed');
+    wrapper.dataset.collapsed = 'true';
+    btnEl.textContent = 'Lire la suite';
+  }
+};
+
+window.expandCollapsibleForElement = function (el) {
+  if (!el || typeof el.closest !== 'function') return;
+  const wrapper = el.closest('.msg-collapsible.is-collapsed');
+  if (!wrapper) return;
+  wrapper.classList.remove('is-collapsed');
+  wrapper.dataset.collapsed = 'false';
+  const btn = wrapper.querySelector('.msg-read-more-btn');
+  if (btn) btn.textContent = 'Voir moins';
+};
+
 // ---- Link Preview Engine (with Promise Caching & Hotlink Protection) ----
 const _linkPreviewCache = new Map(); // url -> Promise<data>
 
@@ -13297,7 +13633,7 @@ function createMessageRowElement(msg, isSos = false) {
   let bodyHtml = '';
   let textContent = '';
   const mediaCaption = (parsedContent && typeof parsedContent.caption === 'string') ? parsedContent.caption.trim() : '';
-  const mediaCaptionHtml = mediaCaption ? `<div class="msg-media-caption">${linkifyText(mediaCaption)}</div>` : '';
+  const mediaCaptionHtml = mediaCaption ? `<div class="msg-media-caption">${formatCollapsibleMessageHtml(mediaCaption, { isCaption: true })}</div>` : '';
 
   if (parsedContent && parsedContent.type === 'sticker') {
     const fn = escapeHtml(parsedContent.name || 'Sticker');
@@ -13828,7 +14164,7 @@ function createMessageRowElement(msg, isSos = false) {
         }
       }
 
-      bodyHtml = linkifyText(textContent);
+      bodyHtml = formatCollapsibleMessageHtml(textContent);
     }
 
     const timeStr = msg.timestamp ? safeParseDate(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
@@ -15701,6 +16037,10 @@ function createMessageRowElement(msg, isSos = false) {
         state.directMessages[state.activeContact.id] = [];
       }
       state.directMessages[state.activeContact.id].push(msgPayload);
+      state.unreadCounts[state.activeContact.id] = 0;
+      updateCachedContactPreview(state.activeContact.id, msgPayload, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       appendMessageToFeed(msgPayload, false, true);
 
     } else if (state.activeSalon) {
@@ -15776,6 +16116,10 @@ function createMessageRowElement(msg, isSos = false) {
         state.salonMessages[salonId] = [];
       }
       state.salonMessages[salonId].push(msgPayload);
+      state.unreadSalonCounts[salonId] = 0;
+      updateCachedSalonPreview(salonId, msgPayload, { unreadCount: 0 });
+      renderCurrentActiveTabFeed();
+      updateAllTabsBadges();
       appendMessageToFeed(msgPayload, false, true);
 
     } else if (state.activeSupportSession) {
@@ -16068,7 +16412,31 @@ function createMessageRowElement(msg, isSos = false) {
     }, true);
   }
 
+  function syncSidebarTabPillsAndContainers() {
+    const validTabs = ['all', 'unread', 'contacts', 'salons', 'archived', 'support'];
+    const tab = validTabs.includes(state.activeTab) ? state.activeTab : 'all';
+    state.activeTab = tab;
+
+    document.querySelectorAll('#sidebar-tabs-row .tab-btn').forEach(btn => {
+      const isMatch = btn.id === `tab-btn-${tab}` || btn.dataset.tab === tab;
+      btn.classList.toggle('active', isMatch);
+    });
+
+    const feeds = {
+      all: document.getElementById('all-list-container'),
+      unread: document.getElementById('unread-list-container'),
+      contacts: document.getElementById('contacts-list-container'),
+      salons: document.getElementById('salons-list-container'),
+      archived: document.getElementById('archived-list-container'),
+      support: document.getElementById('support-list-container')
+    };
+    Object.keys(feeds).forEach(k => {
+      if (feeds[k]) feeds[k].style.display = (k === tab) ? 'block' : 'none';
+    });
+  }
+
   function renderCurrentActiveTabFeed() {
+    syncSidebarTabPillsAndContainers();
     if (state.activeTab === 'all') {
       renderAllConversationsList();
     } else if (state.activeTab === 'unread') {
@@ -16083,6 +16451,7 @@ function createMessageRowElement(msg, isSos = false) {
       renderSupportConversations();
     }
   }
+  window.renderCurrentActiveTabFeed = renderCurrentActiveTabFeed;
 
   function updateAllTabsBadges() {
     const contactsUnread = (state.contacts || []).reduce((acc, c) => {
@@ -16163,6 +16532,7 @@ function createMessageRowElement(msg, isSos = false) {
       }
     }
   }
+  window.updateAllTabsBadges = updateAllTabsBadges;
 
   let _baseFaviconHref = null;
   let _lastFaviconBadgeCount = -1;
@@ -16429,7 +16799,9 @@ function createMessageRowElement(msg, isSos = false) {
       state.socket.emit('support_mark_read', { senderId });
     }
 
-    switchTab('support');
+    if (state.activeTab !== 'all' && state.activeTab !== 'unread' && state.activeTab !== 'archived' && state.activeTab !== 'support') {
+      switchTab('support');
+    }
     state.activeOfficialChannel = false;
     resetOfficialChannelBannerState();
     state.activeSupportSession = senderId;
@@ -16446,7 +16818,8 @@ function createMessageRowElement(msg, isSos = false) {
     if (conv) {
       conv.unread_count = 0;
     }
-    renderSupportConversations();
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
     let studentName = conv ? conv.sender_name : (senderId || 'Formateur / Étudiant');
     let ctxTitle = 'Assistance SOS';
     if (conv && conv.context_data) {
@@ -17142,11 +17515,18 @@ function createMessageRowElement(msg, isSos = false) {
           try { localStorage.setItem(`digicom_cached_salons_${uId}`, JSON.stringify(state.salons)); } catch (e) { }
         }
         const newSalonCounts = {};
+        const isDocVisible = !document.hidden && document.visibilityState === 'visible' && (typeof document.hasFocus === 'function' ? document.hasFocus() : true);
         state.salons.forEach(s => {
-          if (s.unread_count !== undefined && (!state.activeSalon || String(state.activeSalon.id) !== String(s.id))) {
-            newSalonCounts[s.id] = s.unread_count;
-          } else if (state.activeSalon && String(state.activeSalon.id) === String(s.id)) {
+          const count = Number(s.unread_count) || 0;
+          const isActiveVisibleSalon = Boolean(isDocVisible && state.activeSalon && String(state.activeSalon.id) === String(s.id));
+          if (isActiveVisibleSalon) {
             newSalonCounts[s.id] = 0;
+            s.unread_count = 0;
+            if (count > 0) {
+              markConversationReadLocally({ salonId: s.id, emitToServer: true });
+            }
+          } else {
+            newSalonCounts[s.id] = count;
           }
         });
         state.unreadSalonCounts = newSalonCounts;
@@ -17270,7 +17650,6 @@ function createMessageRowElement(msg, isSos = false) {
         state.socket.emit('leave_active_chat', { partnerId: state.activeSalon.id });
       }
       state.socket.emit('enter_active_chat', { partnerId: salon.id });
-      state.socket.emit('salon_mark_read', { salonId: salon.id });
     }
 
     if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
@@ -17281,8 +17660,7 @@ function createMessageRowElement(msg, isSos = false) {
     state.activeSalonMembers = [];
     state.activeContact = null;
     state.activeSupportSession = null;
-    state.activeTab = 'salons';
-    state.unreadSalonCounts[salon.id] = 0;
+    markConversationReadLocally({ salonId: salon.id, emitToServer: true });
     if (typeof syncActiveChatToServiceWorker === 'function') {
       syncActiveChatToServiceWorker({ salonId: salon.id, isVisible: true });
     }
@@ -17364,7 +17742,8 @@ function createMessageRowElement(msg, isSos = false) {
     const feed = document.getElementById('messages-feed');
     if (feed) feed.innerHTML = '';
 
-    renderSalonsList();
+    renderCurrentActiveTabFeed();
+    updateAllTabsBadges();
     const btnRefreshChat = document.getElementById('btn-refresh-chat');
     if (btnRefreshChat) btnRefreshChat.style.display = 'flex';
     await loadSalonHistory(salon.id);
@@ -17450,7 +17829,14 @@ function createMessageRowElement(msg, isSos = false) {
           state.salonMessages[salonId] = state.salonMessages[salonId].slice(-200);
         }
         state.unreadSalonCounts[salonId] = 0;
-        renderSalonsList();
+        const loadedSalonMsgs = state.salonMessages[salonId] || [];
+        if (loadedSalonMsgs.length > 0) {
+          updateCachedSalonPreview(salonId, loadedSalonMsgs[loadedSalonMsgs.length - 1], { unreadCount: 0 });
+        } else {
+          updateCachedSalonPreview(salonId, null, { unreadCount: 0 });
+        }
+        renderCurrentActiveTabFeed();
+        updateAllTabsBadges();
         const messages = state.salonMessages[salonId];
 
         if (messages.length === 0) {
@@ -21250,6 +21636,9 @@ function createMessageRowElement(msg, isSos = false) {
       if (state.directMessages[destId]) {
         state.directMessages[destId].push(msgRecord);
       }
+      updateCachedContactPreview(destId, msgRecord, { unreadCount: 0 });
+      if (typeof window.renderCurrentActiveTabFeed === 'function') window.renderCurrentActiveTabFeed();
+      if (typeof window.updateAllTabsBadges === 'function') window.updateAllTabsBadges();
     } else if (destType === 'salon') {
       const msgRecord = {
         id: msgId,
@@ -21267,6 +21656,9 @@ function createMessageRowElement(msg, isSos = false) {
       if (state.salonMessages[destId]) {
         state.salonMessages[destId].push(msgRecord);
       }
+      updateCachedSalonPreview(destId, msgRecord, { unreadCount: 0 });
+      if (typeof window.renderCurrentActiveTabFeed === 'function') window.renderCurrentActiveTabFeed();
+      if (typeof window.updateAllTabsBadges === 'function') window.updateAllTabsBadges();
     }
 
     if (window.closeModal) window.closeModal('modal-forward-file');
@@ -21671,7 +22063,9 @@ function createMessageRowElement(msg, isSos = false) {
             parent.closest('.msg-actions') ||
             parent.closest('.media-download-overlay') ||
             parent.closest('.voice-main-content') ||
-            parent.closest('.msg-deleted-badge')) {
+            parent.closest('.msg-deleted-badge') ||
+            parent.closest('.msg-text-short') ||
+            parent.closest('.msg-read-more-btn')) {
             return NodeFilter.FILTER_REJECT;
           }
           return NodeFilter.FILTER_ACCEPT;
@@ -21780,6 +22174,9 @@ function createMessageRowElement(msg, isSos = false) {
     inChatSearchState.currentIndex = nextIdx;
     const currentMatch = matches[nextIdx];
     if (currentMatch) {
+      if (typeof window.expandCollapsibleForElement === 'function') {
+        window.expandCollapsibleForElement(currentMatch);
+      }
       currentMatch.classList.add('current-active');
       const feed = document.getElementById('messages-feed');
       if (feed) {
@@ -21819,6 +22216,9 @@ function createMessageRowElement(msg, isSos = false) {
 
     if (matches.length > 0) {
       inChatSearchState.currentIndex = 0;
+      if (typeof window.expandCollapsibleForElement === 'function') {
+        window.expandCollapsibleForElement(matches[0]);
+      }
       matches[0].classList.add('current-active');
       const feed = document.getElementById('messages-feed');
       if (feed) {

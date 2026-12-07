@@ -1709,6 +1709,56 @@ input[type="search"] {
   box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.5) !important;
 }
 
+/* WhatsApp-style Long Message Collapsible ("Lire la suite" / "Voir moins") */
+.msg-collapsible {
+  display: inline;
+}
+
+.msg-collapsible.is-collapsed .msg-text-full {
+  display: none;
+}
+
+.msg-collapsible:not(.is-collapsed) .msg-text-short {
+  display: none;
+}
+
+.msg-ellipsis {
+  opacity: 0.72;
+  letter-spacing: 0.04em;
+}
+
+.msg-read-more-btn {
+  display: block;
+  margin-top: 5px;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  font-size: 0.87rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #34d399;
+  cursor: pointer;
+  text-align: left;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.15s ease;
+}
+
+.message-row.me .msg-read-more-btn {
+  color: #7dd3fc;
+}
+
+.msg-read-more-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.92;
+}
+
+.msg-read-more-btn:active {
+  opacity: 0.72;
+}
+
 /* WhatsApp / Telegram Miniature Message Reaction Pill Badge */
 .msg-reaction-badge {
   position: absolute;
