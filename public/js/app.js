@@ -30,12 +30,15 @@ let state = {
   processedMsgIds: new Set(),
   pinned: new Set(),
   archived: new Set(),
+  lockedChats: new Set(),
+  hasChatLockPin: false,
+  unlockedChatKey: null,
   systemAnnouncements: [],
   activeOfficialChannel: false
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1568';
+const DIGICOM_ASSET_VERSION = '1573';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Centralized Left-Sidebar Preview, Unread & Multi-Device Read Sync Helpers
@@ -671,6 +674,14 @@ window.handleNativeAndroidBack = function () {
 
   // 3. Image / Video Lightbox
   const lightbox = document.getElementById('image-lightbox');
+  // 2.85 Targeted Chat Lock PIN Modal
+  const chatLockModal = document.getElementById('chat-lock-pin-modal');
+  if (chatLockModal && chatLockModal.style.display !== 'none') {
+    if (typeof window.closeChatLockModal === 'function') window.closeChatLockModal();
+    else chatLockModal.style.display = 'none';
+    return true;
+  }
+
   // 2.9 Media Preview & Caption Composer Overlay
   const mediaCaptionModal = document.getElementById('media-caption-modal');
   if (mediaCaptionModal && mediaCaptionModal.style.display !== 'none') {
@@ -1127,7 +1138,12 @@ async function authFetch(url, options = {}, retries = 1) {
       headers,
       credentials: 'include'
     });
-    if ((res.status === 401 || res.status === 403) && url !== '/api/login' && url !== '/api/setup') {
+    if (
+      (res.status === 401 || res.status === 403) &&
+      url !== '/api/login' &&
+      url !== '/api/setup' &&
+      !String(url || '').startsWith('/api/user/chat-locks/')
+    ) {
       if (res.status === 403) {
         const cloned = res.clone();
         cloned.json().then(errData => {
@@ -1425,9 +1441,17 @@ async function initAppInterface() {
         if (cachedSalons && (!state.salons || state.salons.length === 0)) {
           state.salons = JSON.parse(cachedSalons);
         }
+        if (typeof window.hydrateChatLocksFromCache === 'function') {
+          window.hydrateChatLocksFromCache(uId);
+        }
       }
     } catch (e) { }
   }
+
+  // Always fetch latest chat lock settings from server (background when cached, awaited on fresh load)
+  const chatLocksSyncPromise = (typeof window.loadChatLocksFromServer === 'function')
+    ? window.loadChatLocksFromServer().catch(() => { })
+    : Promise.resolve();
 
   // If no cached contacts/salons in storage yet, fetch them from server before initial render
   const hasLocalFeedData = (state.contacts && state.contacts.length > 0) || (state.salons && state.salons.length > 0);
@@ -1435,7 +1459,8 @@ async function initAppInterface() {
     await Promise.all([
       loadContacts().catch(() => { }),
       loadSalons().catch(() => { }),
-      loadOfficialAnnouncements().catch(() => { })
+      loadOfficialAnnouncements().catch(() => { }),
+      chatLocksSyncPromise
     ]);
   } else {
     await loadOfficialAnnouncements().catch(() => { });
@@ -1470,13 +1495,13 @@ async function initAppInterface() {
   } else if (localStorage.getItem('digicom_active_contact')) {
     const savedContactId = localStorage.getItem('digicom_active_contact');
     const found = (state.contacts || []).find(c => String(c.id) === String(savedContactId));
-    if (found) {
+    if (found && !(typeof window.isConversationLocked === 'function' && window.isConversationLocked('direct', found.id))) {
       await selectContact(found);
     }
   } else if (localStorage.getItem('digicom_active_salon')) {
     const savedSalonId = localStorage.getItem('digicom_active_salon');
     const found = (state.salons || []).find(s => String(s.id) === String(savedSalonId));
-    if (found) {
+    if (found && !(typeof window.isConversationLocked === 'function' && window.isConversationLocked('salon', found.id))) {
       await selectSalon(found);
     }
   }
@@ -1974,20 +1999,46 @@ function initSocket() {
       state.systemAnnouncements.push(incoming);
     }
 
-    if (state.activeOfficialChannel) {
+    const plainPreview = String(incoming.content || '')
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+      .replace(/^#{1,3}\s+/gm, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\s*\n+\s*/g, ' ')
+      .trim();
+    const shortPreview = plainPreview.length > 110 ? plainPreview.substring(0, 107) + '...' : (plainPreview || 'Nouvelle annonce officielle — appuyez pour lire');
+
+    if (state.activeOfficialChannel && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
       markOfficialAnnouncementsSeen();
       renderOfficialAnnouncementsFeed(incoming.id);
-    } else if (typeof showInAppToast === 'function') {
-      showInAppToast({
-        title: `📢 ${incoming.title}`,
-        body: 'Nouvelle annonce officielle — appuyez pour lire',
-        type: 'private',
-        onClick: () => {
-          if (typeof window.openOfficialAnnouncementsChannel === 'function') {
-            window.openOfficialAnnouncementsChannel(incoming.id);
+      if (typeof playNotificationSound === 'function') playNotificationSound();
+    } else {
+      if (state.activeOfficialChannel) {
+        renderOfficialAnnouncementsFeed(incoming.id);
+      }
+      if (!document.hidden && typeof showInAppToast === 'function') {
+        showInAppToast({
+          title: incoming.title,
+          body: shortPreview,
+          type: 'private',
+          onClick: () => {
+            if (typeof window.openOfficialAnnouncementsChannel === 'function') {
+              window.openOfficialAnnouncementsChannel(incoming.id);
+            }
           }
-        }
-      });
+        });
+      }
+      const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
+      const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+      if (!document.hidden || isElectronApp) {
+        if (typeof playNotificationSound === 'function') playNotificationSound();
+      }
+      const hasWebPushSub = Boolean(state.pushClient && state.pushClient.isSubscribed);
+      if (isElectronApp || (!isElectronApp && isWindowAway && !hasWebPushSub)) {
+        showLocalNotification(incoming.title, shortPreview, {
+          channel: 'official',
+          announcementId: String(incoming.id)
+        });
+      }
     }
     renderCurrentActiveTabFeed();
     updateAllTabsBadges();
@@ -2126,14 +2177,18 @@ function initSocket() {
         : (typeof msg.content === 'object' ? (msg.content.text || msg.content.caption || 'Nouveau fichier') : msg.content);
       if (!textSnippet) textSnippet = 'Nouveau message';
 
+      const isLockedDirect = typeof window.isConversationLocked === 'function' && window.isConversationLocked('direct', otherPartyId);
+      const safeDirectTitle = isLockedDirect ? 'DigiCom' : (msg.senderName || 'Discussion');
+      const safeDirectBody = isLockedDirect ? 'Nouveau message (discussion verrouillée)' : textSnippet;
+
       const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
       const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
 
       // If page is visible (user is in Digicom but on another conversation/tab), show in-app toast
       if (!document.hidden) {
         showInAppToast({
-          title: msg.senderName || 'Discussion',
-          body: textSnippet,
+          title: safeDirectTitle,
+          body: safeDirectBody,
           type: 'private',
           senderId: otherPartyId
         });
@@ -2147,7 +2202,7 @@ function initSocket() {
       // Native OS notification: always in Electron when window is hidden/unfocused, or Web fallback when WebPush is not active
       const hasWebPushSub = Boolean(state.pushClient && state.pushClient.isSubscribed);
       if ((isElectronApp && isWindowAway) || (!isElectronApp && isWindowAway && !hasWebPushSub)) {
-        showLocalNotification(msg.senderName || 'DigiCom', textSnippet, {
+        showLocalNotification(isLockedDirect ? 'DigiCom' : (msg.senderName || 'DigiCom'), safeDirectBody, {
           channel: 'direct',
           contactId: String(otherPartyId),
           messageId: msg.id
@@ -2178,6 +2233,12 @@ function initSocket() {
       requestAnimationFrame(() => scrollToBottom(false));
       setTimeout(() => scrollToBottom(true), 80);
     }
+  });
+
+  // Cross-Device Targeted Chat Lock Sync
+  state.socket.on('chat_locks_updated', (data) => {
+    if (!data || typeof window.applyChatLocksPayload !== 'function') return;
+    window.applyChatLocksPayload(data);
   });
 
   // Cross-Device Read & Notification Dismissal Sync (PC <-> Android <-> PWA)
@@ -2739,14 +2800,16 @@ function initSocket() {
           return;
         }
 
-        const notifTitle = `${salonName} • ${msg.senderName || msg.sender_name || 'Membre'}`;
+        const isLockedSalon = typeof window.isConversationLocked === 'function' && window.isConversationLocked('salon', salonId);
+        const notifTitle = isLockedSalon ? 'DigiCom' : `${salonName} • ${msg.senderName || msg.sender_name || 'Membre'}`;
+        const safeSalonBody = isLockedSalon ? 'Nouveau message (discussion verrouillée)' : snippet;
         const isElectronApp = Boolean(window.digicomDesktop && window.digicomDesktop.isElectron);
         const isWindowAway = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
 
         if (!document.hidden) {
           showInAppToast({
             title: notifTitle,
-            body: snippet,
+            body: safeSalonBody,
             type: 'private'
           });
         }
@@ -2757,7 +2820,7 @@ function initSocket() {
 
         const hasWebPushSub = Boolean(state.pushClient && state.pushClient.isSubscribed);
         if ((isElectronApp && isWindowAway) || (!isElectronApp && isWindowAway && !hasWebPushSub)) {
-          showLocalNotification(notifTitle, snippet, {
+          showLocalNotification(notifTitle, safeSalonBody, {
             channel: 'salon',
             salonId: String(salonId),
             messageId: msg.id
@@ -3651,6 +3714,10 @@ window.handleDesktopNotificationNavigation = function (meta) {
     if (typeof window.stopMeetingRingtone === 'function') {
       window.stopMeetingRingtone();
     }
+    if (meta.channel === 'official' && typeof window.openOfficialAnnouncementsChannel === 'function') {
+      window.openOfficialAnnouncementsChannel(meta.announcementId || null);
+      return;
+    }
     const isMeetingClick = Boolean(
       meta.type === 'meeting'
       || meta.roomName
@@ -3740,9 +3807,38 @@ function formatStructuredAnnouncementHtml(rawText) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-  const inlineFormat = (str) => str
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+  const buildInlineImageHtml = (rawAlt, rawUrl) => {
+    const safeUrl = sanitizeMediaUrl(rawUrl);
+    if (!safeUrl) return '';
+    const cleanAlt = String(rawAlt || '').trim();
+    const isGenericAlt = !cleanAlt || /^(image|aper[çc]u|illustration|l[ée]gende)$/i.test(cleanAlt);
+    const escapedUrl = escapeHtml(safeUrl);
+    const escapedAlt = escapeHtml(cleanAlt || 'Illustration');
+    const safeUrlJs = escapedUrl.replace(/'/g, "\\'");
+    const safeAltJs = escapedAlt.replace(/'/g, "\\'");
+    return `
+      <figure class="official-inline-figure">
+        <img src="${escapedUrl}" alt="${escapedAlt}" class="official-inline-image" loading="lazy" onclick="window.openLightbox && window.openLightbox('${safeUrlJs}', '${safeAltJs}', event)">
+        ${!isGenericAlt ? `<figcaption class="official-inline-caption">${escapedAlt}</figcaption>` : ''}
+      </figure>
+    `;
+  };
+
+  const inlineFormat = (str) => {
+    // Protect inline Markdown images ![alt](url) before auto-linkifying bare URLs
+    const imgTokens = [];
+    let working = str.replace(/!\[([^\]]*)\]\(((?:\/uploads\/|https?:\/\/)[^)\s]+)\)/g, (_m, alt, url) => {
+      const idx = imgTokens.length;
+      imgTokens.push(buildInlineImageHtml(alt, url));
+      return `__DIGI_ANN_IMG_${idx}__`;
+    });
+
+    working = working
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+
+    return working.replace(/__DIGI_ANN_IMG_(\d+)__/g, (_m, idx) => imgTokens[Number(idx)] || '');
+  };
 
   const lines = safe.replace(/\r\n/g, '\n').split('\n');
   const htmlParts = [];
@@ -3752,7 +3848,12 @@ function formatStructuredAnnouncementHtml(rawText) {
     const line = lines[i];
     const trimmed = line.trim();
 
-    if (/^#{1,3}\s+/.test(trimmed)) {
+    const standaloneImgMatch = trimmed.match(/^!\[([^\]]*)\]\(((?:\/uploads\/|https?:\/\/)[^)\s]+)\)$/);
+    if (standaloneImgMatch) {
+      if (inList) { htmlParts.push('</ul>'); inList = false; }
+      const figHtml = buildInlineImageHtml(standaloneImgMatch[1], standaloneImgMatch[2]);
+      if (figHtml) htmlParts.push(figHtml);
+    } else if (/^#{1,3}\s+/.test(trimmed)) {
       if (inList) { htmlParts.push('</ul>'); inList = false; }
       htmlParts.push(`<h4>${inlineFormat(trimmed.replace(/^#{1,3}\s+/, ''))}</h4>`);
     } else if (/^[-•*]\s+/.test(trimmed)) {
@@ -3813,6 +3914,7 @@ function getOfficialChannelCardItem() {
   const lastAnn = list[list.length - 1];
   const ts = lastAnn.created_at || lastAnn.timestamp;
   const plainBody = String(lastAnn.content || '')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
     .replace(/^#{1,3}\s+/gm, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\s*\n+\s*/g, ' ')
@@ -4044,7 +4146,7 @@ window.openOfficialAnnouncementsChannel = async function (highlightId = null) {
   [
     'menu-item-files', 'menu-item-members', 'menu-item-salon-meeting', 'menu-item-salon-tasks',
     'menu-item-salon-broadcast', 'menu-item-salon-search', 'menu-item-salon-decisions', 'menu-item-salon-caisse',
-    'menu-item-direct-contract', 'menu-item-direct-deadlines', 'menu-item-direct-privacy', 'menu-item-direct-payments', 'menu-item-direct-files'
+    'menu-item-direct-contract', 'menu-item-direct-deadlines', 'menu-item-direct-privacy', 'menu-item-direct-payments', 'menu-item-direct-files', 'menu-item-chat-lock'
   ].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
@@ -4410,6 +4512,7 @@ function setupEventListeners() {
       }
       localStorage.removeItem('digicom_active_contact');
       localStorage.removeItem('digicom_active_salon');
+      state.unlockedChatKey = null;
       state.activeContact = null;
       state.activeSalon = null;
       cancelReply();
@@ -10822,21 +10925,44 @@ function renderConversationCardHtml({ type, id, title, avatarInitial, avatarUrl,
   const isPinned = Boolean(state.pinned && state.pinned.has(String(id)));
   const pinIconHtml = isPinned ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="color: #34d399; margin-left: 3px; flex-shrink: 0;" title="Épinglé en haut"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.89A2 2 0 0 1 15 10.77V7h1a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1h1v3.77a2 2 0 0 1-1.11 1.79l-1.78.89A2 2 0 0 0 5 15.24Z"></path></svg>` : '';
 
+  const lockChannelType = type === 'salon' ? 'salon' : (type === 'contact' ? 'direct' : null);
+  const isLockedConv = Boolean(lockChannelType && typeof window.isConversationLocked === 'function' && window.isConversationLocked(lockChannelType, id));
+  const lockBadgeSvgHtml = isLockedConv
+    ? `<span class="conv-lock-svg-badge" title="Discussion verrouillée"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span>`
+    : '';
+  const lockedPreviewHtml = `<span class="conv-locked-preview"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg><span>Discussion verrouillée</span></span>`;
+
+  let renderedTitleHtml = escapeHtml(title);
+  if (isLockedConv) {
+    const rawStr = String(title || '');
+    const chars = Array.from(rawStr);
+    const keepLen = rawStr.startsWith('#') ? 3 : 2;
+    const visiblePart = chars.slice(0, keepLen).join('');
+    const hiddenPart = chars.slice(keepLen).join('');
+    renderedTitleHtml = hiddenPart
+      ? `<span class="conv-name-visible">${escapeHtml(visiblePart)}</span><span class="conv-name-blurred" aria-hidden="true">${escapeHtml(hiddenPart)}</span>`
+      : escapeHtml(visiblePart);
+  }
+
+  const safeAltTitle = isLockedConv ? 'Discussion verrouillée' : escapeHtml(title);
   const avatarContentHtml = avatarUrl
-    ? `<img src="${escapeHtml(avatarUrl)}" class="contact-avatar-img" alt="${escapeHtml(title)}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${avatarInitial}</span>`
+    ? `<img src="${escapeHtml(avatarUrl)}" class="contact-avatar-img" alt="${safeAltTitle}" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="avatar-fallback" style="display:none;">${avatarInitial}</span>`
     : `<span>${avatarInitial}</span>`;
 
-  const avatarClickAttr = `onclick="event.stopPropagation(); window.openAvatarPreviewDialog('${escapeHtml(title).replace(/'/g, "\\'")}', '${avatarUrl ? escapeHtml(avatarUrl).replace(/'/g, "\\'") : ''}', '${escapeHtml(avatarInitial)}', '${type}', '${id}', event)"`;
+  const avatarClickAttr = isLockedConv
+    ? ''
+    : `onclick="event.stopPropagation(); window.openAvatarPreviewDialog('${escapeHtml(title).replace(/'/g, "\\'")}', '${avatarUrl ? escapeHtml(avatarUrl).replace(/'/g, "\\'") : ''}', '${escapeHtml(avatarInitial)}', '${type}', '${id}', event)"`;
 
   return `
-    <div class="${avatarClass}" ${avatarClickAttr} title="Voir la photo de profil">
+    <div class="${avatarClass}" ${avatarClickAttr} title="${isLockedConv ? 'Discussion verrouillée' : 'Voir la photo de profil'}">
       ${avatarContentHtml}
       ${badgeOnline}
     </div>
     <div class="contact-details">
       <div class="contact-row-top">
         <div style="display: flex; align-items: center; min-width: 0; gap: 4px; overflow: hidden;">
-          <span class="contact-name-text">${escapeHtml(title)}</span>
+          <span class="contact-name-text">${renderedTitleHtml}</span>
+          ${lockBadgeSvgHtml}
           ${pinIconHtml}
           ${categoryTagHtml}
         </div>
@@ -10844,8 +10970,7 @@ function renderConversationCardHtml({ type, id, title, avatarInitial, avatarUrl,
       </div>
       <div class="contact-row-bottom">
         <div class="${previewClass}">
-          ${eyeHtml}
-          ${lastInfo.previewHtml || `<span>${escapeHtml(lastInfo.snippet || '')}</span>`}
+          ${isLockedConv ? lockedPreviewHtml : `${eyeHtml}${lastInfo.previewHtml || `<span>${escapeHtml(lastInfo.snippet || '')}</span>`}`}
         </div>
         ${unreadBadgeHtml}
       </div>
@@ -11464,6 +11589,29 @@ function showEmptyFeed(show, text = 'Choisissez un contact dans la liste pour d�
 
 function selectContact(contact) {
   if (!contact) return;
+  const directLockKey = `direct:${contact.id}`;
+  if (
+    typeof window.isConversationLocked === 'function' &&
+    window.isConversationLocked('direct', contact.id) &&
+    state.unlockedChatKey !== directLockKey
+  ) {
+    if (typeof window.openChatLockModal === 'function') {
+      window.openChatLockModal({
+        mode: 'verify',
+        channelType: 'direct',
+        targetId: String(contact.id),
+        title: contact.display_name || contact.username || 'Contact',
+        onSuccess: () => {
+          state.unlockedChatKey = directLockKey;
+          selectContact(contact);
+        }
+      });
+    }
+    return;
+  }
+  if (state.unlockedChatKey && state.unlockedChatKey !== directLockKey) {
+    state.unlockedChatKey = null;
+  }
   if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
   if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
   state.isInitialFeedLoading = true;
@@ -11571,6 +11719,9 @@ function selectContact(contact) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'flex';
   });
+  if (typeof window.updateActiveChatLockMenuUI === 'function') {
+    window.updateActiveChatLockMenuUI('direct', contact.id);
+  }
 
   renderCurrentActiveTabFeed();
   updateAllTabsBadges();
@@ -17683,6 +17834,30 @@ function createMessageRowElement(msg, isSos = false) {
   }
 
   async function selectSalon(salon) {
+    if (!salon) return;
+    const salonLockKey = `salon:${salon.id}`;
+    if (
+      typeof window.isConversationLocked === 'function' &&
+      window.isConversationLocked('salon', salon.id) &&
+      state.unlockedChatKey !== salonLockKey
+    ) {
+      if (typeof window.openChatLockModal === 'function') {
+        window.openChatLockModal({
+          mode: 'verify',
+          channelType: 'salon',
+          targetId: String(salon.id),
+          title: formatSalonName(salon.name),
+          onSuccess: () => {
+            state.unlockedChatKey = salonLockKey;
+            selectSalon(salon);
+          }
+        });
+      }
+      return;
+    }
+    if (state.unlockedChatKey && state.unlockedChatKey !== salonLockKey) {
+      state.unlockedChatKey = null;
+    }
     if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
     state.isInitialFeedLoading = true;
     if (state.socket) {
@@ -17777,6 +17952,9 @@ function createMessageRowElement(msg, isSos = false) {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
+    if (typeof window.updateActiveChatLockMenuUI === 'function') {
+      window.updateActiveChatLockMenuUI('salon', salon.id);
+    }
 
     // Load universal pinned message banner
     loadPinnedMessageForActiveChat();
@@ -21899,6 +22077,7 @@ function createMessageRowElement(msg, isSos = false) {
 
   window.openConversationMenu = function (type, id, title, event) {
     currentContextConv = { type, id, title };
+    window._lastContextConv = currentContextConv;
     const menu = document.getElementById('conversation-context-menu');
     if (!menu) return;
 
@@ -21911,12 +22090,24 @@ function createMessageRowElement(msg, isSos = false) {
     const archiveLabel = document.getElementById('ctx-label-archive');
     if (archiveLabel) archiveLabel.textContent = isArchived ? 'Désarchiver' : 'Archiver la discussion';
 
+    const lockBtn = document.getElementById('ctx-btn-lock');
+    const lockLabel = document.getElementById('ctx-label-lock');
+    if (lockBtn) {
+      const canLockType = type === 'contact' || type === 'salon';
+      lockBtn.style.display = canLockType ? 'flex' : 'none';
+      if (canLockType && lockLabel) {
+        const lockCtype = type === 'salon' ? 'salon' : 'direct';
+        const isLocked = typeof window.isConversationLocked === 'function' && window.isConversationLocked(lockCtype, id);
+        lockLabel.textContent = isLocked ? 'Retirer le verrouillage' : 'Verrouiller la discussion';
+      }
+    }
+
     const clickX = event.clientX || (event.touches && event.touches[0] ? event.touches[0].clientX : window.innerWidth / 2);
     const clickY = event.clientY || (event.touches && event.touches[0] ? event.touches[0].clientY : window.innerHeight / 2);
 
     // Position menu without overflowing viewport
-    const menuWidth = 205;
-    const menuHeight = 135;
+    const menuWidth = 220;
+    const menuHeight = 185;
     let posX = clickX;
     let posY = clickY;
 
@@ -23798,3 +23989,585 @@ function createMessageRowElement(msg, isSos = false) {
   window.closeSalonMeeting = closeSalonMeeting;
   window.toggleDocumentPiP = toggleDocumentPiP;
   window.salonMeetingState = salonMeetingState;
+
+  // ============================================================================
+  // TARGETED CHAT LOCK ENGINE (OPTION A — 100% SVG, 4-DIGIT PIN, CROSS-DEVICE)
+  // ============================================================================
+  (function initTargetedChatLockController() {
+    let lockModalCtx = null; // { mode: 'setup'|'setup_confirm'|'verify'|'remove_lock', channelType, targetId, title, firstPin, onSuccess }
+    let enteredDigits = '';
+    let isSubmittingPin = false;
+
+    function makeLockKey(channelType, targetId) {
+      const ctype = channelType === 'salon' ? 'salon' : 'direct';
+      return `${ctype}:${String(targetId)}`;
+    }
+
+    function getLocksCacheKey(userId) {
+      const uid = userId || (state.user && state.user.id ? String(state.user.id) : '');
+      return uid ? `digicom_chat_locks_${uid}` : null;
+    }
+
+    function persistChatLocksCache() {
+      try {
+        const k = getLocksCacheKey();
+        if (!k) return;
+        localStorage.setItem(k, JSON.stringify({
+          hasPin: Boolean(state.hasChatLockPin),
+          keys: Array.from(state.lockedChats || [])
+        }));
+      } catch (e) { }
+    }
+
+    window.hydrateChatLocksFromCache = function (userId) {
+      try {
+        const k = getLocksCacheKey(userId);
+        if (!k) return;
+        const raw = localStorage.getItem(k);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        state.hasChatLockPin = Boolean(parsed && parsed.hasPin);
+        state.lockedChats = new Set(Array.isArray(parsed && parsed.keys) ? parsed.keys : []);
+      } catch (e) { }
+    };
+
+    window.isConversationLocked = function (channelType, targetId) {
+      if (!targetId || !state.lockedChats) return false;
+      return state.lockedChats.has(makeLockKey(channelType, targetId));
+    };
+
+    window.updateActiveChatLockMenuUI = function (channelType, targetId) {
+      const item = document.getElementById('menu-item-chat-lock');
+      const label = document.getElementById('label-menu-chat-lock');
+      if (!item) return;
+      if (!channelType || !targetId) {
+        item.style.display = 'none';
+        return;
+      }
+      const isLocked = window.isConversationLocked(channelType, targetId);
+      item.style.display = 'flex';
+      if (label) {
+        label.textContent = isLocked ? 'Retirer le verrouillage' : 'Verrouiller la discussion';
+      }
+    };
+
+    function closeCurrentlyOpenChatIfLocked(channelType, targetId) {
+      const isMatchingDirect = channelType === 'direct' && state.activeContact && String(state.activeContact.id) === String(targetId);
+      const isMatchingSalon = channelType === 'salon' && state.activeSalon && String(state.activeSalon.id) === String(targetId);
+      if (!isMatchingDirect && !isMatchingSalon) return;
+
+      if (state.socket) {
+        state.socket.emit('leave_active_chat', { partnerId: targetId });
+      }
+      state.unlockedChatKey = null;
+      state.activeContact = null;
+      state.activeSalon = null;
+      state.activeSalonMembers = [];
+      localStorage.removeItem('digicom_active_contact');
+      localStorage.removeItem('digicom_active_salon');
+      if (typeof syncActiveChatToServiceWorker === 'function') {
+        syncActiveChatToServiceWorker({ clear: true });
+      }
+      if (typeof showEmptyFeed === 'function') {
+        showEmptyFeed(true, 'Cette discussion est verrouillée. Appuyez dessus et saisissez votre code PIN pour y accéder.');
+      }
+      if (typeof closeMobileChat === 'function') {
+        closeMobileChat();
+      }
+    }
+
+    window.applyChatLocksPayload = function (data) {
+      if (!data) return;
+      if (typeof data.hasPin === 'boolean') {
+        state.hasChatLockPin = data.hasPin;
+      }
+      if (Array.isArray(data.lockedChats)) {
+        const nextSet = new Set();
+        data.lockedChats.forEach(item => {
+          if (item && item.targetId) {
+            nextSet.add(makeLockKey(item.channelType || item.channel_type, item.targetId));
+          }
+        });
+        state.lockedChats = nextSet;
+      }
+      persistChatLocksCache();
+
+      // If active chat was just locked on another device and is not unlocked here, protect it immediately
+      if (state.activeContact) {
+        const key = makeLockKey('direct', state.activeContact.id);
+        if (state.lockedChats.has(key) && state.unlockedChatKey !== key) {
+          closeCurrentlyOpenChatIfLocked('direct', state.activeContact.id);
+        } else {
+          window.updateActiveChatLockMenuUI('direct', state.activeContact.id);
+        }
+      } else if (state.activeSalon) {
+        const key = makeLockKey('salon', state.activeSalon.id);
+        if (state.lockedChats.has(key) && state.unlockedChatKey !== key) {
+          closeCurrentlyOpenChatIfLocked('salon', state.activeSalon.id);
+        } else {
+          window.updateActiveChatLockMenuUI('salon', state.activeSalon.id);
+        }
+      }
+
+      if (typeof window.renderCurrentActiveTabFeed === 'function') {
+        window.renderCurrentActiveTabFeed();
+      }
+    };
+
+    window.loadChatLocksFromServer = async function () {
+      try {
+        const res = await authFetch('/api/user/chat-locks');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.success) {
+          window.applyChatLocksPayload(data);
+        }
+      } catch (e) { }
+    };
+
+    function renderPinDots(shake = false) {
+      const dotsWrap = document.getElementById('chat-lock-dots');
+      if (!dotsWrap) return;
+      const dots = dotsWrap.querySelectorAll('.chat-lock-dot');
+      dots.forEach((dot, idx) => {
+        if (idx < enteredDigits.length) dot.classList.add('filled');
+        else dot.classList.remove('filled');
+      });
+      if (shake) {
+        dotsWrap.classList.remove('shake');
+        void dotsWrap.offsetWidth;
+        dotsWrap.classList.add('shake');
+      }
+    }
+
+    function setPinError(msg) {
+      const el = document.getElementById('chat-lock-error');
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.style.display = 'block';
+      } else {
+        el.textContent = '';
+        el.style.display = 'none';
+      }
+    }
+
+    function showPinPadView() {
+      const pinPanel = document.getElementById('chat-lock-pin-panel');
+      const forgotPanel = document.getElementById('chat-lock-forgot-panel');
+      if (pinPanel) pinPanel.style.display = 'block';
+      if (forgotPanel) forgotPanel.style.display = 'none';
+      const forgotErr = document.getElementById('chat-lock-forgot-error');
+      if (forgotErr) forgotErr.style.display = 'none';
+    }
+
+    function showForgotPinView() {
+      const pinPanel = document.getElementById('chat-lock-pin-panel');
+      const forgotPanel = document.getElementById('chat-lock-forgot-panel');
+      const titleEl = document.getElementById('chat-lock-modal-title');
+      const subEl = document.getElementById('chat-lock-modal-subtitle');
+      const passEl = document.getElementById('chat-lock-account-password');
+      const newPinEl = document.getElementById('chat-lock-new-pin');
+      if (pinPanel) pinPanel.style.display = 'none';
+      if (forgotPanel) forgotPanel.style.display = 'flex';
+      if (titleEl) titleEl.textContent = 'Réinitialiser votre code PIN';
+      if (subEl) subEl.textContent = 'Confirmez le mot de passe de votre compte DigiCom et choisissez un nouveau PIN à 4 chiffres.';
+      if (passEl) { passEl.value = ''; passEl.focus(); }
+      if (newPinEl) newPinEl.value = '';
+    }
+
+    function updateModalHeadings() {
+      const titleEl = document.getElementById('chat-lock-modal-title');
+      const subEl = document.getElementById('chat-lock-modal-subtitle');
+      const forgotBtn = document.getElementById('btn-chat-lock-forgot');
+      if (!lockModalCtx) return;
+
+      const rawTitle = String(lockModalCtx.title || '');
+      const titleChars = Array.from(rawTitle);
+      const titleKeep = rawTitle.startsWith('#') ? 3 : 2;
+      const maskedTitle = titleChars.length > titleKeep
+        ? `${titleChars.slice(0, titleKeep).join('')}••••`
+        : (rawTitle || 'cette discussion');
+
+      if (lockModalCtx.mode === 'setup') {
+        if (titleEl) titleEl.textContent = 'Créer votre code PIN';
+        if (subEl) subEl.textContent = 'Choisissez un code à 4 chiffres pour protéger vos discussions verrouillées.';
+        if (forgotBtn) forgotBtn.style.display = 'none';
+      } else if (lockModalCtx.mode === 'setup_confirm') {
+        if (titleEl) titleEl.textContent = 'Confirmer le code PIN';
+        if (subEl) subEl.textContent = 'Saisissez à nouveau vos 4 chiffres pour confirmer.';
+        if (forgotBtn) forgotBtn.style.display = 'none';
+      } else if (lockModalCtx.mode === 'remove_lock') {
+        if (titleEl) titleEl.textContent = 'Retirer le verrouillage';
+        if (subEl) subEl.textContent = `Entrez votre code PIN à 4 chiffres pour retirer le verrouillage de « ${maskedTitle} ».`;
+        if (forgotBtn) forgotBtn.style.display = 'inline-block';
+      } else {
+        if (titleEl) titleEl.textContent = 'Discussion verrouillée';
+        if (subEl) subEl.textContent = `Saisissez votre code PIN à 4 chiffres pour ouvrir « ${maskedTitle} ».`;
+        if (forgotBtn) forgotBtn.style.display = 'inline-block';
+      }
+    }
+
+    window.openChatLockModal = function (opts) {
+      const modal = document.getElementById('chat-lock-pin-modal');
+      if (!modal || !opts) return;
+      lockModalCtx = {
+        mode: opts.mode || 'verify',
+        channelType: opts.channelType || 'direct',
+        targetId: String(opts.targetId || ''),
+        title: opts.title || '',
+        firstPin: '',
+        onSuccess: typeof opts.onSuccess === 'function' ? opts.onSuccess : null
+      };
+      enteredDigits = '';
+      isSubmittingPin = false;
+      showPinPadView();
+      setPinError('');
+      renderPinDots(false);
+      updateModalHeadings();
+      modal.style.display = 'flex';
+      if (typeof pushAndroidBackState === 'function') {
+        pushAndroidBackState('chat-lock');
+      }
+    };
+
+    window.closeChatLockModal = function () {
+      const modal = document.getElementById('chat-lock-pin-modal');
+      if (modal) modal.style.display = 'none';
+      lockModalCtx = null;
+      enteredDigits = '';
+      isSubmittingPin = false;
+      setPinError('');
+      renderPinDots(false);
+    };
+
+    async function submitCompletedPin(pinCode) {
+      if (!lockModalCtx || isSubmittingPin) return;
+      isSubmittingPin = true;
+      setPinError('');
+
+      try {
+        if (lockModalCtx.mode === 'setup') {
+          lockModalCtx.firstPin = pinCode;
+          lockModalCtx.mode = 'setup_confirm';
+          enteredDigits = '';
+          isSubmittingPin = false;
+          renderPinDots(false);
+          updateModalHeadings();
+          return;
+        }
+
+        if (lockModalCtx.mode === 'setup_confirm') {
+          if (pinCode !== lockModalCtx.firstPin) {
+            enteredDigits = '';
+            lockModalCtx.firstPin = '';
+            lockModalCtx.mode = 'setup';
+            isSubmittingPin = false;
+            updateModalHeadings();
+            renderPinDots(true);
+            setPinError('Les deux codes ne correspondent pas. Réessayez.');
+            return;
+          }
+          const res = await authFetch('/api/user/chat-locks/pin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: pinCode })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Impossible d\'enregistrer le code PIN.');
+          }
+          state.hasChatLockPin = true;
+          persistChatLocksCache();
+          const cb = lockModalCtx.onSuccess;
+          window.closeChatLockModal();
+          if (cb) cb(pinCode);
+          return;
+        }
+
+        if (lockModalCtx.mode === 'verify') {
+          const res = await authFetch('/api/user/chat-locks/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: pinCode })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            enteredDigits = '';
+            isSubmittingPin = false;
+            renderPinDots(true);
+            setPinError(data.error || 'Code PIN incorrect.');
+            if (navigator.vibrate) try { navigator.vibrate([40, 30, 40]); } catch (_) { }
+            return;
+          }
+          const cb = lockModalCtx.onSuccess;
+          window.closeChatLockModal();
+          if (cb) cb(pinCode);
+          return;
+        }
+
+        if (lockModalCtx.mode === 'remove_lock') {
+          const res = await authFetch('/api/user/chat-locks/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              channelType: lockModalCtx.channelType,
+              targetId: lockModalCtx.targetId,
+              locked: false,
+              pin: pinCode
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            enteredDigits = '';
+            isSubmittingPin = false;
+            renderPinDots(true);
+            setPinError(data.error || 'Code PIN incorrect.');
+            if (navigator.vibrate) try { navigator.vibrate([40, 30, 40]); } catch (_) { }
+            return;
+          }
+          window.applyChatLocksPayload({ hasPin: true, lockedChats: data.lockedChats });
+          const cb = lockModalCtx.onSuccess;
+          window.closeChatLockModal();
+          if (typeof showToast === 'function') showToast('Verrouillage retiré pour cette discussion.', 'success');
+          if (cb) cb();
+          return;
+        }
+      } catch (err) {
+        enteredDigits = '';
+        isSubmittingPin = false;
+        renderPinDots(true);
+        setPinError(err.message || 'Erreur de connexion.');
+      }
+    }
+
+    function appendPinDigit(digit) {
+      if (!lockModalCtx || isSubmittingPin) return;
+      if (enteredDigits.length >= 4) return;
+      enteredDigits += String(digit);
+      setPinError('');
+      renderPinDots(false);
+      if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) { }
+      if (enteredDigits.length === 4) {
+        const finalPin = enteredDigits;
+        setTimeout(() => submitCompletedPin(finalPin), 90);
+      }
+    }
+
+    function removeLastPinDigit() {
+      if (!lockModalCtx || isSubmittingPin) return;
+      if (enteredDigits.length === 0) return;
+      enteredDigits = enteredDigits.slice(0, -1);
+      setPinError('');
+      renderPinDots(false);
+    }
+
+    async function lockTargetConversation(channelType, targetId, title) {
+      const performLock = async () => {
+        try {
+          const res = await authFetch('/api/user/chat-locks/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              channelType,
+              targetId: String(targetId),
+              locked: true
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            if (data.needsPinSetup) {
+              state.hasChatLockPin = false;
+              window.openChatLockModal({
+                mode: 'setup',
+                channelType,
+                targetId: String(targetId),
+                title,
+                onSuccess: () => performLock()
+              });
+              return;
+            }
+            if (typeof showToast === 'function') showToast(data.error || 'Impossible de verrouiller cette discussion.', 'error');
+            return;
+          }
+          state.unlockedChatKey = null;
+          window.applyChatLocksPayload({ hasPin: true, lockedChats: data.lockedChats });
+          closeCurrentlyOpenChatIfLocked(channelType, targetId);
+          if (typeof showToast === 'function') showToast('Discussion verrouillée par code PIN.', 'success');
+        } catch (err) {
+          if (typeof showToast === 'function') showToast('Erreur réseau lors du verrouillage.', 'error');
+        }
+      };
+
+      if (!state.hasChatLockPin) {
+        window.openChatLockModal({
+          mode: 'setup',
+          channelType,
+          targetId: String(targetId),
+          title,
+          onSuccess: () => performLock()
+        });
+      } else {
+        await performLock();
+      }
+    }
+
+    window.requestToggleChatLock = function (channelType, targetId, title) {
+      if (!targetId) return;
+      const ctype = channelType === 'salon' ? 'salon' : 'direct';
+      const isLocked = window.isConversationLocked(ctype, targetId);
+      if (isLocked) {
+        window.openChatLockModal({
+          mode: 'remove_lock',
+          channelType: ctype,
+          targetId: String(targetId),
+          title: title || 'cette discussion'
+        });
+      } else {
+        lockTargetConversation(ctype, targetId, title || 'cette discussion');
+      }
+    };
+
+    window.toggleLockContextConversation = function (e) {
+      if (e) e.stopPropagation();
+      const ctx = window._lastContextConv;
+      if (typeof window.closeConversationMenu === 'function') window.closeConversationMenu();
+      if (!ctx || !ctx.id) return;
+      if (ctx.type !== 'contact' && ctx.type !== 'salon') return;
+      window.requestToggleChatLock(ctx.type === 'salon' ? 'salon' : 'direct', ctx.id, ctx.title);
+    };
+
+    window.toggleLockActiveConversation = function () {
+      if (state.activeContact) {
+        window.requestToggleChatLock('direct', state.activeContact.id, state.activeContact.display_name || state.activeContact.username);
+      } else if (state.activeSalon) {
+        window.requestToggleChatLock('salon', state.activeSalon.id, formatSalonName(state.activeSalon.name));
+      }
+    };
+
+    // Bind keypad clicks
+    const keypad = document.getElementById('chat-lock-keypad');
+    if (keypad) {
+      keypad.addEventListener('click', (e) => {
+        const keyBtn = e.target.closest('.chat-lock-key');
+        if (!keyBtn) return;
+        if (keyBtn.dataset && keyBtn.dataset.digit !== undefined) {
+          appendPinDigit(keyBtn.dataset.digit);
+        } else if (keyBtn.id === 'btn-chat-lock-backspace') {
+          removeLastPinDigit();
+        }
+      });
+    }
+
+    const forgotBtn = document.getElementById('btn-chat-lock-forgot');
+    if (forgotBtn) {
+      forgotBtn.addEventListener('click', () => showForgotPinView());
+    }
+
+    const backToPadBtn = document.getElementById('btn-chat-lock-back-to-pad');
+    if (backToPadBtn) {
+      backToPadBtn.addEventListener('click', () => {
+        showPinPadView();
+        updateModalHeadings();
+      });
+    }
+
+    const forgotForm = document.getElementById('chat-lock-forgot-panel');
+    if (forgotForm) {
+      forgotForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!lockModalCtx) return;
+        const passEl = document.getElementById('chat-lock-account-password');
+        const newPinEl = document.getElementById('chat-lock-new-pin');
+        const errEl = document.getElementById('chat-lock-forgot-error');
+        const submitBtn = document.getElementById('btn-chat-lock-reset-submit');
+        const accountPassword = passEl ? passEl.value : '';
+        const newPin = newPinEl ? newPinEl.value.trim() : '';
+
+        if (!/^[0-9]{4}$/.test(newPin)) {
+          if (errEl) { errEl.textContent = 'Le nouveau PIN doit contenir exactement 4 chiffres.'; errEl.style.display = 'block'; }
+          return;
+        }
+        if (errEl) errEl.style.display = 'none';
+        if (submitBtn) submitBtn.disabled = true;
+
+        try {
+          const res = await authFetch('/api/user/chat-locks/pin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: newPin, accountPassword })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Mot de passe du compte incorrect.');
+          }
+          state.hasChatLockPin = true;
+          persistChatLocksCache();
+
+          if (lockModalCtx.mode === 'remove_lock') {
+            const toggleRes = await authFetch('/api/user/chat-locks/toggle', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                channelType: lockModalCtx.channelType,
+                targetId: lockModalCtx.targetId,
+                locked: false,
+                pin: newPin
+              })
+            });
+            const toggleData = await toggleRes.json().catch(() => ({}));
+            if (toggleRes.ok && toggleData.success) {
+              window.applyChatLocksPayload({ hasPin: true, lockedChats: toggleData.lockedChats });
+            }
+            window.closeChatLockModal();
+            if (typeof showToast === 'function') showToast('Nouveau code PIN enregistré et verrouillage retiré.', 'success');
+          } else {
+            const cb = lockModalCtx.onSuccess;
+            window.closeChatLockModal();
+            if (typeof showToast === 'function') showToast('Nouveau code PIN enregistré.', 'success');
+            if (cb) cb(newPin);
+          }
+        } catch (err) {
+          if (errEl) { errEl.textContent = err.message || 'Erreur lors de la réinitialisation.'; errEl.style.display = 'block'; }
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
+
+    // Physical keyboard support for Desktop (.deb / .exe / Web)
+    document.addEventListener('keydown', (e) => {
+      const modal = document.getElementById('chat-lock-pin-modal');
+      if (!modal || modal.style.display === 'none' || !lockModalCtx) return;
+      const forgotPanel = document.getElementById('chat-lock-forgot-panel');
+      if (forgotPanel && forgotPanel.style.display !== 'none') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          window.closeChatLockModal();
+        }
+        return;
+      }
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        appendPinDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        removeLastPinDigit();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        window.closeChatLockModal();
+      }
+    });
+
+    // Auto-relock any open locked conversation as soon as app/tab goes to background
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      if (state.activeContact && window.isConversationLocked('direct', state.activeContact.id)) {
+        closeCurrentlyOpenChatIfLocked('direct', state.activeContact.id);
+      } else if (state.activeSalon && window.isConversationLocked('salon', state.activeSalon.id)) {
+        closeCurrentlyOpenChatIfLocked('salon', state.activeSalon.id);
+      } else {
+        state.unlockedChatKey = null;
+      }
+    });
+  })();

@@ -180,6 +180,20 @@ if (pgUrl) {
     pgPool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_key_hash TEXT DEFAULT NULL`).catch((e) => {
       console.warn('[-] Could not ensure backup_key_hash column on PostgreSQL:', e.message);
     });
+    pgPool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_lock_pin_hash TEXT DEFAULT NULL`).catch((e) => {
+      console.warn('[-] Could not ensure chat_lock_pin_hash column on PostgreSQL:', e.message);
+    });
+    pgPool.query(`
+      CREATE TABLE IF NOT EXISTS user_locked_chats (
+        user_id TEXT NOT NULL,
+        channel_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, channel_type, target_id)
+      )
+    `).catch((e) => {
+      console.warn('[-] Could not ensure user_locked_chats table on PostgreSQL:', e.message);
+    });
     pgPool.query(`ALTER TABLE system_announcements ADD COLUMN IF NOT EXISTS image_url TEXT DEFAULT NULL`).catch((e) => {
       console.warn('[-] Could not ensure image_url column on system_announcements:', e.message);
     });
@@ -378,6 +392,9 @@ async function initTables() {
     await run(`ALTER TABLE users ADD COLUMN backup_key_hash TEXT DEFAULT NULL`);
   } catch (e) { }
   try {
+    await run(`ALTER TABLE users ADD COLUMN chat_lock_pin_hash TEXT DEFAULT NULL`);
+  } catch (e) { }
+  try {
     await run(`ALTER TABLE users ADD COLUMN hide_push_content INTEGER DEFAULT 0`);
   } catch (e) { }
   try {
@@ -508,6 +525,16 @@ async function initTables() {
     )
   `);
   await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_pinned_unique_v2 ON pinned_messages_v2(channel_type, target_id, message_id)`);
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_locked_chats (
+      user_id TEXT NOT NULL,
+      channel_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, channel_type, target_id)
+    )
+  `);
 
   // Salon 6 Collaborative Modules Tables
   try {
@@ -757,6 +784,66 @@ async function setUserPushPrivacy(userId, hidePushContent) {
 // Password Recovery & PIN Helpers
 async function setUserRecoveryPin(userId, pinHash) {
   return await run(`UPDATE users SET recovery_pin_hash = ? WHERE id = ?`, [pinHash, userId]);
+}
+
+async function getUserChatLockPinHash(userId) {
+  const row = await get(`SELECT chat_lock_pin_hash FROM users WHERE id = ?`, [userId]);
+  return row ? (row.chat_lock_pin_hash || null) : null;
+}
+
+async function setUserChatLockPinHash(userId, pinHash) {
+  return await run(`UPDATE users SET chat_lock_pin_hash = ? WHERE id = ?`, [pinHash, userId]);
+}
+
+async function getLockedChatsForUser(userId) {
+  try {
+    const rows = await all(
+      `SELECT channel_type, target_id, created_at FROM user_locked_chats WHERE user_id = ? ORDER BY created_at DESC`,
+      [userId]
+    );
+    return (rows || []).map(r => ({
+      channelType: String(r.channel_type || 'direct'),
+      targetId: String(r.target_id)
+    }));
+  } catch (e) {
+    return [];
+  }
+}
+
+async function isChatLockedForUser(userId, channelType, targetId) {
+  try {
+    const row = await get(
+      `SELECT 1 as locked FROM user_locked_chats WHERE user_id = ? AND channel_type = ? AND target_id = ?`,
+      [String(userId), String(channelType), String(targetId)]
+    );
+    return Boolean(row);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function lockChatForUser(userId, channelType, targetId) {
+  const uid = String(userId);
+  const ctype = String(channelType);
+  const tid = String(targetId);
+  const existing = await get(
+    `SELECT 1 as locked FROM user_locked_chats WHERE user_id = ? AND channel_type = ? AND target_id = ?`,
+    [uid, ctype, tid]
+  );
+  if (existing) return true;
+  await run(
+    `INSERT INTO user_locked_chats (user_id, channel_type, target_id) VALUES (?, ?, ?)`,
+    [uid, ctype, tid]
+  );
+  return true;
+}
+
+async function unlockChatForUser(userId, channelType, targetId) {
+  await run(
+    `DELETE FROM user_locked_chats WHERE user_id = ? AND channel_type = ? AND target_id = ?`,
+    [String(userId), String(channelType), String(targetId)]
+  );
+  return true;
 }
 
 async function setUserBackupKey(userId, backupKeyHash) {
@@ -2507,6 +2594,13 @@ module.exports = {
   // Password Recovery exports
   setUserRecoveryPin,
   setUserBackupKey,
+  // Targeted Chat Lock exports
+  getUserChatLockPinHash,
+  setUserChatLockPinHash,
+  getLockedChatsForUser,
+  isChatLockedForUser,
+  lockChatForUser,
+  unlockChatForUser,
   getUserContactsCount,
   createApprovedTrustedResetCode,
   updateUserPassword,

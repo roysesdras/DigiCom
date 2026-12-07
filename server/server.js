@@ -1714,6 +1714,132 @@ app.put('/api/user/push-privacy', authenticateToken, async (req, res) => {
   }
 });
 
+// ---------------- TARGETED CHAT LOCK (PER-CONVERSATION 4-DIGIT PIN) ----------------
+app.get('/api/user/chat-locks', authenticateToken, async (req, res) => {
+  try {
+    const [pinHash, lockedChats] = await Promise.all([
+      db.getUserChatLockPinHash(req.user.id),
+      db.getLockedChatsForUser(req.user.id)
+    ]);
+    res.json({
+      success: true,
+      hasPin: Boolean(pinHash),
+      lockedChats
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/user/chat-locks/pin', authenticateToken, async (req, res) => {
+  try {
+    const { pin, currentPin, accountPassword } = req.body || {};
+    const cleanPin = String(pin || '').trim();
+    if (!/^[0-9]{4}$/.test(cleanPin)) {
+      return res.status(400).json({ error: 'Le code PIN doit comporter exactement 4 chiffres.' });
+    }
+
+    const user = await db.getUserByUsername(req.user.username);
+    if (!user) return res.status(404).json({ error: 'Compte introuvable.' });
+
+    const existingPinHash = await db.getUserChatLockPinHash(req.user.id);
+    if (existingPinHash) {
+      let authorized = false;
+      if (currentPin && /^[0-9]{4}$/.test(String(currentPin).trim())) {
+        authorized = await bcrypt.compare(String(currentPin).trim(), existingPinHash);
+      }
+      if (!authorized && accountPassword) {
+        authorized = await bcrypt.compare(String(accountPassword), user.password_hash);
+      }
+      if (!authorized) {
+        return res.status(400).json({ success: false, invalidPin: true, error: 'Code PIN actuel ou mot de passe du compte incorrect.' });
+      }
+    }
+
+    const newPinHash = await bcrypt.hash(cleanPin, 10);
+    await db.setUserChatLockPinHash(req.user.id, newPinHash);
+
+    res.json({
+      success: true,
+      hasPin: true,
+      message: 'Code PIN de verrouillage enregistré.'
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/user/chat-locks/verify', authenticateToken, async (req, res) => {
+  try {
+    const { pin, accountPassword } = req.body || {};
+    const existingPinHash = await db.getUserChatLockPinHash(req.user.id);
+
+    if (pin && /^[0-9]{4}$/.test(String(pin).trim()) && existingPinHash) {
+      const ok = await bcrypt.compare(String(pin).trim(), existingPinHash);
+      if (ok) return res.json({ success: true });
+      return res.status(400).json({ success: false, invalidPin: true, error: 'Code PIN incorrect.' });
+    }
+
+    if (accountPassword) {
+      const user = await db.getUserByUsername(req.user.username);
+      if (!user) return res.status(404).json({ error: 'Compte introuvable.' });
+      const ok = await bcrypt.compare(String(accountPassword), user.password_hash);
+      if (ok) return res.json({ success: true });
+      return res.status(400).json({ success: false, invalidPin: true, error: 'Mot de passe du compte incorrect.' });
+    }
+
+    return res.status(400).json({ error: 'Code PIN requis.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/user/chat-locks/toggle', authenticateToken, async (req, res) => {
+  try {
+    const { channelType, targetId, locked, pin, accountPassword } = req.body || {};
+    const ctype = channelType === 'salon' ? 'salon' : 'direct';
+    const tid = String(targetId || '').trim();
+    if (!tid) return res.status(400).json({ error: 'Identifiant de discussion manquant.' });
+
+    const existingPinHash = await db.getUserChatLockPinHash(req.user.id);
+    if (!existingPinHash) {
+      return res.status(400).json({ error: 'Veuillez d\'abord définir un code PIN à 4 chiffres.', needsPinSetup: true });
+    }
+
+    if (Boolean(locked)) {
+      await db.lockChatForUser(req.user.id, ctype, tid);
+    } else {
+      // Removing lock permanently requires PIN or account password verification
+      let authorized = false;
+      if (pin && /^[0-9]{4}$/.test(String(pin).trim())) {
+        authorized = await bcrypt.compare(String(pin).trim(), existingPinHash);
+      }
+      if (!authorized && accountPassword) {
+        const user = await db.getUserByUsername(req.user.username);
+        if (user) authorized = await bcrypt.compare(String(accountPassword), user.password_hash);
+      }
+      if (!authorized) {
+        return res.status(400).json({ success: false, invalidPin: true, error: 'Code PIN incorrect.' });
+      }
+      await db.unlockChatForUser(req.user.id, ctype, tid);
+    }
+
+    const lockedChats = await db.getLockedChatsForUser(req.user.id);
+    io.to(`user_${req.user.id}`).emit('chat_locks_updated', {
+      hasPin: true,
+      lockedChats
+    });
+
+    res.json({
+      success: true,
+      locked: Boolean(locked),
+      lockedChats
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // 3c. Contact Management Endpoints
 app.get('/api/contacts/search', authenticateToken, async (req, res) => {
   try {
@@ -4268,13 +4394,16 @@ app.post('/api/admin/broadcast', authenticateToken, async (req, res) => {
     io.emit('admin_announcement', announcementPayload);
 
     // 2. Diffuser par Push (FCM Android Natif + Web Push PWA/Desktop) à TOUS les appareils enregistrés
+    const inlineImgMatch = cleanMsg.match(/!\[[^\]]*\]\(((?:\/uploads\/|https?:\/\/)[^)\s]+)\)/);
+    const effectivePushImgUrl = cleanImageUrl || (inlineImgMatch ? inlineImgMatch[1] : '');
     const plainPreview = cleanMsg
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
       .replace(/^#{1,3}\s+/gm, '')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\s*\n+\s*/g, ' • ')
       .trim();
     const origin = process.env.APP_URL || 'https://chat.digiroys.app';
-    const absoluteImg = cleanImageUrl ? new URL(cleanImageUrl, origin).href : '';
+    const absoluteImg = effectivePushImgUrl ? new URL(effectivePushImgUrl, origin).href : '';
 
     pushService.sendNotificationToAll({
       title: cleanTitle,
@@ -6036,10 +6165,14 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
     pushBody = contentToSave;
   }
 
+  const isDirectLockedForReceiver = await db.isChatLockedForUser(receiverId, 'direct', String(senderId));
+  const finalDirectPushTitle = isDirectLockedForReceiver ? 'DigiCom' : senderName;
+  const finalDirectPushBody = isDirectLockedForReceiver ? 'Nouveau message (discussion verrouillée)' : pushBody;
+
   pushService.sendNotificationToUser(receiverId, {
-    title: senderName,
-    body: pushBody,
-    icon: absoluteSenderIcon,
+    title: finalDirectPushTitle,
+    body: finalDirectPushBody,
+    icon: isDirectLockedForReceiver ? `${origin}/img/logos_notif.png` : absoluteSenderIcon,
     badge: `${origin}/img/badge-72.webp`,
     tag: `contact-${senderId}`,
     data: {
@@ -6047,8 +6180,9 @@ async function processAndDeliverPrivateMessage(senderId, senderName, data) {
       channel: 'direct',
       senderId: senderId,
       contactId: senderId,
-      senderName: senderName,
-      messageId: messageRecord.id
+      senderName: isDirectLockedForReceiver ? 'DigiCom' : senderName,
+      messageId: messageRecord.id,
+      isLockedChat: isDirectLockedForReceiver
     }
   }, { suppressIfActiveInChat: true }).catch(err => console.error('[-] Push error for private message:', err));
 
@@ -6180,10 +6314,16 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
       const origin = process.env.APP_URL || 'https://chat.digiroys.app';
       const absoluteSalonIcon = new URL(salonAvatar, origin).href + '?v=' + Date.now();
 
+      const isSalonLockedForMember = await db.isChatLockedForUser(member.id, 'salon', String(salonId));
+      const finalSalonPushTitle = isSalonLockedForMember ? 'DigiCom' : salonTitle;
+      const finalSalonPushBody = isSalonLockedForMember
+        ? 'Nouveau message (discussion verrouillée)'
+        : `${senderName}: ${pushBody}`;
+
       pushService.sendNotificationToUser(member.id, {
-        title: salonTitle,
-        body: `${senderName}: ${pushBody}`,
-        icon: absoluteSalonIcon,
+        title: finalSalonPushTitle,
+        body: finalSalonPushBody,
+        icon: isSalonLockedForMember ? `${origin}/img/logos_notif.png` : absoluteSalonIcon,
         badge: `${origin}/img/badge-72.webp`,
         tag: `salon-${salonId}`,
         data: {
@@ -6191,8 +6331,9 @@ async function processAndDeliverSalonMessage(senderId, senderName, data) {
           channel: 'salon',
           salonId: salonId,
           senderId: senderId,
-          senderName: senderName,
-          messageId: messageRecord.id
+          senderName: isSalonLockedForMember ? 'DigiCom' : senderName,
+          messageId: messageRecord.id,
+          isLockedChat: isSalonLockedForMember
         }
       }, { suppressIfActiveInChat: true, salonId: salonId }).catch(err => console.error('[-] Push error for salon message:', err));
     }

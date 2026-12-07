@@ -1262,8 +1262,17 @@
           </div>
 
           <div class="broadcast-input-box">
-            <label for="broadcast-text" style="display:block; font-size:0.78rem; font-weight:600; color:#94a3b8; margin-bottom:0.35rem;">Contenu structuré (sauts de ligne, **gras**, listes "- ", titres "### ", liens https://...)</label>
-            <textarea id="broadcast-text" placeholder="Bonjour à tous,\n\nVoici les nouveautés de cette version :\n- **Notes vocales HD** avec écoute discrète à l'oreille\n- **Ouverture hors-ligne** instantanée de vos PDF et documents\n\nTéléchargez la mise à jour : https://digicom.digiroys.app/DigiCom.apk" rows="6"></textarea>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.4rem;">
+              <label for="broadcast-text" style="display:block; font-size:0.78rem; font-weight:600; color:#94a3b8; margin:0;">Contenu structuré (sauts de ligne, **gras**, listes "- ", titres "## ", liens, images ![Légende](url))</label>
+              <div style="display:inline-flex; align-items:center; gap:0.45rem;">
+                <input type="file" id="broadcast-inline-image-input" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;">
+                <button type="button" id="btn-insert-broadcast-inline-image" class="admin-btn-action" style="padding:0.38rem 0.72rem; font-size:0.76rem; gap:0.35rem;" title="Insérer une image à l'endroit du curseur (ou collez une capture avec Ctrl+V)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                  <span id="label-insert-broadcast-inline-image">Insérer une image dans le texte</span>
+                </button>
+              </div>
+            </div>
+            <textarea id="broadcast-text" placeholder="Bonjour à tous,\n\nVoici les nouveautés de cette version :\n- **Notes vocales HD** avec écoute discrète à l'oreille\n- **Ouverture hors-ligne** instantanée de vos PDF et documents\n\nAstuce : cliquez sur « Insérer une image dans le texte » ou collez une capture (Ctrl+V) à l'endroit souhaité." rows="7"></textarea>
           </div>
 
           <div style="margin: 0.85rem 0; display:flex; flex-wrap:wrap; align-items:center; gap:0.75rem;">
@@ -1291,6 +1300,70 @@
           </div>
         </div>
       `;
+
+      const btnInsertInlineImg = document.getElementById('btn-insert-broadcast-inline-image');
+      const inlineImgInput = document.getElementById('broadcast-inline-image-input');
+      const broadcastTextarea = document.getElementById('broadcast-text');
+
+      async function uploadAndInsertInlineBroadcastImage(file) {
+        if (!file || !broadcastTextarea) return;
+        const labelEl = document.getElementById('label-insert-broadcast-inline-image');
+        if (btnInsertInlineImg) btnInsertInlineImg.disabled = true;
+        if (labelEl) labelEl.textContent = 'Envoi de l\'image...';
+
+        const startPos = typeof broadcastTextarea.selectionStart === 'number' ? broadcastTextarea.selectionStart : broadcastTextarea.value.length;
+        const endPos = typeof broadcastTextarea.selectionEnd === 'number' ? broadcastTextarea.selectionEnd : startPos;
+
+        try {
+          const fd = new FormData();
+          fd.append('file', file);
+          const upRes = await adminFetch('/api/upload', { method: 'POST', body: fd });
+          const upData = await upRes.json();
+          if (upRes.ok && upData && upData.url) {
+            const val = broadcastTextarea.value;
+            const before = val.slice(0, startPos);
+            const after = val.slice(endPos);
+            const prefix = before && !before.endsWith('\n') ? '\n' : '';
+            const suffix = after && !after.startsWith('\n') ? '\n' : '';
+            const captionPlaceholder = 'Légende';
+            const token = `${prefix}![${captionPlaceholder}](${upData.url})${suffix}`;
+            broadcastTextarea.value = before + token + after;
+            broadcastTextarea.focus();
+            const selStart = (before + prefix).length + 2;
+            broadcastTextarea.setSelectionRange(selStart, selStart + captionPlaceholder.length);
+            if (window.showToast) window.showToast('Image insérée dans le texte de l\'annonce.', 'success');
+          } else {
+            if (window.showToast) window.showToast((upData && upData.error) || 'Échec de l\'envoi de l\'image', 'error');
+          }
+        } catch (err) {
+          if (window.showToast) window.showToast('Erreur réseau lors de l\'envoi de l\'image', 'error');
+        } finally {
+          if (btnInsertInlineImg) btnInsertInlineImg.disabled = false;
+          if (labelEl) labelEl.textContent = 'Insérer une image dans le texte';
+        }
+      }
+
+      if (btnInsertInlineImg && inlineImgInput) {
+        btnInsertInlineImg.addEventListener('click', () => {
+          inlineImgInput.value = '';
+          inlineImgInput.click();
+        });
+        inlineImgInput.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) await uploadAndInsertInlineBroadcastImage(file);
+        });
+      }
+
+      if (broadcastTextarea) {
+        broadcastTextarea.addEventListener('paste', async (e) => {
+          const files = e.clipboardData && e.clipboardData.files ? Array.from(e.clipboardData.files) : [];
+          const imageFile = files.find(f => f && f.type && f.type.startsWith('image/'));
+          if (imageFile) {
+            e.preventDefault();
+            await uploadAndInsertInlineBroadcastImage(imageFile);
+          }
+        });
+      }
 
       const imgInput = document.getElementById('broadcast-image-input');
       const btnPickImg = document.getElementById('btn-pick-broadcast-image');
