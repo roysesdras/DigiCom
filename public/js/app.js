@@ -35,7 +35,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1567';
+const DIGICOM_ASSET_VERSION = '1568';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Centralized Left-Sidebar Preview, Unread & Multi-Device Read Sync Helpers
@@ -3916,6 +3916,26 @@ function renderOfficialAnnouncementsFeed(highlightId = null) {
     ${cardsHtml}
   `;
 
+  // Apply WhatsApp-style "Lire la suite" / "Voir moins" to long structured official announcements
+  feed.querySelectorAll('.official-announcement-card').forEach(card => {
+    const bodyEl = card.querySelector('.official-announcement-body');
+    if (!bodyEl) return;
+    if (bodyEl.scrollHeight > 210) {
+      bodyEl.classList.add('is-collapsed');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'official-read-more-btn';
+      btn.textContent = 'Lire la suite';
+      btn.setAttribute('aria-expanded', 'false');
+      btn.addEventListener('click', (ev) => {
+        if (typeof window.toggleOfficialAnnouncementReadMore === 'function') {
+          window.toggleOfficialAnnouncementReadMore(ev, btn);
+        }
+      });
+      bodyEl.insertAdjacentElement('afterend', btn);
+    }
+  });
+
   requestAnimationFrame(() => {
     const targetCard = highlightId
       ? document.getElementById(`announcement_msg_${highlightId}`)
@@ -3931,6 +3951,29 @@ function renderOfficialAnnouncementsFeed(highlightId = null) {
     }
   });
 }
+
+window.toggleOfficialAnnouncementReadMore = function (event, btnEl) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (!btnEl) return;
+  const card = btnEl.closest('.official-announcement-card');
+  if (!card) return;
+  const bodyEl = card.querySelector('.official-announcement-body');
+  if (!bodyEl) return;
+
+  const isCollapsed = bodyEl.classList.contains('is-collapsed');
+  if (isCollapsed) {
+    bodyEl.classList.remove('is-collapsed');
+    btnEl.textContent = 'Voir moins';
+    btnEl.setAttribute('aria-expanded', 'true');
+  } else {
+    bodyEl.classList.add('is-collapsed');
+    btnEl.textContent = 'Lire la suite';
+    btnEl.setAttribute('aria-expanded', 'false');
+  }
+};
 
 window.openOfficialAnnouncementsChannel = async function (highlightId = null) {
   if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();

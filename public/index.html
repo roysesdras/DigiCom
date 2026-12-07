@@ -32,8 +32,8 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0b1216">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="preload" href="/css/style.min.css?v=1567" as="style">
-    <link rel="stylesheet" href="/css/style.min.css?v=1567">
+    <link rel="preload" href="/css/style.min.css?v=1568" as="style">
+    <link rel="stylesheet" href="/css/style.min.css?v=1568">
     <script>
       try {
         var activeC = localStorage.getItem('digicom_active_contact');
@@ -1518,8 +1518,7 @@
             </button>
           </div>
         </div>
-        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;"
-          onclick="event.stopPropagation()"></div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
       </div>
     </div>
 
@@ -1786,8 +1785,7 @@
                 </svg>
               </button>
             </div>
-            <span class="input-help-text">Obligatoire : vous permet de réinitialiser votre mot de passe sans e-mail (+
-              une Clé de secours générée à l'inscription).</span>
+            <span class="input-help-text">Obligatoire : vous permet de réinitialiser votre mot de passe sans e-mail (+ une Clé de secours générée à l'inscription).</span>
           </div>
           <button type="submit" class="btn-submit">Créer mon compte</button>
           <div class="modal-footer-link">
@@ -1842,16 +1840,14 @@
         <!-- Step 2A: Self-Service PIN or Backup Key Reset -->
         <div id="forgot-step-2a" style="display: none;">
           <p style="margin-bottom: 1rem; color: var(--text-dim); font-size: 0.88rem; line-height: 1.5;">
-            Compte reconnu ! Saisissez votre <strong>Code PIN de secours</strong> ou votre <strong>Clé de secours
-              (DIGI-XXXX-XXXX)</strong> pour réinitialiser directement votre mot de passe.
+            Compte reconnu ! Saisissez votre <strong>Code PIN de secours</strong> ou votre <strong>Clé de secours (DIGI-XXXX-XXXX)</strong> pour réinitialiser directement votre mot de passe.
           </p>
           <form id="form-forgot-pin">
             <div class="input-field" style="margin-bottom: 0.85rem;">
-              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Code PIN
-                (4-8 chiffres) ou Clé de secours</label>
+              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Code PIN (4-8 chiffres) ou Clé de secours</label>
               <div class="password-input-wrapper">
-                <input type="password" id="forgot-pin" placeholder="Ex: 4829 ou DIGI-XXXX-XXXX"
-                  autocapitalize="characters" maxlength="20" required>
+                <input type="password" id="forgot-pin" placeholder="Ex: 4829 ou DIGI-XXXX-XXXX" autocapitalize="characters"
+                  maxlength="20" required>
                 <button type="button" class="password-toggle-btn" data-target="forgot-pin" title="Afficher"
                   aria-label="Afficher">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1895,8 +1891,7 @@
             <button type="submit" class="btn-submit" id="btn-forgot-pin-submit">Changer mon mot de passe</button>
             <div style="text-align: center; margin-top: 0.85rem;">
               <button type="button" class="btn-link-clean" id="btn-forgot-switch-temp"
-                style="font-size: 0.82rem; color: #10b981; background: none; border: none; cursor: pointer; text-decoration: underline;">PIN
-                et Clé perdus ? Récupérer via un Contact de confiance</button>
+                style="font-size: 0.82rem; color: #10b981; background: none; border: none; cursor: pointer; text-decoration: underline;">PIN et Clé perdus ? Récupérer via un Contact de confiance</button>
             </div>
           </form>
         </div>
@@ -1906,31 +1901,25 @@
           <div id="forgot-step-2b-info"
             style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 0.85rem; margin-bottom: 0.9rem; font-size: 0.83rem; line-height: 1.45; color: #e2e8f0;">
             <strong style="color: #34d399; display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.28rem;">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
                 <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
                 <circle cx="9" cy="7" r="4"></circle>
                 <polyline points="16 11 18 13 22 9"></polyline>
               </svg>
               <span>Récupération via un Contact de confiance</span>
             </strong>
-            Indiquez le <strong>@pseudo</strong> d'un ami avec qui vous êtes déjà en contact sur DigiCom. Il recevra
-            instantanément votre code à 6 chiffres dans votre discussion (valable 15 min).
+            Indiquez le <strong>@pseudo</strong> d'un ami avec qui vous êtes déjà en contact sur DigiCom. Il recevra instantanément votre code à 6 chiffres dans votre discussion (valable 15 min).
           </div>
 
           <div id="forgot-no-contacts-warning"
             style="display: none; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.28); border-radius: 10px; padding: 0.75rem; margin-bottom: 0.9rem; font-size: 0.81rem; line-height: 1.45; color: #fde68a;">
-            Ce compte n'a pas encore de contact confirmé sur DigiCom. Utilisez votre <strong>Code PIN</strong> ou votre
-            <strong>Clé de secours (DIGI-XXXX-XXXX)</strong> pour débloquer l'accès.
+            Ce compte n'a pas encore de contact confirmé sur DigiCom. Utilisez votre <strong>Code PIN</strong> ou votre <strong>Clé de secours (DIGI-XXXX-XXXX)</strong> pour débloquer l'accès.
           </div>
 
-          <div id="forgot-req-action"
-            style="margin-bottom: 1rem; padding-bottom: 0.9rem; border-bottom: 1px solid rgba(255,255,255,0.08);">
+          <div id="forgot-req-action" style="margin-bottom: 1rem; padding-bottom: 0.9rem; border-bottom: 1px solid rgba(255,255,255,0.08);">
             <div class="input-field" style="margin-bottom: 0.65rem;">
-              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">@pseudo
-                de votre contact de confiance sur DigiCom</label>
-              <input type="text" id="forgot-trusted-contact" placeholder="ex: marie" autocapitalize="none"
-                autocomplete="off">
+              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">@pseudo de votre contact de confiance sur DigiCom</label>
+              <input type="text" id="forgot-trusted-contact" placeholder="ex: marie" autocapitalize="none" autocomplete="off">
             </div>
             <button type="button" class="btn-submit" id="btn-forgot-send-request"
               style="background: linear-gradient(135deg, #10b981, #059669);">Envoyer le code à mon contact</button>
@@ -1938,8 +1927,7 @@
 
           <form id="form-forgot-temp-code">
             <div class="input-field" style="margin-bottom: 0.85rem;">
-              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Code à 6
-                chiffres (communiqué par votre contact)</label>
+              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Code à 6 chiffres (communiqué par votre contact)</label>
               <input type="text" id="forgot-temp-code" placeholder="ex: 849201" inputmode="numeric" maxlength="6"
                 required>
             </div>
@@ -1967,11 +1955,10 @@
               </div>
             </div>
             <div class="input-field" style="margin-bottom: 0.85rem;">
-              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Nouveau
-                Code PIN de secours (4 à 6 chiffres)</label>
+              <label style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.35rem; display: block;">Nouveau Code PIN de secours (4 à 6 chiffres)</label>
               <div class="password-input-wrapper">
-                <input type="password" id="forgot-temp-new-pin" placeholder="ex: 4829" inputmode="numeric" minlength="4"
-                  maxlength="8" required>
+                <input type="password" id="forgot-temp-new-pin" placeholder="ex: 4829" inputmode="numeric" minlength="4" maxlength="8"
+                  required>
                 <button type="button" class="password-toggle-btn" data-target="forgot-temp-new-pin" title="Afficher"
                   aria-label="Afficher">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1993,8 +1980,7 @@
               compte</button>
             <div id="forgot-back-step2a-wrap" style="text-align: center; margin-top: 0.75rem; display: none;">
               <button type="button" class="btn-link-clean" id="btn-forgot-back-step2a"
-                style="font-size: 0.81rem; color: #94a3b8; background: none; border: none; cursor: pointer; text-decoration: underline;">&larr;
-                Utiliser mon Code PIN ou ma Clé de secours</button>
+                style="font-size: 0.81rem; color: #94a3b8; background: none; border: none; cursor: pointer; text-decoration: underline;">&larr; Utiliser mon Code PIN ou ma Clé de secours</button>
             </div>
           </form>
         </div>
@@ -2122,9 +2108,7 @@
             <div class="brand-logo-glow" style="background: rgba(16, 185, 129, 0.16); color: #10b981;">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
-                <path
-                  d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4">
-                </path>
+                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
               </svg>
             </div>
             <h2>Votre Clé de Secours</h2>
@@ -2132,25 +2116,18 @@
         </div>
 
         <p style="margin-bottom: 0.9rem; color: var(--text-dim); font-size: 0.87rem; line-height: 1.5;">
-          Conservez précieusement cette clé unique (capture d'écran ou note). Si vous oubliez un jour votre mot de passe
-          <strong>et</strong> votre code PIN, elle débloquera votre compte instantanément sans e-mail.
+          Conservez précieusement cette clé unique (capture d'écran ou note). Si vous oubliez un jour votre mot de passe <strong>et</strong> votre code PIN, elle débloquera votre compte instantanément sans e-mail.
         </p>
 
-        <div
-          style="background: rgba(15, 23, 42, 0.75); border: 1px dashed rgba(16, 185, 129, 0.5); border-radius: 12px; padding: 1rem; text-align: center; margin-bottom: 1rem;">
-          <span
-            style="display: block; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 0.35rem;">Clé
-            personnelle DigiCom</span>
-          <div id="backup-key-value"
-            style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 1.35rem; font-weight: 700; letter-spacing: 0.09em; color: #34d399; user-select: all;">
-            DIGI-XXXX-XXXX</div>
+        <div style="background: rgba(15, 23, 42, 0.75); border: 1px dashed rgba(16, 185, 129, 0.5); border-radius: 12px; padding: 1rem; text-align: center; margin-bottom: 1rem;">
+          <span style="display: block; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 0.35rem;">Clé personnelle DigiCom</span>
+          <div id="backup-key-value" style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 1.35rem; font-weight: 700; letter-spacing: 0.09em; color: #34d399; user-select: all;">DIGI-XXXX-XXXX</div>
         </div>
 
         <div style="display: flex; gap: 0.6rem; margin-bottom: 0.85rem;">
           <button type="button" id="btn-copy-backup-key"
             style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 0.84rem; font-weight: 600; cursor: pointer;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
             </svg>
@@ -2158,8 +2135,7 @@
           </button>
           <button type="button" id="btn-download-backup-key"
             style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid rgba(16, 185, 129, 0.32); background: rgba(16, 185, 129, 0.12); color: #34d399; font-size: 0.84rem; font-weight: 600; cursor: pointer;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
@@ -2417,8 +2393,7 @@
             </div>
           </div>
         </div>
-        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;"
-          onclick="event.stopPropagation()"></div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
       </div>
     </div>
 
@@ -2798,8 +2773,7 @@
             </button>
           </div>
         </div>
-        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;"
-          onclick="event.stopPropagation()"></div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
       </div>
     </div>
 
@@ -3181,8 +3155,7 @@
             </div>
           </div>
         </div>
-        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;"
-          onclick="event.stopPropagation()"></div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
       </div>
     </div>
 
@@ -3499,8 +3472,7 @@
             <!-- Rendered list of pinned messages -->
           </div>
         </div>
-        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;"
-          onclick="event.stopPropagation()"></div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
       </div>
     </div>
 
@@ -4098,8 +4070,7 @@
             </button>
           </div>
         </div>
-        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;"
-          onclick="event.stopPropagation()"></div>
+        <div class="lightbox-caption-bar" id="lightbox-caption" style="display: none;" onclick="event.stopPropagation()"></div>
       </div>
     </div>
 
@@ -4165,9 +4136,7 @@
           Diffusé par la Direction
         </div>
         <div id="announcement-modal-image-wrap" style="display: none; margin-bottom: 1rem;">
-          <img id="announcement-modal-image"
-            src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-            alt="Illustration de l'annonce"
+          <img id="announcement-modal-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Illustration de l'annonce"
             style="width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; cursor: pointer;">
         </div>
         <div id="announcement-modal-content" class="announcement-content-box">
@@ -4454,8 +4423,7 @@
         </div>
         <pre class="native-doc-text-preview" id="native-doc-text-preview" style="display: none;"></pre>
         <div class="native-doc-actions">
-          <button type="button" class="native-doc-btn native-doc-btn-primary" id="btn-native-doc-open"
-            style="display: none;">
+          <button type="button" class="native-doc-btn native-doc-btn-primary" id="btn-native-doc-open" style="display: none;">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
               stroke-linecap="round" stroke-linejoin="round">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -4488,10 +4456,10 @@
     </div>
 
     <!-- Scripts (Deferred for non-blocking fast render, Jitsi/QR/Tour loaded on-demand) -->
-    <script src="/socket.io/socket.io.js?v=1567" defer></script>
-    <script src="/js/idb-store.min.js?v=1567" defer></script>
-    <script src="/js/push-client.min.js?v=1567" defer></script>
-    <script src="/js/app.min.js?v=1567" defer></script>
+    <script src="/socket.io/socket.io.js?v=1568" defer></script>
+    <script src="/js/idb-store.min.js?v=1568" defer></script>
+    <script src="/js/push-client.min.js?v=1568" defer></script>
+    <script src="/js/app.min.js?v=1568" defer></script>
   </body>
 
 </html>

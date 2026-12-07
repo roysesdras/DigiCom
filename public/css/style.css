@@ -15627,4 +15627,48 @@ html.electron-desktop .lightbox-header-actions {
   color: #6ee7b7;
 }
 
+.official-announcement-body.is-collapsed {
+  max-height: 155px;
+  overflow: hidden;
+  position: relative;
+}
+
+.official-announcement-body.is-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54px;
+  background: linear-gradient(to bottom, rgba(15, 23, 32, 0) 0%, rgba(15, 23, 32, 0.96) 92%);
+  pointer-events: none;
+}
+
+.official-read-more-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 3px 0;
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #34d399;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.official-read-more-btn:hover {
+  color: #6ee7b7;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.official-read-more-btn:active {
+  opacity: 0.72;
+}
+
 
