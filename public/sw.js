@@ -2,7 +2,7 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1573';
+const CACHE_NAME = 'digicom-pwa-v1574';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -688,9 +688,9 @@ self.addEventListener('push', (event) => {
         : (isMeeting
           ? [{ action: 'join_meeting', title: 'Rejoindre la réunion' }]
           : [
-              { action: 'reply', title: 'Répondre' },
-              { action: 'mark_read', title: 'Marquer lu' }
-            ])
+            { action: 'reply', title: 'Répondre' },
+            { action: 'mark_read', title: 'Marquer lu' }
+          ])
     };
 
     // App Badging API for PWA app icon on mobile / desktop

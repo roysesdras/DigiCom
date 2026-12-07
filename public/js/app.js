@@ -33,12 +33,13 @@ let state = {
   lockedChats: new Set(),
   hasChatLockPin: false,
   unlockedChatKey: null,
+  chatLockUnlockedUntil: 0,
   systemAnnouncements: [],
   activeOfficialChannel: false
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1573';
+const DIGICOM_ASSET_VERSION = '1574';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Centralized Left-Sidebar Preview, Unread & Multi-Device Read Sync Helpers
@@ -4512,7 +4513,6 @@ function setupEventListeners() {
       }
       localStorage.removeItem('digicom_active_contact');
       localStorage.removeItem('digicom_active_salon');
-      state.unlockedChatKey = null;
       state.activeContact = null;
       state.activeSalon = null;
       cancelReply();
@@ -11590,10 +11590,11 @@ function showEmptyFeed(show, text = 'Choisissez un contact dans la liste pour d�
 function selectContact(contact) {
   if (!contact) return;
   const directLockKey = `direct:${contact.id}`;
+  const isSessionUnlocked = typeof window.isChatLockSessionUnlocked === 'function' && window.isChatLockSessionUnlocked();
   if (
     typeof window.isConversationLocked === 'function' &&
     window.isConversationLocked('direct', contact.id) &&
-    state.unlockedChatKey !== directLockKey
+    !isSessionUnlocked
   ) {
     if (typeof window.openChatLockModal === 'function') {
       window.openChatLockModal({
@@ -11602,6 +11603,9 @@ function selectContact(contact) {
         targetId: String(contact.id),
         title: contact.display_name || contact.username || 'Contact',
         onSuccess: () => {
+          if (typeof window.activateChatLockSession === 'function') {
+            window.activateChatLockSession();
+          }
           state.unlockedChatKey = directLockKey;
           selectContact(contact);
         }
@@ -11609,8 +11613,8 @@ function selectContact(contact) {
     }
     return;
   }
-  if (state.unlockedChatKey && state.unlockedChatKey !== directLockKey) {
-    state.unlockedChatKey = null;
+  if (isSessionUnlocked && typeof window.touchChatLockSession === 'function') {
+    window.touchChatLockSession();
   }
   if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
   if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
@@ -17836,10 +17840,11 @@ function createMessageRowElement(msg, isSos = false) {
   async function selectSalon(salon) {
     if (!salon) return;
     const salonLockKey = `salon:${salon.id}`;
+    const isSessionUnlocked = typeof window.isChatLockSessionUnlocked === 'function' && window.isChatLockSessionUnlocked();
     if (
       typeof window.isConversationLocked === 'function' &&
       window.isConversationLocked('salon', salon.id) &&
-      state.unlockedChatKey !== salonLockKey
+      !isSessionUnlocked
     ) {
       if (typeof window.openChatLockModal === 'function') {
         window.openChatLockModal({
@@ -17848,6 +17853,9 @@ function createMessageRowElement(msg, isSos = false) {
           targetId: String(salon.id),
           title: formatSalonName(salon.name),
           onSuccess: () => {
+            if (typeof window.activateChatLockSession === 'function') {
+              window.activateChatLockSession();
+            }
             state.unlockedChatKey = salonLockKey;
             selectSalon(salon);
           }
@@ -17855,8 +17863,8 @@ function createMessageRowElement(msg, isSos = false) {
       }
       return;
     }
-    if (state.unlockedChatKey && state.unlockedChatKey !== salonLockKey) {
-      state.unlockedChatKey = null;
+    if (isSessionUnlocked && typeof window.touchChatLockSession === 'function') {
+      window.touchChatLockSession();
     }
     if (typeof window.saveActiveDraft === 'function') window.saveActiveDraft();
     state.isInitialFeedLoading = true;
@@ -23997,6 +24005,76 @@ function createMessageRowElement(msg, isSos = false) {
     let lockModalCtx = null; // { mode: 'setup'|'setup_confirm'|'verify'|'remove_lock', channelType, targetId, title, firstPin, onSuccess }
     let enteredDigits = '';
     let isSubmittingPin = false;
+    const CHAT_LOCK_SESSION_MS = 5 * 60 * 1000; // 5 minutes rolling active session
+    let chatLockSessionTimer = null;
+    let lastSessionTouchTs = 0;
+
+    function syncRelockButtonsUI() {
+      const hasAnyLocked = Boolean(state.lockedChats && state.lockedChats.size > 0);
+      const isUnlocked = Boolean(state.chatLockUnlockedUntil && Date.now() < state.chatLockUnlockedUntil);
+      const shouldShow = hasAnyLocked && isUnlocked;
+      ['btn-relock-chats-sidebar', 'btn-relock-chats-header'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = shouldShow ? 'inline-flex' : 'none';
+      });
+    }
+
+    window.isChatLockSessionUnlocked = function () {
+      if (!state.chatLockUnlockedUntil) return false;
+      if (Date.now() >= state.chatLockUnlockedUntil) {
+        state.chatLockUnlockedUntil = 0;
+        syncRelockButtonsUI();
+        return false;
+      }
+      return true;
+    };
+
+    function scheduleAutoRelockTimer() {
+      clearTimeout(chatLockSessionTimer);
+      if (!state.chatLockUnlockedUntil) return;
+      const remaining = Math.max(1000, state.chatLockUnlockedUntil - Date.now());
+      chatLockSessionTimer = setTimeout(() => {
+        if (typeof window.relockAllChatsNow === 'function') {
+          window.relockAllChatsNow(false);
+        }
+      }, remaining + 50);
+    }
+
+    window.activateChatLockSession = function () {
+      state.chatLockUnlockedUntil = Date.now() + CHAT_LOCK_SESSION_MS;
+      lastSessionTouchTs = Date.now();
+      scheduleAutoRelockTimer();
+      syncRelockButtonsUI();
+    };
+
+    window.touchChatLockSession = function () {
+      if (!window.isChatLockSessionUnlocked()) return;
+      const now = Date.now();
+      if (now - lastSessionTouchTs < 15000) return;
+      lastSessionTouchTs = now;
+      state.chatLockUnlockedUntil = now + CHAT_LOCK_SESSION_MS;
+      scheduleAutoRelockTimer();
+    };
+
+    window.relockAllChatsNow = function (showFeedback = false) {
+      clearTimeout(chatLockSessionTimer);
+      chatLockSessionTimer = null;
+      state.chatLockUnlockedUntil = 0;
+      state.unlockedChatKey = null;
+      syncRelockButtonsUI();
+
+      if (state.activeContact && window.isConversationLocked('direct', state.activeContact.id)) {
+        closeCurrentlyOpenChatIfLocked('direct', state.activeContact.id);
+      } else if (state.activeSalon && window.isConversationLocked('salon', state.activeSalon.id)) {
+        closeCurrentlyOpenChatIfLocked('salon', state.activeSalon.id);
+      }
+      if (typeof window.renderCurrentActiveTabFeed === 'function') {
+        window.renderCurrentActiveTabFeed();
+      }
+      if (showFeedback && typeof showToast === 'function') {
+        showToast('Discussions verrouillées à nouveau.', 'info');
+      }
+    };
 
     function makeLockKey(channelType, targetId) {
       const ctype = channelType === 'salon' ? 'salon' : 'direct';
@@ -24092,23 +24170,25 @@ function createMessageRowElement(msg, isSos = false) {
       }
       persistChatLocksCache();
 
-      // If active chat was just locked on another device and is not unlocked here, protect it immediately
+      // If active chat was just locked on another device and session is not unlocked here, protect it immediately
+      const sessionOpen = window.isChatLockSessionUnlocked();
       if (state.activeContact) {
         const key = makeLockKey('direct', state.activeContact.id);
-        if (state.lockedChats.has(key) && state.unlockedChatKey !== key) {
+        if (state.lockedChats.has(key) && !sessionOpen) {
           closeCurrentlyOpenChatIfLocked('direct', state.activeContact.id);
         } else {
           window.updateActiveChatLockMenuUI('direct', state.activeContact.id);
         }
       } else if (state.activeSalon) {
         const key = makeLockKey('salon', state.activeSalon.id);
-        if (state.lockedChats.has(key) && state.unlockedChatKey !== key) {
+        if (state.lockedChats.has(key) && !sessionOpen) {
           closeCurrentlyOpenChatIfLocked('salon', state.activeSalon.id);
         } else {
           window.updateActiveChatLockMenuUI('salon', state.activeSalon.id);
         }
       }
 
+      syncRelockButtonsUI();
       if (typeof window.renderCurrentActiveTabFeed === 'function') {
         window.renderCurrentActiveTabFeed();
       }
@@ -24391,6 +24471,8 @@ function createMessageRowElement(msg, isSos = false) {
             return;
           }
           state.unlockedChatKey = null;
+          state.chatLockUnlockedUntil = 0;
+          clearTimeout(chatLockSessionTimer);
           window.applyChatLocksPayload({ hasPin: true, lockedChats: data.lockedChats });
           closeCurrentlyOpenChatIfLocked(channelType, targetId);
           if (typeof showToast === 'function') showToast('Discussion verrouillée par code PIN.', 'success');
@@ -24559,15 +24641,20 @@ function createMessageRowElement(msg, isSos = false) {
       }
     });
 
-    // Auto-relock any open locked conversation as soon as app/tab goes to background
+    // Extend active unlocked session on user interaction (5 min rolling inactivity window)
+    ['pointerdown', 'keydown'].forEach(evName => {
+      document.addEventListener(evName, () => {
+        if (typeof window.touchChatLockSession === 'function') {
+          window.touchChatLockSession();
+        }
+      }, { passive: true, capture: true });
+    });
+
+    // Auto-relock entire unlocked session as soon as app/tab goes to background
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) return;
-      if (state.activeContact && window.isConversationLocked('direct', state.activeContact.id)) {
-        closeCurrentlyOpenChatIfLocked('direct', state.activeContact.id);
-      } else if (state.activeSalon && window.isConversationLocked('salon', state.activeSalon.id)) {
-        closeCurrentlyOpenChatIfLocked('salon', state.activeSalon.id);
-      } else {
-        state.unlockedChatKey = null;
+      if (typeof window.relockAllChatsNow === 'function') {
+        window.relockAllChatsNow(false);
       }
     });
   })();

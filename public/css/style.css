@@ -15718,6 +15718,23 @@ html.electron-desktop .lightbox-header-actions {
   opacity: 0.92;
 }
 
+.btn-relock-chats-now {
+  color: #34d399 !important;
+  background: rgba(0, 168, 132, 0.14) !important;
+  border: 1px solid rgba(52, 211, 153, 0.34) !important;
+  transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.btn-relock-chats-now:hover {
+  background: rgba(0, 168, 132, 0.28) !important;
+  box-shadow: 0 0 12px rgba(0, 168, 132, 0.35);
+  transform: scale(1.06);
+}
+
+.btn-relock-chats-now:active {
+  transform: scale(0.94);
+}
+
 .conv-name-visible {
   display: inline;
 }
