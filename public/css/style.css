@@ -15475,18 +15475,21 @@ html.electron-desktop .electron-win-btn.electron-win-close:hover {
   color: #ffffff;
 }
 
-html.electron-desktop .sidebar-top-bar,
-html.electron-desktop .chat-header-user {
+html.electron-desktop .sidebar-top-bar {
   -webkit-app-region: drag;
   app-region: drag;
 }
 
 html.electron-desktop .chat-header {
   padding-right: 112px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 html.electron-desktop .sidebar-top-bar button,
 html.electron-desktop .sidebar-top-bar a,
+html.electron-desktop .chat-header .chat-header-user,
+html.electron-desktop .chat-header .chat-header-user *,
 html.electron-desktop .chat-header .chat-header-actions,
 html.electron-desktop .chat-header button,
 html.electron-desktop .chat-header input,
@@ -15775,16 +15778,16 @@ html.electron-desktop .lightbox-header-actions {
   position: relative;
   width: min(350px, calc(100vw - 28px));
   padding: 26px 22px 22px 22px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(19, 31, 41, 0.98) 0%, rgba(11, 18, 22, 0.98) 100%);
-  border: 1px solid rgba(52, 211, 153, 0.24);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   color: var(--text-main);
-  animation: fadeInChatLock 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fadeInChatLock 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes fadeInChatLock {
@@ -15821,17 +15824,17 @@ html.electron-desktop .lightbox-header-actions {
 }
 
 .chat-lock-svg-emblem {
-  width: 58px;
-  height: 58px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
-  background: rgba(0, 168, 132, 0.15);
-  border: 1.5px solid rgba(52, 211, 153, 0.42);
+  background: transparent;
+  border: none;
   color: #34d399;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 12px;
-  box-shadow: 0 0 24px rgba(0, 168, 132, 0.2);
+  margin-bottom: 10px;
+  box-shadow: none;
 }
 
 .chat-lock-title {
@@ -15882,7 +15885,7 @@ html.electron-desktop .lightbox-header-actions {
   background: #34d399;
   border-color: #34d399;
   transform: scale(1.12);
-  box-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
+  box-shadow: none;
 }
 
 .chat-lock-error {
@@ -15903,13 +15906,14 @@ html.electron-desktop .lightbox-header-actions {
 }
 
 .chat-lock-key {
-  height: 52px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.06);
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  box-shadow: none;
   color: #f8fafc;
-  font-size: 1.24rem;
-  font-weight: 600;
+  font-size: 1.55rem;
+  font-weight: 500;
   font-family: inherit;
   display: inline-flex;
   align-items: center;
@@ -15917,24 +15921,30 @@ html.electron-desktop .lightbox-header-actions {
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background 0.12s ease, transform 0.1s ease, border-color 0.12s ease;
+  transition: color 0.1s ease, transform 0.08s ease, opacity 0.1s ease;
 }
 
 .chat-lock-key:hover {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(52, 211, 153, 0.35);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #34d399;
 }
 
 .chat-lock-key:active {
-  transform: scale(0.94);
-  background: rgba(0, 168, 132, 0.24);
+  transform: scale(0.88);
+  background: transparent;
+  box-shadow: none;
+  color: #34d399;
 }
 
 .chat-lock-key-action {
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: #94a3b8;
-  background: rgba(255, 255, 255, 0.03);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .chat-lock-link-btn {

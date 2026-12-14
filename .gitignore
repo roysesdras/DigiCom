@@ -53,3 +53,6 @@ manifest-checksum.txt
 # Electron desktop dependencies & build output
 digicom-desktop/node_modules/
 digicom-desktop/dist/
+
+# Self-hosted desktop binaries on VPS
+public/downloads/

@@ -2,49 +2,25 @@
  * DigiCom Service Worker - PWA Offline Support & Background Web Push Dispatcher
  */
 
-const CACHE_NAME = 'digicom-pwa-v1574';
+const CACHE_NAME = 'digicom-pwa-v1579';
 const MEDIA_CACHE_NAME = 'digicom-media-v1';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/socket.io/socket.io.js',
   '/css/style.min.css',
-  '/js/qrcode.min.js',
   '/js/idb-store.min.js',
   '/js/push-client.min.js',
-  '/js/guided-tour.min.js',
   '/js/app.min.js',
   '/img/icon.webp',
   '/img/bubble.webp',
   '/img/bot.webp',
-  '/img/logos_notif.png',
-  '/img/logos_notif.webp',
   '/img/icon-192.webp',
   '/img/icon-192.png',
-  '/img/icon-512.webp',
-  '/img/icon-512.png',
-  '/img/apple-touch-icon.webp',
   '/img/apple-touch-icon.png',
-  '/img/favicon.webp',
   '/img/favicon.png',
   '/img/badge-72.webp',
   '/img/badge-72.png',
-  '/img/stickers/stk_thumbs_up.svg',
-  '/img/stickers/stk_fire.svg',
-  '/img/stickers/stk_heart_love.svg',
-  '/img/stickers/stk_party_popper.svg',
-  '/img/stickers/stk_rocket.svg',
-  '/img/stickers/stk_laugh.svg',
-  '/img/stickers/stk_cool.svg',
-  '/img/stickers/stk_pray_thanks.svg',
-  '/img/stickers/stk_shield_check.svg',
-  '/img/stickers/stk_100.svg',
-  '/img/stickers/stk_clap.svg',
-  '/img/stickers/stk_muscle.svg',
-  '/img/stickers/stk_money.svg',
-  '/img/stickers/stk_handshake.svg',
-  '/img/stickers/stk_coffee.svg',
-  '/img/stickers/stk_mind_blown.svg',
   '/manifest.json'
 ];
 
@@ -271,6 +247,7 @@ self.addEventListener('fetch', (event) => {
     (url.pathname.startsWith('/socket.io/') && !url.pathname.endsWith('socket.io.js')) ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/uploads/') ||
+    url.pathname.startsWith('/downloads/') ||
     event.request.destination === 'audio' ||
     event.request.destination === 'video'
   ) {
@@ -322,20 +299,30 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Instant Decoupled Stale-While-Revalidate for Static Assets (CSS, JS, Fonts, Images)
+  // 2. Data-Saving Cache-First for Versioned / Immutable Static Assets, SWR for Unversioned
   event.respondWith(
     (async () => {
       try {
         const cache = await caches.open(CACHE_NAME);
-        // Try exact match first, then ignoreSearch in active cache, then across all caches (zero network wait on version bump)
+        const isVersionedOrImmutable =
+          url.searchParams.has('v') ||
+          /\.(webp|png|jpe?g|svg|ico|woff2?|ttf)$/i.test(url.pathname);
+
+        // Exact match in the active cache first
+        const exactActiveMatch = await cache.match(event.request);
+        if (exactActiveMatch && isVersionedOrImmutable) {
+          // Zero network data used on repeat launches for already-cached versioned/immutable assets
+          return exactActiveMatch;
+        }
+
         let cachedResponse =
-          (await cache.match(event.request)) ||
+          exactActiveMatch ||
           (await cache.match(event.request, { ignoreSearch: true })) ||
           (await cache.match(url.pathname)) ||
           (await caches.match(event.request, { ignoreSearch: true })) ||
           (await caches.match(url.pathname, { ignoreSearch: true }));
 
-        // Asynchronous background revalidation (never blocks the render thread)
+        // Asynchronous background revalidation only when not an exact hit in the active versioned cache
         const fetchPromise = fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {

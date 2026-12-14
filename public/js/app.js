@@ -39,7 +39,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1574';
+const DIGICOM_ASSET_VERSION = '1579';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Centralized Left-Sidebar Preview, Unread & Multi-Device Read Sync Helpers
@@ -1464,7 +1464,8 @@ async function initAppInterface() {
       chatLocksSyncPromise
     ]);
   } else {
-    await loadOfficialAnnouncements().catch(() => { });
+    // Non-blocking background sync so cached chats render immediately (< 1ms)
+    loadOfficialAnnouncements().catch(() => { });
   }
 
   // 2. Render initial active tab immediately
@@ -6320,14 +6321,19 @@ function setupEventListeners() {
         const img = rowEl.querySelector('.chat-image-card img');
         if (img) img.src = url;
         const card = rowEl.querySelector('.chat-image-card');
-        if (card) card.setAttribute('onclick', `openLightbox('${escapeHtml(url)}', '${escapeHtml(finalName)}', event)`);
+        if (card) {
+          card.dataset.url = url;
+          card.dataset.fn = finalName;
+          card.setAttribute('onclick', 'openLightbox(this.dataset.url, this.dataset.fn, event)');
+        }
       } else if (job.fileType === 'video') {
         const vid = rowEl.querySelector('.chat-video-card video');
         if (vid) vid.src = url.includes('#') ? url : `${url}#t=0.1`;
         const vCard = rowEl.querySelector('.chat-video-card');
         if (vCard) {
           vCard.dataset.url = url;
-          vCard.setAttribute('onclick', `window.openVideoLightbox && window.openVideoLightbox('${escapeHtml(url).replace(/'/g, "\\'")}', '${escapeHtml(finalName).replace(/'/g, "\\'")}', event)`);
+          vCard.dataset.fn = finalName;
+          vCard.setAttribute('onclick', 'window.openVideoLightbox && window.openVideoLightbox(this.dataset.url, this.dataset.fn, event)');
           if (!vCard.querySelector('.native-video-play-overlay')) {
             const overlay = document.createElement('div');
             overlay.className = 'native-video-play-overlay';
@@ -6899,14 +6905,19 @@ function setupEventListeners() {
           const img = rowEl.querySelector('.chat-image-card img');
           if (img) img.src = uploaded.url;
           const card = rowEl.querySelector('.chat-image-card');
-          if (card) card.setAttribute('onclick', `openLightbox('${escapeHtml(uploaded.url)}', '${escapeHtml(uploaded.fileName || file.name)}', event)`);
+          if (card) {
+            card.dataset.url = uploaded.url;
+            card.dataset.fn = uploaded.fileName || file.name;
+            card.setAttribute('onclick', 'openLightbox(this.dataset.url, this.dataset.fn, event)');
+          }
         } else if (fileType === 'video') {
           const vid = rowEl.querySelector('.chat-video-card video');
           if (vid) vid.src = uploaded.url.includes('#') ? uploaded.url : `${uploaded.url}#t=0.1`;
           const vCard = rowEl.querySelector('.chat-video-card');
           if (vCard) {
             vCard.dataset.url = uploaded.url;
-            vCard.setAttribute('onclick', `window.openVideoLightbox && window.openVideoLightbox('${escapeHtml(uploaded.url).replace(/'/g, "\\'")}', '${escapeHtml(uploaded.fileName || file.name).replace(/'/g, "\\'")}', event)`);
+            vCard.dataset.fn = uploaded.fileName || file.name;
+            vCard.setAttribute('onclick', 'window.openVideoLightbox && window.openVideoLightbox(this.dataset.url, this.dataset.fn, event)');
             if (!vCard.querySelector('.native-video-play-overlay')) {
               const overlay = document.createElement('div');
               overlay.className = 'native-video-play-overlay';
@@ -8962,27 +8973,98 @@ async function uploadFile(file, onProgress = null) {
 // ---------------- COMPRESSED OPUS/WEBM VOICE RECORDER (24 kbps Ultra-Lightweight) ----------------
 
 let voiceWakeLock = null;
+let voiceNoSleepVideo = null;
+let voiceWakeLockVisHandler = null;
+
+// Tiny valid silent 1x1 blank MP4 (NoSleep fallback when navigator.wakeLock is unavailable/blocked in WebView/iOS)
+const VOICE_NOSLEEP_MP4_DATA_URI = 'data:video/mp4;base64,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';
+
+function startVoiceNoSleepFallback() {
+  try {
+    if (!voiceNoSleepVideo) {
+      const v = document.createElement('video');
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      v.setAttribute('muted', '');
+      v.setAttribute('loop', '');
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none;bottom:0;left:0;z-index:-1;';
+      v.src = VOICE_NOSLEEP_MP4_DATA_URI;
+      document.body.appendChild(v);
+      voiceNoSleepVideo = v;
+    }
+    const p = voiceNoSleepVideo.play();
+    if (p && typeof p.catch === 'function') p.catch(() => { });
+  } catch (e) { }
+}
+
+function stopVoiceNoSleepFallback() {
+  if (voiceNoSleepVideo) {
+    try { voiceNoSleepVideo.pause(); } catch (e) { }
+    try { voiceNoSleepVideo.remove(); } catch (e) { }
+    voiceNoSleepVideo = null;
+  }
+}
 
 async function acquireVoiceWakeLock() {
+  // 1. Native Android bridge hook if available
   try {
-    if ('wakeLock' in navigator && navigator.wakeLock.request) {
-      voiceWakeLock = await navigator.wakeLock.request('screen');
-      voiceWakeLock.addEventListener('release', () => {
-        voiceWakeLock = null;
-      });
+    if (window.DigiComAndroid && typeof window.DigiComAndroid.setKeepScreenOn === 'function') {
+      window.DigiComAndroid.setKeepScreenOn(true);
+    }
+  } catch (e) { }
+
+  // 2. Auto re-acquire WakeLock if app/tab regains visibility while still recording
+  if (!voiceWakeLockVisHandler) {
+    voiceWakeLockVisHandler = () => {
+      if (document.visibilityState === 'visible' && voiceRecorder && voiceRecorder.isRecording) {
+        acquireVoiceWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', voiceWakeLockVisHandler);
+  }
+
+  // 3. Screen Wake Lock API (Chrome, Edge, Safari 16.4+, Android Chrome/TWA, Electron)
+  let wakeLockOk = false;
+  try {
+    if ('wakeLock' in navigator && navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+      if (!voiceWakeLock) {
+        voiceWakeLock = await navigator.wakeLock.request('screen');
+        voiceWakeLock.addEventListener('release', () => {
+          voiceWakeLock = null;
+        });
+      }
+      wakeLockOk = true;
     }
   } catch (err) {
-    console.warn('[-] WakeLock request failed:', err);
+    console.warn('[-] WakeLock request failed, using NoSleep video fallback:', err);
+  }
+
+  // 4. Fallback for WebViews / browsers where navigator.wakeLock is unavailable or blocked
+  if (!wakeLockOk) {
+    startVoiceNoSleepFallback();
   }
 }
 
 function releaseVoiceWakeLock() {
+  if (voiceWakeLockVisHandler) {
+    document.removeEventListener('visibilitychange', voiceWakeLockVisHandler);
+    voiceWakeLockVisHandler = null;
+  }
   if (voiceWakeLock) {
     try {
       voiceWakeLock.release();
     } catch (e) { }
     voiceWakeLock = null;
   }
+  stopVoiceNoSleepFallback();
+  try {
+    if (window.DigiComAndroid && typeof window.DigiComAndroid.setKeepScreenOn === 'function') {
+      window.DigiComAndroid.setKeepScreenOn(false);
+    }
+  } catch (e) { }
 }
 
 let mediaRecorder = null;
@@ -9020,6 +9102,9 @@ window.onNativeVoiceUploadResult = function (reqId, success, url, durationSec, e
 
 async function startVoiceRecording() {
   try {
+    // Keep screen awake across ALL platforms (Native Android, TWA/PWA, iOS Safari, Desktop) until user sends or cancels
+    await acquireVoiceWakeLock();
+
     const canUseNativeVoice = Boolean(
       window.DigiComAndroid &&
       typeof window.DigiComAndroid.hasNativeVoiceRecorder === 'function' &&
@@ -9029,6 +9114,7 @@ async function startVoiceRecording() {
     if (canUseNativeVoice) {
       const nativeStatus = String(window.DigiComAndroid.startNativeVoiceRecording() || '');
       if (nativeStatus === 'PERMISSION_REQUIRED') {
+        releaseVoiceWakeLock();
         window.onNativeVoiceMicPermission = function (granted) {
           window.onNativeVoiceMicPermission = null;
           if (granted) {
@@ -9074,7 +9160,6 @@ async function startVoiceRecording() {
     }
 
     voiceRecorder.isNativeAndroid = false;
-    await acquireVoiceWakeLock();
     // Important on Android WebView / Samsung: DO NOT enable echoCancellation or autoGainControl
     // during 1-way voice note dictation (no speaker playback -> hardware VOICE_COMMUNICATION DSP causes hollow metallic echo & muffled syllables)
     // and DO NOT force sampleRate: 16000 (Opus natively encodes at 48 kHz cleanly).
@@ -9148,6 +9233,7 @@ async function startVoiceRecording() {
     }, 1000);
 
   } catch (err) {
+    releaseVoiceWakeLock();
     alert('Accès au microphone refusé ou non disponible. Veuillez autoriser le microphone dans votre navigateur.');
   }
 }
@@ -13848,7 +13934,7 @@ function createMessageRowElement(msg, isSos = false) {
     const escapedUrl = escapeHtml(safeUrl);
     const isUploading = Boolean(msg.status === 'uploading');
     bodyHtml = `
-      <div class="chat-image-card" onclick="openLightbox('${escapedUrl}', '${fn}', event)" style="position: relative;">
+      <div class="chat-image-card" data-url="${escapedUrl}" data-fn="${fn}" onclick="openLightbox(this.dataset.url, this.dataset.fn, event)" style="position: relative;">
         <img src="${escapedUrl}" alt="${fn}" loading="lazy">
         ${isUploading ? `
         <div class="optimistic-upload-spinner" title="Envoi en cours...">
@@ -13874,7 +13960,7 @@ function createMessageRowElement(msg, isSos = false) {
     const safeUrlJs = escapedUrl.replace(/'/g, "\\'");
     const safeFnJs = fn.replace(/'/g, "\\'");
     bodyHtml = `
-      <div class="chat-video-card" data-url="${escapedUrl}" data-fn="${fn}" style="position: relative; cursor: pointer;" onclick="window.openVideoLightbox && window.openVideoLightbox('${safeUrlJs}', '${safeFnJs}', event)">
+      <div class="chat-video-card" data-url="${escapedUrl}" data-fn="${fn}" style="position: relative; cursor: pointer;" onclick="window.openVideoLightbox && window.openVideoLightbox(this.dataset.url, this.dataset.fn, event)">
         <video src="${thumbVidUrl}" muted preload="metadata" playsinline webkit-playsinline disablepictureinpicture class="chat-video-player" onloadedmetadata="try{if(this.currentTime===0)this.currentTime=0.1; var d=this.duration; if(isFinite(d)&&d>0){var b=this.parentElement.querySelector('.video-duration-text'); if(b && typeof formatDuration==='function') b.textContent=formatDuration(d);}}catch(e){}"></video>
         ${isUploading ? `
         <div class="optimistic-upload-spinner" title="Envoi en cours...">
@@ -14587,7 +14673,7 @@ function createMessageRowElement(msg, isSos = false) {
       } else {
         // Other members in Salon: display member's circular avatar on the side + their colored name at top of bubble
         const salonAvatarHtml = `
-        <div class="salon-msg-avatar" title="${escapeHtml(senderInfo.name)}"${senderInfo.avatar ? ` onclick="openLightbox('${escapeHtml(senderInfo.avatar)}', '${escapeHtml(senderInfo.name)}')"` : ''}>
+        <div class="salon-msg-avatar" title="${escapeHtml(senderInfo.name)}"${senderInfo.avatar ? ` data-url="${escapeHtml(senderInfo.avatar)}" data-fn="${escapeHtml(senderInfo.name)}" onclick="openLightbox(this.dataset.url, this.dataset.fn)"` : ''}>
           ${senderInfo.avatar
             ? `<img src="${escapeHtml(senderInfo.avatar)}" alt="${escapeHtml(senderInfo.name)}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'salon-avatar-initial\\'>${senderInfo.initial}</div>';">`
             : `<div class="salon-avatar-initial">${senderInfo.initial}</div>`
@@ -19016,15 +19102,16 @@ function createMessageRowElement(msg, isSos = false) {
       const fname = f.file_name || f.content || 'Fichier';
       const fsize = f.file_size ? (Math.round(f.file_size / 1024) + ' Ko') : '';
       const dateStr = new Date(f.timestamp).toLocaleDateString('fr-FR');
-      const safeFileUrlJs = escapeHtml(f.file_url).replace(/'/g, "\\'");
-      const safeFileNameJs = escapeHtml(fname).replace(/'/g, "\\'");
+      const safeFileUrlAttr = escapeHtml(f.file_url);
+      const safeFileNameAttr = escapeHtml(fname);
+      const safeFileSizeAttr = escapeHtml(fsize);
       return `
       <div class="drawer-file-card">
-        <div class="drawer-file-info" style="cursor:pointer;" onclick="if(window.DigiComAndroid&&window.DigiComAndroid.hasNativeDocumentOpener&&window.DigiComAndroid.hasNativeDocumentOpener()){window.triggerNativeAndroidDocOpen('${safeFileUrlJs}','${safeFileNameJs}',null,null);}else if(window.openNativeDocumentSheet){window.openNativeDocumentSheet('${safeFileUrlJs}','${safeFileNameJs}','${escapeHtml(fsize)}',event);}">
-          <div class="drawer-file-name" title="${escapeHtml(fname)}">${escapeHtml(fname)}</div>
+        <div class="drawer-file-info" style="cursor:pointer;" data-url="${safeFileUrlAttr}" data-fn="${safeFileNameAttr}" data-size="${safeFileSizeAttr}" onclick="if(window.DigiComAndroid&&window.DigiComAndroid.hasNativeDocumentOpener&&window.DigiComAndroid.hasNativeDocumentOpener()){window.triggerNativeAndroidDocOpen(this.dataset.url,this.dataset.fn,null,null);}else if(window.openNativeDocumentSheet){window.openNativeDocumentSheet(this.dataset.url,this.dataset.fn,this.dataset.size,event);}">
+          <div class="drawer-file-name" title="${safeFileNameAttr}">${safeFileNameAttr}</div>
           <div class="drawer-file-meta">${escapeHtml(f.sender_name)} • ${dateStr} ${fsize ? '• ' + fsize : ''}</div>
         </div>
-        <a href="${escapeHtml(f.file_url)}" download="${escapeHtml(fname)}" onclick="if(window.triggerNativeDownload){window.triggerNativeDownload('${safeFileUrlJs}','${safeFileNameJs}',event);return false;}" class="btn-lightbox-download" style="padding:6px 10px; font-size:0.75rem; border-radius:6px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.3); color:#10b981; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
+        <a href="${safeFileUrlAttr}" download="${safeFileNameAttr}" data-url="${safeFileUrlAttr}" data-fn="${safeFileNameAttr}" onclick="if(window.triggerNativeDownload){window.triggerNativeDownload(this.dataset.url,this.dataset.fn,event);return false;}" class="btn-lightbox-download" style="padding:6px 10px; font-size:0.75rem; border-radius:6px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.3); color:#10b981; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -21643,17 +21730,17 @@ function createMessageRowElement(msg, isSos = false) {
     const displayName = f.file_name || f.text || (url ? url.split('/').pop() : 'Fichier');
     const sizeStr = f.file_size ? formatFileSizeHuman(f.file_size) : '';
     const safeUrlEsc = escapeHtml(url);
-    const safeNameEsc = escapeHtml(displayName).replace(/'/g, "\\'");
-    const safeSizeEsc = escapeHtml(sizeStr).replace(/'/g, "\\'");
+    const safeNameAttr = escapeHtml(displayName);
+    const safeSizeAttr = escapeHtml(sizeStr);
     const cardClickAction = isImg
-      ? `if(typeof openLightbox==='function'){openLightbox('${safeUrlEsc}','${safeNameEsc}');}`
+      ? `if(typeof openLightbox==='function'){openLightbox(this.dataset.url,this.dataset.fn);}`
       : (isVideo || isAudio)
-        ? `if(typeof openVideoLightbox==='function'){openVideoLightbox('${safeUrlEsc}','${safeNameEsc}',event);}`
-        : `if(typeof openNativeDocumentSheet==='function'){openNativeDocumentSheet('${safeUrlEsc}','${safeNameEsc}','${safeSizeEsc}',event);}`;
+        ? `if(typeof openVideoLightbox==='function'){openVideoLightbox(this.dataset.url,this.dataset.fn,event);}`
+        : `if(typeof openNativeDocumentSheet==='function'){openNativeDocumentSheet(this.dataset.url,this.dataset.fn,this.dataset.size,event);}`;
     const vidThumbUrl = safeUrlEsc.includes('#') ? safeUrlEsc : `${safeUrlEsc}#t=0.1`;
 
     return `
-    <div class="direct-file-card ${isImg ? 'type-image' : ''} ${isVideo ? 'type-video' : ''}" onclick="${cardClickAction}">
+    <div class="direct-file-card ${isImg ? 'type-image' : ''} ${isVideo ? 'type-video' : ''}" data-url="${safeUrlEsc}" data-fn="${safeNameAttr}" data-size="${safeSizeAttr}" onclick="${cardClickAction}">
       <div class="direct-file-thumb-container">
         ${isImg ? `
           <img src="${safeUrlEsc}" alt="" class="direct-file-preview-img" loading="lazy">
@@ -24007,6 +24094,52 @@ function createMessageRowElement(msg, isSos = false) {
     let isSubmittingPin = false;
     const CHAT_LOCK_SESSION_MS = 5 * 60 * 1000; // 5 minutes rolling active session
     let chatLockSessionTimer = null;
+
+    function getLocalChatLockPinKey() {
+      const uid = state.user && state.user.id ? String(state.user.id) : '';
+      return uid ? `digicom_chat_lock_pin_v1_${uid}` : '';
+    }
+
+    async function computeLocalChatLockPinDigest(pinCode) {
+      try {
+        const uid = state.user && state.user.id ? String(state.user.id) : '';
+        if (!uid || !window.crypto || !window.crypto.subtle) return null;
+        const data = new TextEncoder().encode(`digicom_pin_v1:${uid}:${String(pinCode)}`);
+        const hashBuf = await window.crypto.subtle.digest('SHA-256', data);
+        return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function saveLocalChatLockPinDigest(pinCode) {
+      try {
+        const key = getLocalChatLockPinKey();
+        if (!key) return;
+        const digest = await computeLocalChatLockPinDigest(pinCode);
+        if (digest) localStorage.setItem(key, digest);
+      } catch (e) { }
+    }
+
+    function clearLocalChatLockPinDigest() {
+      try {
+        const key = getLocalChatLockPinKey();
+        if (key) localStorage.removeItem(key);
+      } catch (e) { }
+    }
+
+    async function matchesLocalChatLockPinDigest(pinCode) {
+      try {
+        const key = getLocalChatLockPinKey();
+        if (!key) return false;
+        const stored = localStorage.getItem(key);
+        if (!stored) return false;
+        const digest = await computeLocalChatLockPinDigest(pinCode);
+        return Boolean(digest && digest === stored);
+      } catch (e) {
+        return false;
+      }
+    }
     let lastSessionTouchTs = 0;
 
     function syncRelockButtonsUI() {
@@ -24359,6 +24492,7 @@ function createMessageRowElement(msg, isSos = false) {
           }
           state.hasChatLockPin = true;
           persistChatLocksCache();
+          saveLocalChatLockPinDigest(pinCode);
           const cb = lockModalCtx.onSuccess;
           window.closeChatLockModal();
           if (cb) cb(pinCode);
@@ -24366,6 +24500,35 @@ function createMessageRowElement(msg, isSos = false) {
         }
 
         if (lockModalCtx.mode === 'verify') {
+          // Fast-path: instant local SHA-256 match (< 1ms) with silent background server verification
+          const localMatch = await matchesLocalChatLockPinDigest(pinCode);
+          if (localMatch) {
+            const cb = lockModalCtx.onSuccess;
+            window.closeChatLockModal();
+            if (cb) cb(pinCode);
+
+            // Silent background server verification (handles PIN changed on another device)
+            authFetch('/api/user/chat-locks/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pin: pinCode })
+            }).then(async (r) => {
+              if (r.status === 400 || r.status === 401 || r.status === 403) {
+                const d = await r.json().catch(() => ({}));
+                if (d && d.invalidPin) {
+                  clearLocalChatLockPinDigest();
+                  if (typeof window.relockAllChatsNow === 'function') {
+                    window.relockAllChatsNow(false);
+                  }
+                  if (typeof showToast === 'function') {
+                    showToast('Votre code PIN a été modifié sur un autre appareil. Veuillez le ressaisir.', 'info');
+                  }
+                }
+              }
+            }).catch(() => { });
+            return;
+          }
+
           const res = await authFetch('/api/user/chat-locks/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -24380,6 +24543,7 @@ function createMessageRowElement(msg, isSos = false) {
             if (navigator.vibrate) try { navigator.vibrate([40, 30, 40]); } catch (_) { }
             return;
           }
+          saveLocalChatLockPinDigest(pinCode);
           const cb = lockModalCtx.onSuccess;
           window.closeChatLockModal();
           if (cb) cb(pinCode);
@@ -24430,7 +24594,7 @@ function createMessageRowElement(msg, isSos = false) {
       if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) { }
       if (enteredDigits.length === 4) {
         const finalPin = enteredDigits;
-        setTimeout(() => submitCompletedPin(finalPin), 90);
+        setTimeout(() => submitCompletedPin(finalPin), 25);
       }
     }
 
