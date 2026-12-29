@@ -39,7 +39,7 @@ let state = {
 };
 
 window.state = state;
-const DIGICOM_ASSET_VERSION = '1579';
+const DIGICOM_ASSET_VERSION = '1585';
 window.DIGICOM_ASSET_VERSION = DIGICOM_ASSET_VERSION;
 
 // Centralized Left-Sidebar Preview, Unread & Multi-Device Read Sync Helpers
@@ -184,12 +184,35 @@ function getDisplayInviteUsername(rawInvite) {
   return String(rawInvite || '')
     .trim()
     .replace(/^@+/, '')
-    .split('.ik_')[0]
+    .split(/\.i[kt]_/)[0]
     .replace(/[^a-zA-Z0-9_.-]/g, '');
 }
 
-function getMyInviteUrl() {
+let _cachedSingleUseInviteCode = null;
+async function prefetchSingleUseInviteToken() {
+  if (!state.user || !state.user.username) return null;
+  try {
+    const res = await authFetch('/api/contacts/invite-token', { method: 'POST' });
+    if (res && res.ok) {
+      const data = await res.json();
+      if (data && data.inviteCode) {
+        _cachedSingleUseInviteCode = data.inviteCode;
+        return data.inviteCode;
+      }
+    }
+  } catch (e) { }
+  return null;
+}
+
+function getMyInviteUrl(useSingleUse = false) {
   if (!state.user || !state.user.username) return window.location.origin;
+  if (useSingleUse && _cachedSingleUseInviteCode) {
+    const code = _cachedSingleUseInviteCode;
+    _cachedSingleUseInviteCode = null;
+    // Prepare a fresh token for the next share
+    prefetchSingleUseInviteToken();
+    return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+  }
   const code = state.user.inviteCode || state.user.username;
   return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
 }
@@ -264,77 +287,18 @@ try {
     if (cleanEarlyInvite && displayEarlyInvite) {
       localStorage.setItem('digicom_pending_invite', cleanEarlyInvite);
 
-      // Universal Smart Invite Routing on Android (works for ALL users dynamically):
-      // If opened in an external browser or WebView on Android (not inside the installed TWA/Standalone app),
-      // immediately launch the installed com.digiroys.digicom app, or fallback straight to Google Play Store
-      // with referrer=invite%3D<username> so the user never has to register in a web browser.
+      // Smart Android App Handoff: if opened in an external Android browser (not already in TWA/APK and not after fallback &web=1),
+      // launch the installed com.digiroys.digicom app directly; if NOT installed, fall back cleanly to DigiCom Web (&web=1), NEVER to Play Store!
       const ua = (window.navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
       const isAndroid = /android/i.test(ua);
-      if (isAndroid && !isTwaSession) {
-        isRedirectingToPlayStoreInvite = true;
+      const isWebFallback = urlParams.get('web') === '1';
+      if (isAndroid && !isTwaSession && !isWebFallback) {
         const encodedInvite = encodeURIComponent(cleanEarlyInvite);
-        const referrerParam = encodeURIComponent('invite=' + cleanEarlyInvite);
-        const playStoreUrl = `https://play.google.com/store/apps/details?id=com.digiroys.digicom&referrer=${referrerParam}`;
-        const appIntentUrl = `intent://${window.location.host}/?invite=${encodedInvite}&twa=1#Intent;scheme=https;package=com.digiroys.digicom;S.browser_fallback_url=${encodeURIComponent(playStoreUrl)};end`;
-
+        const fallbackWebUrl = `${window.location.origin}/?invite=${encodedInvite}&web=1`;
+        const appIntentUrl = `intent://${window.location.host}/?invite=${encodedInvite}&twa=1#Intent;scheme=https;package=com.digiroys.digicom;S.browser_fallback_url=${encodeURIComponent(fallbackWebUrl)};end`;
         try {
           window.location.replace(appIntentUrl);
-        } catch (err) {
-          window.location.href = playStoreUrl;
-        }
-
-        const renderPlayStoreGate = () => {
-          if (document.getElementById('digicom-playstore-invite-gate')) return;
-          const gate = document.createElement('div');
-          gate.id = 'digicom-playstore-invite-gate';
-          gate.style.cssText = 'position:fixed;inset:0;z-index:999999;background:#0b141a;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;';
-          const card = document.createElement('div');
-          card.style.cssText = 'max-width:380px;width:100%;background:rgba(30,41,59,0.85);border:1px solid rgba(16,185,129,0.28);border-radius:20px;padding:28px 22px;box-shadow:0 20px 50px rgba(0,0,0,0.5);';
-          const badge = document.createElement('div');
-          badge.style.cssText = 'display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(16,185,129,0.15);color:#34d399;font-size:0.85rem;font-weight:600;margin-bottom:14px;';
-          badge.textContent = `Invitation de @${displayEarlyInvite}`;
-          const title = document.createElement('h2');
-          title.style.cssText = 'margin:0 0 10px;font-size:1.35rem;color:#fff;';
-          title.textContent = 'Rejoindre sur DigiCom';
-          const desc = document.createElement('p');
-          desc.style.cssText = 'margin:0 0 22px;font-size:0.92rem;line-height:1.5;color:#94a3b8;';
-          desc.textContent = `Téléchargez l'application DigiCom sur Google Play pour créer votre compte et discuter directement avec @${displayEarlyInvite}.`;
-          const btnPlay = document.createElement('a');
-          btnPlay.href = playStoreUrl;
-          btnPlay.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:14px 18px;border-radius:12px;background:#10b981;color:#052e16;font-weight:700;font-size:0.98rem;text-decoration:none;margin-bottom:12px;';
-          btnPlay.textContent = 'Installer sur Google Play';
-          const btnOpenApp = document.createElement('a');
-          btnOpenApp.href = appIntentUrl;
-          btnOpenApp.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:11px 16px;border-radius:12px;background:rgba(255,255,255,0.06);color:#cbd5e1;font-weight:500;font-size:0.86rem;text-decoration:none;';
-          btnOpenApp.textContent = "J'ai déjà l'application — Ouvrir";
-
-          const btnContinueWeb = document.createElement('button');
-          btnContinueWeb.type = 'button';
-          btnContinueWeb.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:10px 16px;border-radius:12px;background:transparent;border:none;color:#94a3b8;font-weight:500;font-size:0.84rem;cursor:pointer;margin-top:8px;text-decoration:underline;';
-          btnContinueWeb.textContent = 'Continuer sur le Web dans ce navigateur';
-          btnContinueWeb.onclick = () => {
-            isRedirectingToPlayStoreInvite = false;
-            gate.remove();
-            if (typeof syncRegisterInviteBanner === 'function') {
-              syncRegisterInviteBanner();
-            }
-          };
-
-          card.appendChild(badge);
-          card.appendChild(title);
-          card.appendChild(desc);
-          card.appendChild(btnPlay);
-          card.appendChild(btnOpenApp);
-          card.appendChild(btnContinueWeb);
-          gate.appendChild(card);
-          document.body.appendChild(gate);
-        };
-
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', renderPlayStoreGate);
-        } else {
-          renderPlayStoreGate();
-        }
+        } catch (err) { }
       }
     }
   }
@@ -1241,10 +1205,15 @@ async function checkAuthAndInit() {
         localStorage.setItem('digicom_token', data.token);
       }
       localStorage.setItem('digicom_user', JSON.stringify(data.user));
-      hideModals();
+      // Only hide auth modals (never close open deep-link modals like add-contact-modal or confirm-invite-modal!)
       if (!isAppInitialized) {
+        hideModals();
         await initAppInterface();
       } else {
+        ['login-modal', 'register-modal', 'setup-modal'].forEach((mId) => {
+          const el = document.getElementById(mId);
+          if (el) el.style.display = 'none';
+        });
         updateCurrentUserUI();
       }
     } else {
@@ -1676,7 +1645,21 @@ async function navigateToTarget(targetData) {
     return;
   }
 
-  if (targetData.openRequests || (targetData.url && targetData.url.includes('openRequests=true'))) {
+  const isContactRequestNav = Boolean(
+    targetData.openRequests ||
+    targetData.type === 'contact_request' ||
+    (targetData.data && (targetData.data.openRequests || targetData.data.type === 'contact_request')) ||
+    (targetData.url && targetData.url.includes('openRequests=true'))
+  );
+  if (isContactRequestNav) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      if (cleanUrl.searchParams.has('openRequests')) {
+        cleanUrl.searchParams.delete('openRequests');
+        const qs = cleanUrl.searchParams.toString();
+        window.history.replaceState({}, document.title, cleanUrl.pathname + (qs ? '?' + qs : '') + cleanUrl.hash);
+      }
+    } catch (e) { }
     await switchTab('contacts');
     showModal('add-contact-modal');
     switchAddContactModalTab('requests');
@@ -8007,6 +7990,7 @@ function setupEventListeners() {
   window.openAddContactModal = function () {
     showModal('add-contact-modal');
     switchAddContactModalTab('qr');
+    prefetchSingleUseInviteToken();
     loadPendingContactRequests();
   };
 
@@ -8065,12 +8049,13 @@ function setupEventListeners() {
   }
 
   if (btnCopyInviteLink) {
-    btnCopyInviteLink.addEventListener('click', () => {
+    btnCopyInviteLink.addEventListener('click', async () => {
       if (state.user && state.user.username && navigator.clipboard) {
-        const inviteUrl = getMyInviteUrl();
+        if (!_cachedSingleUseInviteCode) await prefetchSingleUseInviteToken();
+        const inviteUrl = getMyInviteUrl(true);
         navigator.clipboard.writeText(inviteUrl);
         const origText = btnCopyInviteLink.innerHTML;
-        btnCopyInviteLink.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: middle;"><polyline points="20 6 9 17 4 12"></polyline></svg>Lien copié !';
+        btnCopyInviteLink.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: middle;"><polyline points="20 6 9 17 4 12"></polyline></svg>Lien unique copié !';
         btnCopyInviteLink.style.background = 'var(--emerald-light)';
         btnCopyInviteLink.style.color = '#000';
         setTimeout(() => {
@@ -8085,10 +8070,10 @@ function setupEventListeners() {
   if (btnShareInviteLink) {
     btnShareInviteLink.addEventListener('click', async () => {
       if (!state.user || !state.user.username) return;
-      const inviteUrl = getMyInviteUrl();
+      const inviteUrl = getMyInviteUrl(true);
       const shareData = {
         title: 'Rejoindre sur DigiCom',
-        text: `Rejoignez-moi sur DigiCom (@${state.user.username}) pour discuter directement ensemble :`,
+        text: `Rejoignez-moi sur DigiCom (@${state.user.username}) — lien d'invitation personnel à usage unique :`,
         url: inviteUrl
       };
 
@@ -9087,6 +9072,7 @@ function getSupportedAudioMimeType() {
 }
 
 const pendingNativeVoiceUploads = new Map();
+const inFlightVoiceUploads = new Set();
 
 window.onNativeVoiceUploadResult = function (reqId, success, url, durationSec, errorMsg) {
   const resolver = pendingNativeVoiceUploads.get(String(reqId));
@@ -9100,8 +9086,94 @@ window.onNativeVoiceUploadResult = function (reqId, success, url, durationSec, e
   }
 };
 
+// Pause any currently playing voice notes / audio / videos in chat before recording a new voice note
+function pauseAllPlayingChatAudio() {
+  try {
+    document.querySelectorAll('audio').forEach((a) => {
+      if (!a.paused) {
+        try { a.pause(); } catch (e) { }
+        if (a._progressInterval) {
+          clearInterval(a._progressInterval);
+          a._progressInterval = null;
+        }
+        const playEl = document.getElementById('icon_play_' + a.id);
+        const pauseEl = document.getElementById('icon_pause_' + a.id);
+        if (playEl) playEl.style.display = 'block';
+        if (pauseEl) pauseEl.style.display = 'none';
+      }
+    });
+    document.querySelectorAll('video').forEach((v) => {
+      if (v !== voiceNoSleepVideo && !v.paused) {
+        try { v.pause(); } catch (e) { }
+      }
+    });
+  } catch (e) { }
+}
+
+// Subtle haptic vibration + soft short audio bip when starting or sending a voice note
+let _voiceCueAudioCtx = null;
+function playVoiceFeedbackCue(kind = 'start') {
+  try {
+    if (navigator.vibrate) {
+      if (kind === 'start') navigator.vibrate(25);
+      else if (kind === 'send') navigator.vibrate([18, 28, 22]);
+      else if (kind === 'cancel') navigator.vibrate(15);
+    }
+  } catch (e) { }
+
+  if (kind === 'cancel') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_voiceCueAudioCtx || _voiceCueAudioCtx.state === 'closed') {
+      _voiceCueAudioCtx = new AudioCtx();
+    }
+    if (_voiceCueAudioCtx.state === 'suspended') {
+      _voiceCueAudioCtx.resume().catch(() => { });
+    }
+    const ctx = _voiceCueAudioCtx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    if (kind === 'start') {
+      osc.frequency.setValueAtTime(640, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.065);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.055, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (kind === 'send') {
+      osc.frequency.setValueAtTime(580, now);
+      osc.frequency.exponentialRampToValueAtTime(960, now + 0.085);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.06, now + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+  } catch (e) { }
+}
+
 async function startVoiceRecording() {
   try {
+    // 1. Immediately pause any playing voice note / audio / video so it never bleeds into the recording
+    pauseAllPlayingChatAudio();
+    // 2. Subtle haptic vibration + soft start bip right before opening the microphone
+    playVoiceFeedbackCue('start');
+
+    // Capture the exact conversation target at recording start so switching chats later can NEVER misroute the voice note
+    voiceRecorder.target = state.activeSalon
+      ? { isSalon: true, id: state.activeSalon.id }
+      : (state.activeContact
+        ? { isSalon: false, id: state.activeContact.id }
+        : (state.activeSupportSession ? { isSupport: true, id: state.activeSupportSession } : null));
+
     // Keep screen awake across ALL platforms (Native Android, TWA/PWA, iOS Safari, Desktop) until user sends or cancels
     await acquireVoiceWakeLock();
 
@@ -9239,6 +9311,7 @@ async function startVoiceRecording() {
 }
 
 function cancelVoiceRecording() {
+  playVoiceFeedbackCue('cancel');
   releaseVoiceWakeLock();
   if (voiceRecorder.signalInterval) {
     clearInterval(voiceRecorder.signalInterval);
@@ -9326,7 +9399,18 @@ async function stopAndSendVoiceRecording() {
 
   clearInterval(voiceRecorder.timerInterval);
   const durationSec = Math.max(1, Math.floor((Date.now() - voiceRecorder.startTime) / 1000));
+  playVoiceFeedbackCue('send');
   const wasNativeAndroid = Boolean(voiceRecorder.isNativeAndroid);
+  // Freeze the recipient & reply context BEFORE any async work so switching to chat B or leaving the app never misroutes the voice note
+  const capturedReply = state.replyingTo ? { ...state.replyingTo } : null;
+  if (capturedReply) cancelReply();
+  const baseTarget = voiceRecorder.target || (state.activeSalon
+    ? { isSalon: true, id: state.activeSalon.id }
+    : (state.activeContact
+      ? { isSalon: false, id: state.activeContact.id }
+      : (state.activeSupportSession ? { isSupport: true, id: state.activeSupportSession } : null)));
+  const capturedTarget = baseTarget ? { ...baseTarget, replyTo: capturedReply } : null;
+  voiceRecorder.target = null;
   voiceRecorder.isNativeAndroid = false;
   voiceRecorder.isRecording = false;
 
@@ -9383,8 +9467,35 @@ async function stopAndSendVoiceRecording() {
     feed.scrollTop = feed.scrollHeight;
   }
 
+  // Helper to restore the recording composer UI immediately so the user can freely switch chats or leave
+  function resetVoiceComposerUI() {
+    if (panel) {
+      panel.classList.remove('uploading');
+      panel.style.display = 'none';
+    }
+    if (btnSend) {
+      btnSend.disabled = false;
+      btnSend.classList.remove('loading');
+      btnSend.innerHTML = `
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"></line>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+        </svg>
+      `;
+    }
+    if (btnCancel) btnCancel.disabled = false;
+    if (waveVisualizer) waveVisualizer.style.opacity = '1';
+    const normalPill = document.getElementById('normal-composer-pill');
+    if (normalPill) normalPill.style.display = 'flex';
+  }
+
+  let pendingVoiceId = null;
+
   try {
     if (wasNativeAndroid && window.DigiComAndroid && typeof window.DigiComAndroid.stopAndUploadVoiceNote === 'function') {
+      releaseVoiceWakeLock();
+      resetVoiceComposerUI();
       const reqId = 'nvoice_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
       const nativeRes = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -9399,11 +9510,11 @@ async function stopAndSendVoiceRecording() {
         tempBubble.remove();
       }
 
-      sendMessage({
+      await sendMessage({
         type: 'audio',
         url: nativeRes.url,
         duration: nativeRes.durationSec || durationSec
-      });
+      }, capturedTarget);
       return;
     }
 
@@ -9432,6 +9543,11 @@ async function stopAndSendVoiceRecording() {
       voiceRecorder.stream.getTracks().forEach(t => t.stop());
       voiceRecorder.stream = null;
     }
+    releaseVoiceWakeLock();
+    recordedAudioChunks = [];
+    mediaRecorder = null;
+    // Free composer immediately once audio is captured so user can switch chats or leave without blocking
+    resetVoiceComposerUI();
 
     const detected = await detectVoiceBlobFormat(audioBlob.rawBlob, audioBlob.mimeType);
     if (!detected.blob || detected.blob.size < 64) {
@@ -9441,48 +9557,68 @@ async function stopAndSendVoiceRecording() {
       }
       return;
     }
-    const audioFile = new File([detected.blob], `voice_${Date.now()}.${detected.ext}`, { type: detected.mime });
+    const voiceFileName = `voice_${Date.now()}.${detected.ext}`;
+    const audioFile = new File([detected.blob], voiceFileName, { type: detected.mime });
 
     console.log(`[+] Voice note compressed: ${(audioFile.size / 1024).toFixed(1)} KB for ${durationSec}s`);
 
+    // Persist voice note blob + exact recipient in IndexedDB BEFORE uploading so closing/backgrounding the app never loses it
+    pendingVoiceId = 'pending_voice_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    inFlightVoiceUploads.add(pendingVoiceId);
+    if (window.digiStore && capturedTarget) {
+      await window.digiStore.addToOutbox({
+        id: pendingVoiceId,
+        pendingVoiceUpload: true,
+        senderId: state.user ? state.user.id : null,
+        blob: audioFile,
+        fileName: voiceFileName,
+        mimeType: detected.mime,
+        durationSec,
+        target: capturedTarget,
+        timestamp: new Date().toISOString()
+      }).catch(() => { });
+      if ('serviceWorker' in navigator && 'SyncManager' in window) {
+        navigator.serviceWorker.ready.then(reg => reg.sync.register('digicom-outbox-sync')).catch(() => { });
+      }
+    }
+
     const uploaded = await uploadFile(audioFile);
+
+    if (window.digiStore && pendingVoiceId) {
+      await window.digiStore.removeFromOutbox(pendingVoiceId).catch(() => { });
+    }
+    inFlightVoiceUploads.delete(pendingVoiceId);
 
     // Remove optimistic placeholder before standard message insertion
     if (tempBubble && tempBubble.parentNode) {
       tempBubble.remove();
     }
 
-    sendMessage({
+    await sendMessage({
       type: 'audio',
       url: uploaded.url,
       duration: durationSec
-    });
+    }, capturedTarget);
   } catch (err) {
+    if (pendingVoiceId) inFlightVoiceUploads.delete(pendingVoiceId);
     if (tempBubble && tempBubble.parentNode) {
       tempBubble.remove();
     }
-    alert('Erreur lors de l\'envoi de la note vocale : ' + err.message);
+    if (pendingVoiceId && window.digiStore && capturedTarget) {
+      console.warn('[-] Voice upload interrupted, safely queued in IndexedDB for automatic retry:', err.message);
+      if (typeof showToast === 'function') {
+        showToast('Note vocale mise en attente — elle sera envoyée automatiquement au bon destinataire.', 'info');
+      }
+    } else if (typeof showToast === 'function') {
+      showToast('Erreur lors de l\'envoi de la note vocale : ' + err.message, 'error');
+    } else {
+      alert('Erreur lors de l\'envoi de la note vocale : ' + err.message);
+    }
   } finally {
     releaseVoiceWakeLock();
     recordedAudioChunks = [];
     mediaRecorder = null;
-    if (panel) {
-      panel.classList.remove('uploading');
-      panel.style.display = 'none';
-    }
-    if (btnSend) {
-      btnSend.disabled = false;
-      btnSend.classList.remove('loading');
-      btnSend.innerHTML = `
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="20 6 9 17 4 12"></polyline>
-        </svg>
-      `;
-    }
-    if (btnCancel) btnCancel.disabled = false;
-    if (waveVisualizer) waveVisualizer.style.opacity = '1';
-    document.getElementById('normal-composer-pill').style.display = 'flex';
+    resetVoiceComposerUI();
   }
 }
 
@@ -9565,6 +9701,12 @@ async function loadContacts() {
   }
 
   if (urlParams.get('openRequests') === 'true') {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('openRequests');
+      const qs = cleanUrl.searchParams.toString();
+      window.history.replaceState({}, document.title, cleanUrl.pathname + (qs ? '?' + qs : '') + cleanUrl.hash);
+    } catch (e) { }
     switchTab('contacts');
     showModal('add-contact-modal');
     switchAddContactModalTab('requests');
@@ -10025,16 +10167,35 @@ async function checkAndProcessPendingInvite() {
       return;
     }
 
-    // Populate and show Confirmation Dialog Modal
+    // Populate and show Confirmation Dialog Modal (Option A: clear distinction between verified single-use invite vs contact request)
     const avatarEl = document.getElementById('confirm-invite-avatar');
     const nameEl = document.getElementById('confirm-invite-name');
     const tagEl = document.getElementById('confirm-invite-tag');
+    const textEl = document.querySelector('#confirm-invite-modal .confirm-invite-text');
     const btnAccept = document.getElementById('btn-accept-direct-invite');
     const btnReject = document.getElementById('btn-reject-direct-invite');
 
-    if (avatarEl) avatarEl.textContent = (infoData.user.displayName || infoData.user.username || '?').charAt(0).toUpperCase();
-    if (nameEl) nameEl.textContent = infoData.user.displayName || infoData.user.username;
+    const isVerifiedInvite = Boolean(infoData.isVerifiedInvite);
+    const tokenStatus = infoData.tokenStatus || (isVerifiedInvite ? 'valid' : 'unsigned');
+    const targetDisplay = infoData.user.displayName || infoData.user.username;
+
+    if (avatarEl) avatarEl.textContent = (targetDisplay || '?').charAt(0).toUpperCase();
+    if (nameEl) nameEl.textContent = targetDisplay;
     if (tagEl) tagEl.textContent = `@${infoData.user.username}`;
+
+    const defaultBtnLabel = isVerifiedInvite ? 'Accepter et discuter' : 'Envoyer une demande';
+    if (btnAccept) btnAccept.textContent = defaultBtnLabel;
+    if (textEl) {
+      if (isVerifiedInvite) {
+        textEl.textContent = `${targetDisplay} vous invite à discuter directement sur DigiCom. Cliquez pour accepter et ouvrir la conversation !`;
+      } else if (tokenStatus === 'used') {
+        textEl.textContent = `Ce lien d'invitation à usage unique a déjà été utilisé. Vous pouvez tout de même envoyer une demande de contact à ${targetDisplay}.`;
+      } else if (tokenStatus === 'expired') {
+        textEl.textContent = `Ce lien d'invitation a expiré. Vous pouvez tout de même envoyer une demande de contact à ${targetDisplay}.`;
+      } else {
+        textEl.textContent = `Envoyez une demande de contact à ${targetDisplay} pour commencer à discuter dès qu'elle sera acceptée.`;
+      }
+    }
 
     showModal('confirm-invite-modal');
 
@@ -10060,17 +10221,24 @@ async function checkAndProcessPendingInvite() {
           clearInviteFromUrlAndStorage();
           hideModal('confirm-invite-modal');
           btnAccept.disabled = false;
-          btnAccept.textContent = 'Accepter';
+          btnAccept.textContent = defaultBtnLabel;
 
           if (accRes.ok) {
             const data = await accRes.json();
             if (data.autoAccepted && data.contact) {
               await loadContacts();
-              const contactToSelect = state.contacts ? state.contacts.find(c => c.id === data.contact.id) : null;
-              if (contactToSelect) selectContact(contactToSelect);
+              const contactToSelect = (state.contacts && state.contacts.find(c => String(c.id) === String(data.contact.id))) || data.contact;
+              if (contactToSelect) {
+                await selectContact(contactToSelect);
+                if (typeof openMobileChat === 'function') openMobileChat();
+                // Automatically send a friendly greeting so the chat opens immediately alive for both users!
+                if (!data.isContact && typeof sendMessage === 'function') {
+                  sendMessage({ type: 'text', text: 'Bonjour ! 👋' }, { isSalon: false, id: contactToSelect.id });
+                }
+              }
               showInAppToast({
-                title: 'Contact Ajouté !',
-                body: `Vous pouvez désormais échanger avec ${data.contact.displayName || data.contact.username}.`,
+                title: 'Connecté !',
+                body: `La discussion avec ${data.contact.displayName || data.contact.username} est ouverte.`,
                 type: 'system'
               });
             } else {
@@ -10087,7 +10255,7 @@ async function checkAndProcessPendingInvite() {
           }
         } catch (e) {
           btnAccept.disabled = false;
-          btnAccept.textContent = 'Accepter';
+          btnAccept.textContent = defaultBtnLabel;
           alert('Erreur réseau lors de l\'invitation');
         }
       };
@@ -16213,8 +16381,8 @@ function createMessageRowElement(msg, isSos = false) {
     } catch (e) { }
   };
 
-  async function sendMessage(contentPayload) {
-    if (state.editingMessage) {
+  async function sendMessage(contentPayload, explicitTarget = null) {
+    if (!explicitTarget && state.editingMessage) {
       const editMsgId = state.editingMessage.id;
       let textToEdit = typeof contentPayload === 'string' ? contentPayload : (contentPayload && contentPayload.text ? contentPayload.text : '');
       if (textToEdit && textToEdit.trim()) {
@@ -16244,17 +16412,30 @@ function createMessageRowElement(msg, isSos = false) {
       cancelEdit();
       return;
     }
-    // Dismiss any existing notification for current active chat upon sending a message
-    if (state.activeContact && typeof dismissPushNotificationForChat === 'function') {
-      dismissPushNotificationForChat({ contactId: state.activeContact.id });
-    } else if (state.activeSalon && typeof dismissPushNotificationForChat === 'function') {
-      dismissPushNotificationForChat({ salonId: state.activeSalon.id });
+    const resolvedDirectId = explicitTarget
+      ? (!explicitTarget.isSalon && !explicitTarget.isSupport ? explicitTarget.id : null)
+      : (state.activeContact ? state.activeContact.id : null);
+    const resolvedSalonId = explicitTarget
+      ? (explicitTarget.isSalon ? explicitTarget.id : null)
+      : (state.activeSalon ? state.activeSalon.id : null);
+    const resolvedSupportId = explicitTarget
+      ? (explicitTarget.isSupport ? explicitTarget.id : null)
+      : (state.activeSupportSession || null);
+
+    // Dismiss any existing notification for target chat upon sending a message
+    if (resolvedDirectId && typeof dismissPushNotificationForChat === 'function') {
+      dismissPushNotificationForChat({ contactId: resolvedDirectId });
+    } else if (resolvedSalonId && typeof dismissPushNotificationForChat === 'function') {
+      dismissPushNotificationForChat({ salonId: resolvedSalonId });
     }
 
-    if (state.activeContact) {
+    if (resolvedDirectId) {
+      const targetContactId = resolvedDirectId;
       const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
       let replyData = null;
-      if (state.replyingTo) {
+      if (explicitTarget) {
+        replyData = explicitTarget.replyTo ? { ...explicitTarget.replyTo } : null;
+      } else if (state.replyingTo) {
         replyData = { ...state.replyingTo };
         cancelReply();
       }
@@ -16275,7 +16456,7 @@ function createMessageRowElement(msg, isSos = false) {
         id: msgId,
         senderId: state.user.id,
         senderName: state.user.displayName || state.user.username,
-        receiverId: state.activeContact.id,
+        receiverId: targetContactId,
         content: finalContent,
         replyTo: replyData,
         status: isConnected ? 'sent' : 'pending',
@@ -16317,21 +16498,26 @@ function createMessageRowElement(msg, isSos = false) {
         });
       }
 
-      if (!state.directMessages[state.activeContact.id]) {
-        state.directMessages[state.activeContact.id] = [];
+      if (!state.directMessages[targetContactId]) {
+        state.directMessages[targetContactId] = [];
       }
-      state.directMessages[state.activeContact.id].push(msgPayload);
-      state.unreadCounts[state.activeContact.id] = 0;
-      updateCachedContactPreview(state.activeContact.id, msgPayload, { unreadCount: 0 });
+      state.directMessages[targetContactId].push(msgPayload);
+      state.unreadCounts[targetContactId] = 0;
+      updateCachedContactPreview(targetContactId, msgPayload, { unreadCount: 0 });
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
-      appendMessageToFeed(msgPayload, false, true);
+      // Only append to visible feed if user is still viewing this exact conversation
+      if (state.activeContact && String(state.activeContact.id) === String(targetContactId)) {
+        appendMessageToFeed(msgPayload, false, true);
+      }
 
-    } else if (state.activeSalon) {
-      const salonId = state.activeSalon.id;
+    } else if (resolvedSalonId) {
+      const salonId = resolvedSalonId;
       const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
       let replyData = null;
-      if (state.replyingTo) {
+      if (explicitTarget) {
+        replyData = explicitTarget.replyTo ? { ...explicitTarget.replyTo } : null;
+      } else if (state.replyingTo) {
         replyData = { ...state.replyingTo };
         cancelReply();
       }
@@ -16404,11 +16590,13 @@ function createMessageRowElement(msg, isSos = false) {
       updateCachedSalonPreview(salonId, msgPayload, { unreadCount: 0 });
       renderCurrentActiveTabFeed();
       updateAllTabsBadges();
-      appendMessageToFeed(msgPayload, false, true);
+      if (state.activeSalon && String(state.activeSalon.id) === String(salonId)) {
+        appendMessageToFeed(msgPayload, false, true);
+      }
 
-    } else if (state.activeSupportSession) {
+    } else if (resolvedSupportId) {
       const replyPayload = {
-        targetUserId: state.activeSupportSession,
+        targetUserId: resolvedSupportId,
         senderName: state.user.displayName || 'Support DigiCom',
         content: contentPayload
       };
@@ -16435,8 +16623,11 @@ function createMessageRowElement(msg, isSos = false) {
   }
   window.markMessageAsSentInUI = markMessageAsSentInUI;
 
+  let isFlushingOutbox = false;
+
   async function flushOutbox() {
-    if (!window.digiStore) return;
+    if (!window.digiStore || isFlushingOutbox) return;
+    isFlushingOutbox = true;
 
     try {
       const pendingMsgs = await window.digiStore.getOutbox();
@@ -16445,6 +16636,31 @@ function createMessageRowElement(msg, isSos = false) {
       console.log(`[+] Flushing ${pendingMsgs.length} offline/pending messages...`);
 
       for (const msg of pendingMsgs) {
+        // Pending voice note whose audio blob was saved before upload completed (e.g. app closed/backgrounded mid-upload)
+        if (msg && msg.pendingVoiceUpload && msg.blob && msg.target) {
+          if (inFlightVoiceUploads.has(msg.id)) continue;
+          if (msg.senderId && state.user && String(msg.senderId) !== String(state.user.id)) continue;
+          inFlightVoiceUploads.add(msg.id);
+          try {
+            const voiceFile = msg.blob instanceof File
+              ? msg.blob
+              : new File([msg.blob], msg.fileName || `voice_${Date.now()}.webm`, { type: msg.mimeType || 'audio/webm' });
+            const uploaded = await uploadFile(voiceFile);
+            await window.digiStore.removeFromOutbox(msg.id).catch(() => { });
+            await sendMessage({
+              type: 'audio',
+              url: uploaded.url,
+              duration: msg.durationSec || 1
+            }, msg.target);
+            console.log('[+] Queued voice note uploaded & delivered to original target:', msg.id);
+          } catch (voiceErr) {
+            console.warn('[-] Pending voice upload retry failed, will retry later:', msg.id, voiceErr.message);
+          } finally {
+            inFlightVoiceUploads.delete(msg.id);
+          }
+          continue;
+        }
+
         let sentSuccessfully = false;
 
         if (state.socket && state.socket.connected) {
@@ -16482,6 +16698,8 @@ function createMessageRowElement(msg, isSos = false) {
       }
     } catch (err) {
       console.error('[-] Error flushing outbox:', err);
+    } finally {
+      isFlushingOutbox = false;
     }
   }
   window.flushOutbox = flushOutbox;

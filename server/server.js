@@ -1343,9 +1343,11 @@ app.post('/api/auth/register', async (req, res) => {
     if (inviteUsername) {
       try {
         const cleanInvite = String(inviteUsername).trim().replace(/^@+/, '').split('.ik_')[0].toLowerCase();
+        const cleanInvite = String(inviteUsername).trim().replace(/^@+/, '').split(/\.i[kt]_/)[0].toLowerCase();
         const inviter = await db.getUserByUsername(cleanInvite);
         if (inviter && inviter.id !== userId) {
           const { isVerified } = parseAndVerifyInviteInput(inviteUsername, inviter);
+          const { isVerified } = await verifyOrConsumeInviteInput(inviteUsername, inviter, userId);
           if (isVerified) {
             // 1. Mutually connect both users directly (cryptographically verified invite link)
             await db.addContact(userId, inviter.id);
@@ -2025,16 +2027,72 @@ app.post('/api/contacts/requests/:id/reject', authenticateToken, async (req, res
   }
 });
 
+async function verifyOrConsumeInviteInput(rawInvite, targetUser, consumeForUserId = null) {
+  const raw = String(rawInvite || '').trim();
+  if (!targetUser || !raw) {
+    return { isVerified: false, tokenStatus: 'unsigned', isSingleUse: false };
+  }
+
+  // 1. Single-use expiring token format: <username>.it_<hexToken>
+  if (raw.includes('.it_')) {
+    const token = raw.split('.it_')[1] ? raw.split('.it_')[1].trim() : '';
+    if (!token) return { isVerified: false, tokenStatus: 'invalid', isSingleUse: true };
+    const row = await db.getInviteToken(token);
+    if (!row || String(row.user_id) !== String(targetUser.id)) {
+      return { isVerified: false, tokenStatus: 'expired', isSingleUse: true };
+    }
+    if (row.used_at) {
+      return { isVerified: false, tokenStatus: 'used', isSingleUse: true };
+    }
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      return { isVerified: false, tokenStatus: 'expired', isSingleUse: true };
+    }
+    if (consumeForUserId) {
+      const consumed = await db.consumeInviteToken(token, consumeForUserId);
+      if (!consumed) {
+        return { isVerified: false, tokenStatus: 'used', isSingleUse: true };
+      }
+    }
+    return { isVerified: true, tokenStatus: 'valid', isSingleUse: true };
+  }
+
+  // 2. Legacy / QR signed format: <username>.ik_<sig>
+  if (raw.includes('.ik_')) {
+    const { isVerified } = parseAndVerifyInviteInput(raw, targetUser);
+    return { isVerified, tokenStatus: isVerified ? 'valid' : 'invalid', isSingleUse: false };
+  }
+
+  return { isVerified: false, tokenStatus: 'unsigned', isSingleUse: false };
+}
+
+app.post('/api/contacts/invite-token', authenticateToken, async (req, res) => {
+  try {
+    const user = await db.getUserById(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
+    const { token, expiresAt } = await db.createInviteToken(user.id, 48);
+    const cleanUser = String(user.username || '').trim().replace(/^@+/, '');
+    res.json({
+      success: true,
+      inviteCode: `${cleanUser}.it_${token}`,
+      expiresAt
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/contacts/invite-info/:username', authenticateToken, async (req, res) => {
   try {
     const rawParam = String(req.params.username || '').trim();
     const cleanUsername = rawParam.replace(/^@+/, '').split('.ik_')[0].toLowerCase();
+    const cleanUsername = rawParam.replace(/^@+/, '').split(/\.i[kt]_/)[0].toLowerCase();
     const user = await db.getUserByExactUsername(cleanUsername) || await db.getUserByUsername(cleanUsername);
     if (!user) {
       return res.status(404).json({ error: 'Utilisateur introuvable' });
     }
     const isContact = await db.areUsersContacts(req.user.id, user.id);
     const { isVerified } = parseAndVerifyInviteInput(rawParam, user);
+    const { isVerified, tokenStatus, isSingleUse } = await verifyOrConsumeInviteInput(rawParam, user, null);
     res.json({
       user: {
         id: user.id,
@@ -2044,6 +2102,9 @@ app.get('/api/contacts/invite-info/:username', authenticateToken, async (req, re
       },
       isContact,
       isVerifiedInvite: isVerified
+      isVerifiedInvite: isVerified,
+      tokenStatus,
+      isSingleUse
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2081,6 +2142,7 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
 
     const rawInput = String(username).trim();
     const cleanUsername = rawInput.replace(/^@+/, '').split('.ik_')[0].toLowerCase();
+    const cleanUsername = rawInput.replace(/^@+/, '').split(/\.i[kt]_/)[0].toLowerCase();
     const targetUser = await db.getUserByUsername(cleanUsername);
     if (!targetUser) return res.status(404).json({ error: 'Utilisateur introuvable' });
 
@@ -2091,10 +2153,12 @@ app.post('/api/contacts/accept-invite', authenticateToken, async (req, res) => {
     const isAlready = await db.areUsersContacts(req.user.id, targetUser.id);
     if (isAlready) {
       return res.json({ success: true, isContact: true, contact: targetUser });
+      return res.json({ success: true, isContact: true, autoAccepted: true, contact: targetUser });
     }
 
     const sender = await db.getUserById(req.user.id);
     const { isVerified } = parseAndVerifyInviteInput(rawInput, targetUser);
+    const { isVerified, tokenStatus } = await verifyOrConsumeInviteInput(rawInput, targetUser, req.user.id);
 
     if (!isVerified) {
       // Unverified manual ?invite=username -> create a standard pending contact request

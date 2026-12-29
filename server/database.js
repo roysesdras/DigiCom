@@ -431,6 +431,18 @@ async function initTables() {
   await run(`CREATE INDEX IF NOT EXISTS idx_user_contacts_user ON user_contacts(user_id)`);
 
   await run(`
+    CREATE TABLE IF NOT EXISTS invite_tokens (
+      token TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_by TEXT DEFAULT NULL,
+      used_at TEXT DEFAULT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await run(`CREATE INDEX IF NOT EXISTS idx_invite_tokens_user ON invite_tokens(user_id)`);
+
+  await run(`
     CREATE TABLE IF NOT EXISTS contact_requests (
       id TEXT PRIMARY KEY,
       sender_id TEXT NOT NULL,
@@ -2468,7 +2480,38 @@ async function clearDirectMessages(userId, contactId) {
   );
 }
 
+async function createInviteToken(userId, ttlHours = 48) {
+  const token = crypto.randomBytes(8).toString('hex');
+  const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+  await run(
+    `INSERT INTO invite_tokens (token, user_id, expires_at) VALUES (?, ?, ?)`,
+    [token, String(userId), expiresAt]
+  );
+  // Opportunistic cleanup of expired tokens older than 7 days
+  const cutoff = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+  run(`DELETE FROM invite_tokens WHERE expires_at < ?`, [cutoff]).catch(() => { });
+  return { token, expiresAt };
+}
+
+async function getInviteToken(token) {
+  if (!token) return null;
+  return await get(`SELECT * FROM invite_tokens WHERE token = ?`, [String(token).trim()]);
+}
+
+async function consumeInviteToken(token, usedByUserId) {
+  if (!token) return false;
+  const nowIso = new Date().toISOString();
+  const res = await run(
+    `UPDATE invite_tokens SET used_by = ?, used_at = ? WHERE token = ? AND used_at IS NULL AND expires_at > ?`,
+    [String(usedByUserId), nowIso, String(token).trim(), nowIso]
+  );
+  return Boolean(res && res.changes > 0);
+}
+
 module.exports = {
+  createInviteToken,
+  getInviteToken,
+  consumeInviteToken,
   db,
   pgPool,
   get,
